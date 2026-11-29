@@ -26,7 +26,7 @@ case "$STATE" in
     failed) report boot-failed "$REASON" ;;
 esac
 [ "$SAFE" = 1 ] && { [ -n "$JMK_HUD_ONCE" ] || while [ -f "$STORE/installed" ]; do sleep 60; done; exit 0; }
-case "$STATE" in reboot|active) apply_config "$PROFILE" force; evt_boot; evt_flush; evt_reader_start; log "evt: reader started" ;; esac
+case "$STATE" in reboot|active) apply_config "$PROFILE" force; evt_boot; evt_flush; guide_write ended; evt_reader_start; log "evt: reader started" ;; esac
 if [ -n "$JMK_HUD_ONCE" ]; then
     [ -z "$JMK_HUD_EVT_CMD" ] || { wait; evt_flush; }
     exit 0
@@ -41,6 +41,7 @@ while [ -f "$STORE/installed" ]; do
                 evt_reader_start; ev_k=$((ev_k + 1))
                 [ $ev_k -ne 1 ] && [ $ev_k -ne 10 ] || log "evt: reader restarted n=$ev_k"
             fi
+            guide_expire
             n=$((n + 1)); [ $((n % 12)) -ne 0 ] || evt_flush ;;
     esac
 done

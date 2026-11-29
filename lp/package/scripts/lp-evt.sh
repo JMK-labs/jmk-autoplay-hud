@@ -67,11 +67,38 @@ evt_text() {
     echo "$(date) text: $site chars=$ch utf16=$u16 utf8=$u8" >> "$LOG" 2>/dev/null
     return 0
 }
+# The guidance-step file the JMK MAP menu reads: /data/nemesis/jmk-autoplay-hud/guide (v=1 state proj kind m exit t; PROCESS-FLOWS 6o). Written whole through a temp file, read-only for the menu.
+GUIDE=$STORE/guide
+GUIDE_KINDS="left right straight uturn slight_left slight_right sharp_left sharp_right roundabout off_left off_right on_ramp keep_left keep_right change_hwy fork_left fork_right merge arrive ferry none"
+guide_write() {   # guide_write ended | guide_write guiding <cp|aa> <kind> <metres> <exit>
+    local tmp=$GUIDE.tmp now
+    mkdir -p "$STORE" 2>/dev/null
+    now=$(date +%s)
+    if [ "$1" = guiding ]; then
+        { echo "v=1"; echo "state=guiding"; echo "proj=$2"; echo "kind=$3"; echo "m=$4"; echo "exit=$5"; echo "t=$now"; } > "$tmp" 2>/dev/null || return 1
+    else
+        { echo "v=1"; echo "state=ended"; echo "t=$now"; } > "$tmp" 2>/dev/null || return 1
+    fi
+    chmod 0644 "$tmp" 2>/dev/null
+    mv "$tmp" "$GUIDE"
+}
+# guide_expire: a file that says guiding and has not been written for 20 s (the apps beat every 5 s): the phone went quiet or the apps are gone, so it says ended
+guide_expire() {
+    local l st= t=
+    [ -f "$GUIDE" ] || return 0
+    while IFS= read -r l || [ -n "$l" ]; do
+        case "$l" in state=*) st=${l#state=} ;; t=*) t=${l#t=} ;; esac
+    done < "$GUIDE"
+    [ "$st" = guiding ] || return 0
+    case "$t" in ''|*[!0-9]*) guide_write ended; return 0 ;; esac
+    [ $(( $(date +%s) - t )) -lt 20 ] || { guide_write ended; log "guide: expired"; }
+}
 # evt_line <one logcat line>: counts it when it is an EVT line not seen before
 evt_line() {
     case "$1" in *JMKHUD*"Text: "*) evt_text "${1#*Text: }"; return 0 ;; esac
-    local kind rest w why= proj= trig= n=1 app= seq= pid= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode=
+    local kind rest w why= proj= trig= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode=
     case "$1" in
+        *"EVT guide "*) kind=guide; rest=${1#*EVT guide } ;;
         *"EVT ar-speed "*) kind=arspeed; rest=${1#*EVT ar-speed } ;;
         *"EVT aa-end "*) kind=aaend; rest=${1#*EVT aa-end } ;;
         *"EVT aa-conn "*) kind=aaconn; rest=${1#*EVT aa-conn } ;;
@@ -84,12 +111,12 @@ evt_line() {
         *) return 0 ;;
     esac
     for w in $rest; do
-        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
+        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; state=*) gst=${w#state=} ;; kind=*) gk=${w#kind=} ;; m=*) gm=${w#m=} ;; exit=*) gx=${w#exit=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
     done
     case "$seq" in ''|*[!0-9]*) return 0 ;; esac
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
-    case "$kind" in raw|turn|resub|resubfirst|arspeed|aaend|aaconn) ;; *) evt_plain "$proj" || return 0 ;; esac
+    case "$kind" in raw|turn|resub|resubfirst|arspeed|aaend|aaconn|guide) ;; *) evt_plain "$proj" || return 0 ;; esac
     mkdir -p "$EVT_SEEN" 2>/dev/null
     f=$EVT_SEEN/$(boot_token)-$pid
     [ -f "$f" ] && read -r last < "$f"
@@ -97,6 +124,19 @@ evt_line() {
     [ "$seq" -gt "$last" ] || return 0
     echo "$seq" > "$f"
     case "$kind" in
+        guide)   # not a count: the file the MAP menu reads (PROCESS-FLOWS 6o)
+            case "$gst" in
+                ended) guide_write ended ;;
+                guiding)
+                    case "$proj" in cp|aa) ;; *) return 0 ;; esac
+                    case " $GUIDE_KINDS " in *" $gk "*) ;; *) return 0 ;; esac
+                    case "$gm" in ''|*[!0-9]*) return 0 ;; esac
+                    [ ${#gm} -le 5 ] || return 0
+                    case "$gx" in ''|*[!0-9]*) return 0 ;; esac
+                    [ ${#gx} -le 2 ] || return 0
+                    guide_write guiding "$proj" "$gk" "$gm" "$gx" ;;
+            esac
+            return 0 ;;
         turn)
             case "$ty" in ''|*[!0-9]*) return 0 ;; esac
             [ ${#ty} -le 2 ] || return 0

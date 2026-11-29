@@ -117,6 +117,7 @@ public final class Near {
             aaLast = meters;
             int r = window(AA_ON, meters, d);
             Bar.note(r, d);   // 0.3.4: the trap-info bar is made from the metres shown (Bar.trapOf)
+            Guide.aa(event, side, r);   // 0.3.6: the next turn for the MAP menu's tile (a log line)
             return r;
         } catch (Throwable t) {
             return meters;
@@ -129,6 +130,7 @@ public final class Near {
         aaSide = -1;
         aaLast = -1;
         AA_ON[0] = false;
+        Guide.end();
     }
 
     // ------------------------------------------------------------------------------------------------ CarPlay
@@ -197,11 +199,13 @@ public final class Near {
             }
             if (facts[5] != ROUTE_SET) {   // arrived, loading, locating, rerouting, proceed to route: a new start
                 s.forget();
+                Guide.end();
                 return meters;
             }
             if (meters < 0) return meters;   // no distance in this update: Leafia's far layout, nothing learnt
             int r = cpTake(s, index(c), facts[0], meters, now());
             Bar.note(r, curD);
+            Guide.cp(facts, r);   // 0.3.6: the next turn for the MAP menu's tile (a log line)
             return r;
         } catch (Throwable t) {
             return meters;

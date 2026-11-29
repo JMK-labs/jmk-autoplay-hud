@@ -156,6 +156,30 @@ for SH in $SHELLS; do
     echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
     f=$OUT/jmk-autoplay-hud-hud-20261128-aaconn.json
     check "$SH: aa connection settings report: the exact msg and the lines" bash -c "grep -q '\"msg\":\"aa connection settings\"' $f && grep -qF 'what=start dpi=216 buf=1 n=1' $f && grep -qF 'what=dpi val=216 asked=216 w=1920 n=1' $f && grep -qF 'what=buf val=36 asked=1 ch=4 mode=2 n=2' $f && grep -qF 'what=start dpi=- buf=0 n=1' $f"
+    # the guidance-step file (0.3.6, PROCESS-FLOWS 6o): the MAP menu's source of "now: 300 m right"
+    car g; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"; G=$T/data/nemesis/jmk-autoplay-hud/guide
+    gl() { run $SH "evt_line 'I/JMKHUD  ( 1697): EVT guide $1 pid=1697'"; }
+    gl "state=guiding proj=cp kind=right m=300 exit=0 seq=1"
+    check "$SH: guide: a guiding line writes the file (v, state, proj, kind, m, exit, t)" test "$(cat "$G" 2>/dev/null)" = "$(printf 'v=1\nstate=guiding\nproj=cp\nkind=right\nm=300\nexit=0\nt=1795000000')"
+    check "$SH: guide: the file is world readable and there is no temp file left" bash -c "[ -z \"\$(find '$G.tmp' 2>/dev/null)\" ] && [ \"\$(ls -l '$G' | cut -c1-10)\" = '-rw-r--r--' ]"
+    gl "state=guiding proj=cp kind=right m=290 exit=0 seq=1"
+    check "$SH: guide: a replayed seq changes nothing" grep -qx 'm=300' "$G"
+    gl "state=guiding proj=aa kind=roundabout m=120 exit=2 seq=2"
+    check "$SH: guide: the next line replaces the file (aa, roundabout, exit 2)" bash -c "grep -qx 'proj=aa' '$G' && grep -qx 'kind=roundabout' '$G' && grep -qx 'm=120' '$G' && grep -qx 'exit=2' '$G'"
+    gl "state=guiding proj=aa kind=;rm-rf m=120 exit=2 seq=3"; gl "state=guiding proj=xx kind=left m=1 exit=0 seq=4"; gl "state=guiding proj=cp kind=left m=12x exit=0 seq=5"
+    gl "state=guiding proj=cp kind=left m=123456 exit=0 seq=6"; gl "state=guiding proj=cp kind=left m=5 exit=100 seq=7"; gl "state=guiding proj=cp kind=left m=5 seq=8"
+    check "$SH: guide: an unknown kind, phone, metres or exit never reaches the file" bash -c "grep -qx 'kind=roundabout' '$G' && grep -qx 'm=120' '$G'"
+    gl "state=ended proj=aa seq=9"
+    check "$SH: guide: state=ended leaves v, state and t only" test "$(cat "$G")" = "$(printf 'v=1\nstate=ended\nt=1795000000')"
+    check "$SH: guide: it is no daily count (no evt files, no report)" bash -c "[ -z \"\$(ls '$T/data/nemesis/jmk-autoplay-hud/evt' 2>/dev/null | grep -v seen)\" ]"
+    printf 'v=1\nstate=guiding\nproj=cp\nkind=left\nm=50\nexit=0\nt=1794999990\n' > "$G"; run $SH "guide_expire"
+    check "$SH: guide: a 10 s old guiding file stays" grep -qx 'state=guiding' "$G"
+    printf 'v=1\nstate=guiding\nproj=cp\nkind=left\nm=50\nexit=0\nt=1794999970\n' > "$G"; run $SH "guide_expire"
+    check "$SH: guide: a 30 s old guiding file turns ended" test "$(cat "$G")" = "$(printf 'v=1\nstate=ended\nt=1795000000')"
+    printf 'v=1\nstate=ended\nt=1\n' > "$G"; run $SH "guide_expire"
+    check "$SH: guide: an ended file is left alone" grep -qx 't=1' "$G"
+    rm -f "$G"; run $SH "guide_expire"
+    check "$SH: guide: no file, no file" test ! -e "$G"
     # the reader: stop leaves no child, no counting; a second start never starts a second reader
     car r; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"; : > "$T/fakelog"; cat > "$T/fakelog" <<'F'
 #!/bin/sh
