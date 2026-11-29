@@ -6,7 +6,7 @@
 # Ioniq 5's stock code to theirs, byte for byte). Every other line is kr's own. Chosen over kr because it fits more parts.
 # <part> app <App> <md5 of the dex inside the stock .odex> <patch> <md5 of the result dex>
 # <part> file <library> <md5 of the stock library> <patch> <md5 of the result>
-2_tbt app HKMC_GPM 4b4c021c4f58cf5f5aae76e33f9151f5 bycode/kr/HKMC_GPM.tbt.lpd f750d6fed3f667f4e66734b380f1b114
+2_tbt app HKMC_GPM 4b4c021c4f58cf5f5aae76e33f9151f5 bycode/kr/HKMC_GPM.tbt.lpd 8eb57a3c32e0b1f089cdbc66c7e7f4ee
 2_tbt app HKMC_DiPO 7abefa3e86fddc50e6cd27e32dc16fb3 bycode/kr/HKMC_DiPO.tbt.lpd 3ff67af759ad3304eac6956d345aae7c
 2_tbt app Iap2ServerApp 30a34f8331e3c74a18c0241a28a036ea bycode/kr/Iap2ServerApp.tbt.lpd 02368c2553da339abccf22e312d00fce
 2_tbt app HKMC_Navi_ExSL 41aa4615841d24e23faf02be05fca29f bycode/kr/HKMC_Navi_ExSL.tbt.lpd 071a313d804619a790906cf08dee773f

@@ -29,10 +29,10 @@ public final class AaConnTest {
 
     public static void main(String[] a) {
         AaConn.prop = new AaConn.Prop() { public String get(String k) { String v = P.get(k); return v == null ? "" : v; } };
-        check("dpi: the four listed values", AaConn.dpi("240") == 240 && AaConn.dpi("216") == 216 && AaConn.dpi("200") == 200 && AaConn.dpi("180") == 180);
-        check("dpi: anything else is none (-1)", AaConn.dpi("") == -1 && AaConn.dpi(null) == -1 && AaConn.dpi("160") == -1 && AaConn.dpi("2160") == -1 && AaConn.dpi("abc") == -1 && AaConn.dpi("0") == -1 && AaConn.dpi("-240") == -1);
+        check("dpi: the five listed values (0.3.7: 195 added, 200 kept for an older AutoPlay)", AaConn.dpi("240") == 240 && AaConn.dpi("216") == 216 && AaConn.dpi("200") == 200 && AaConn.dpi("195") == 195 && AaConn.dpi("180") == 180);
+        check("dpi: anything else is none (-1)", AaConn.dpi("") == -1 && AaConn.dpi(null) == -1 && AaConn.dpi("160") == -1 && AaConn.dpi("2160") == -1 && AaConn.dpi("abc") == -1 && AaConn.dpi("0") == -1 && AaConn.dpi("-240") == -1 && AaConn.dpi("190") == -1 && AaConn.dpi("1950") == -1 && AaConn.dpi("19") == -1);
         check("dpi: spaces around a listed value are fine", AaConn.dpi(" 216 ") == 216);
-        check("pickDpi: the 1920-wide stock-240 configuration takes a listed value", AaConn.pickDpi(1920, 240, 216) == 216 && AaConn.pickDpi(1920, 240, 180) == 180);
+        check("pickDpi: the 1920-wide stock-240 configuration takes a listed value", AaConn.pickDpi(1920, 240, 216) == 216 && AaConn.pickDpi(1920, 240, 195) == 195 && AaConn.pickDpi(1920, 240, 180) == 180);
         check("pickDpi: asked 240 or nothing leaves 240", AaConn.pickDpi(1920, 240, 240) == 240 && AaConn.pickDpi(1920, 240, -1) == 240);
         check("pickDpi: every other configuration stays (1240 x 720, 800 x 465 at 160, 1280 x 480 at 160, 1920 at 160)",
                 AaConn.pickDpi(1240, 240, 216) == 240 && AaConn.pickDpi(800, 160, 216) == 160 && AaConn.pickDpi(1280, 160, 200) == 160 && AaConn.pickDpi(1920, 160, 200) == 160);
@@ -69,6 +69,8 @@ public final class AaConnTest {
         err(new Runnable() { public void run() { check("odd values: density stock", AaConn.density(1920, 720, 240) == 240); check("odd values: frames stock", AaConn.frames(wireless, 4, 24) == 24); } });
         AaConn.reset(); P.put("persist.gen5w.aa.dpi", "200"); P.put("persist.gen5w.aa.buf", "");
         err(new Runnable() { public void run() { check("no connect() yet: the properties are read at the first use", AaConn.density(1920, 720, 240) == 200); } });
+        AaConn.reset(); P.put("persist.gen5w.aa.dpi", "195"); P.put("persist.gen5w.aa.buf", "");
+        err(new Runnable() { public void run() { check("the property 195 reaches the 1920-wide configuration (0.3.7)", AaConn.density(1920, 720, 240) == 195 && AaConn.density(1240, 720, 160) == 160); } });
         System.out.println(fails == 0 ? "aaconn: passed" : "aaconn: FAILED " + fails);
         System.exit(fails == 0 ? 0 : 1);
     }

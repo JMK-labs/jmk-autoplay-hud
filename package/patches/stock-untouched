@@ -1,0 +1,7 @@
+# Stock odex codes of an app that NO profile patches on that firmware: the turn-by-turn-only profiles (krm, krv, krc, krd, krq) have no PhoneProjection part, hud-step passes the file through (exit 10).
+# `hud-step unknown` (preinstall) must not read such a PhoneProjection as "another port's output": it knows it from here. One line per code: <App> <odex code md5> <profile>.
+# A code is listed only when two cars of different models carry it with the same four turn-by-turn apps and the file is the stock one (tests: lp/test/hud-step-krm-test.sh on the real files of the family).
+# 8d1a93d8: MQ4.KOR.V037 (the Sorento car that uploaded the files) and the DL3.KOR.V037 car: file df9dd537
+# db3b717a: IGPE21.KOR.V037, TMHEV.KOR.V037 and the DN822.KOR.V037 car: file b2b00c49
+PhoneProjection 8d1a93d8b23ef49abd2ccfeb8449e97f krm
+PhoneProjection db3b717a98318abff7c7a0119644351d krm

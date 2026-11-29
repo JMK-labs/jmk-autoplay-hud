@@ -45,7 +45,7 @@ app_process() { [ "$1 $2" = "/system/bin jmkhud.CodeSum" ] || return 1; shift 2;
 SH
 export CAR
 step() {   # step <mode> <name> <in> <out>: OUT, RC
-    OUT=$(cd "$T" && JMK_HUD_TEST_ROOT=$CAR JMK_LR_SHIMS=$WORK/shims JMK_LPATCH=$T/lpatch CAR=$CAR sh "$T/hud-step" "$@" 2>&1); RC=$?
+    OUT=$(cd "$T" && JMK_HUD_TEST_ROOT=$CAR JMK_LR_SHIMS=${SHIMS:-$WORK/shims} JMK_LPATCH=${LP:-$T/lpatch} CAR=$CAR sh "$T/hud-step" "$@" 2>&1); RC=$?
 }
 has() { case "$OUT" in *"$1"*) return 0 ;; esac; return 1; }
 want() {   # want <profile> <part> <kind> <name>: the profile's result md5
@@ -91,6 +91,18 @@ if [ -n "$JMK_HS_AUDIO" ] && [ -f "$JMK_HS_AUDIO" ]; then
     check "  reason says restore first" has "restore the stock files first"
     check "  no output" test ! -s "$WORK/audio2.so"
 fi
+# 0.3.7: two more stock libCarPlayAudio.so builds (the non-EV V039 line a5918470, the V036/V037 line a9c46968), rebuilt byte-exact from the uploaded results (the port tree's uploads-1130 README): the recipe's
+# five verify regions put back to the original bytes; the md5s equal the ones cars without our HUD report. JMK_HS_AUDIO_B / _C = "<stock file>:<result md5>"; the result md5 is the library the cars carrying our legacy HUD upload.
+for spec in "$JMK_HS_AUDIO_B" "$JMK_HS_AUDIO_C"; do
+    [ -n "$spec" ] || continue
+    af=${spec%%:*}; ar=${spec##*:}; [ -f "$af" ] || continue
+    cp "$af" "$S/lib/libCarPlayAudio.so"
+    step recipes libCarPlayAudio.so "$S/lib/libCarPlayAudio.so" "$WORK/audio-x.so"
+    check "Audio $(q "$af" | cut -c1-8): the stock builds with the recipe (0)" test $RC = 0
+    check "  the result md5 is $ar (the library the cars with our legacy HUD hold)" test "$(q "$WORK/audio-x.so")" = "$ar"
+    step recipes libCarPlayAudio.so "$WORK/audio-x.so" "$WORK/audio-x2.so"
+    check "  its own result as <in> is refused (1), nothing written" test $RC = 1 -a ! -s "$WORK/audio-x2.so"
+done
 # the lane recipe on the real stock libiap2session.so (optional sample: JMK_HS_IAP2S, md5 fc7cb675…): built, its own result refused, any other md5 passed through with the log line
 if [ -n "$JMK_HS_IAP2S" ] && [ -f "$JMK_HS_IAP2S" ]; then
     check "Lanes: the sample is the stock file the recipe is gated on" test "$(q "$JMK_HS_IAP2S")" = fc7cb675b46a44bd893a1edc054c5e71
@@ -146,4 +158,82 @@ check "unknown: a code that cannot be read is not judged (exit 0)" test "$RC" = 
 cp "$WORK/navi.keep" "$S/app/HKMC_Navi_ExSL.odex"
 step unknown
 check "unknown: stock again, exit 0" test "$RC" = 0
+# ---- 0.3.7: a code that could not be read is never a pass-through (NEMESIS caches exit 10 like a result): one retry with a longer guard, then refused (exit 1)
+cp "$WORK/navi.keep" "$S/app/HKMC_Navi_ExSL.odex" 2>/dev/null
+cat > "$WORK/shims-empty" <<'SH'
+md5() { command md5 -r "$1" 2>/dev/null; }
+getprop() { [ "$1" = ro.build.product ] && echo "${PRODUCT:-NEEV.KOR.0000.V039.001.260902}"; }
+app_process() { echo x >> "$CAR/calls"; return 0; }
+SH
+rm -f "$CAR/calls"; SHIMS=$WORK/shims-empty step odex HKMC_GPM "$S/app/HKMC_GPM.odex" "$WORK/u1.odex"
+check "no answer from the code reader: refused (1), not a pass-through (10)" test $RC = 1
+check "  nothing written" test ! -s "$WORK/u1.odex"
+check "  the reason says the code could not be read, even after a retry" has "even after a retry"
+check "  the reader was asked twice (the first try and one retry)" test "$(wc -l < "$CAR/calls" | tr -d ' ')" = 2
+check "  the log (not the answer) says the retry happened" grep -q "one more try" "$CAR/data/nemesis/livepatch-jmk-autoplay-hud.log"
+SHIMS=$WORK/shims-empty step lib libautoreceiver_infobank.so "$S/lib/libautoreceiver_infobank.so" "$WORK/u2.so"
+check "no answer, lib step: refused (1) too" test $RC = 1
+cat > "$WORK/shims-hang" <<'SH'
+md5() { command md5 -r "$1" 2>/dev/null; }
+getprop() { [ "$1" = ro.build.product ] && echo "${PRODUCT:-NEEV.KOR.0000.V039.001.260902}"; }
+app_process() { exec sleep 30; }
+SH
+t0=$(date +%s); JMK_HUD_CS_GUARD1=1 JMK_HUD_CS_GUARD2=2 SHIMS=$WORK/shims-hang step odex HKMC_GPM "$S/app/HKMC_GPM.odex" "$WORK/u3.odex"; t1=$(date +%s)
+check "a hung code reader: refused (1) after the first guard and the longer retry guard" test $RC = 1
+check "  it did not wait for the whole hang (guards 1 s + 2 s)" test $((t1 - t0)) -lt 15
+cat > "$WORK/shims-once" <<'SH'
+md5() { command md5 -r "$1" 2>/dev/null; }
+getprop() { [ "$1" = ro.build.product ] && echo "${PRODUCT:-NEEV.KOR.0000.V039.001.260902}"; }
+app_process() { if [ ! -f "$CAR/seen" ]; then : > "$CAR/seen"; return 0; fi; [ "$1 $2" = "/system/bin jmkhud.CodeSum" ] || return 1; shift 2; command java -cp "$CSCLASSES" jmkhud.CodeSum "$@"; }
+SH
+rm -f "$CAR/seen"; SHIMS=$WORK/shims-once step odex HKMC_GPM "$S/app/HKMC_GPM.odex" "$WORK/u4.odex"
+check "one empty answer, then a good one: the retry rescues it, built (0)" test $RC = 0
+check "  code inside = the profile's result" test "$(dexin "$WORK/u4.odex")" = "$(want "$P" 2_tbt app HKMC_GPM)"
+# a firmware with no profile is still a pass-through (10), not a refusal
+cp "$S/app/HKMC_Navi_ExSL.odex" "$WORK/navi.keep2"; cp "$WORK/bad.odex" "$S/app/HKMC_Navi_ExSL.odex"
+step odex HKMC_GPM "$S/app/HKMC_GPM.odex" "$WORK/u5.odex"
+check "a readable code that no profile knows: pass-through (10), not refused" test $RC = 10
+cp "$WORK/navi.keep2" "$S/app/HKMC_Navi_ExSL.odex"
+# the recipe check that gives no answer: retried once, then refused for a recipe that is not the lane part
+printf '#!/bin/sh\n[ "$1" = check ] && exit 0\nexec "%s" "$@"\n' "$LHOST" > "$WORK/lpatch-empty"; chmod +x "$WORK/lpatch-empty"
+LP=$WORK/lpatch-empty step recipes libCarPlayCore.so "$S/lib/libCarPlayCore.so" "$WORK/u6.so"
+check "lpatch check gives no answer for a CarPlay recipe: refused (1) after one retry" test $RC = 1
+check "  the log says one more try and the reason names lpatch" has "no answer from lpatch: one more try" && has "lpatch gave no answer"
+
+# ---- 0.3.7: hud-step stale: a mounted part that is still the STOCK file (a cached pass-through)
+stockc() { local p k n c x w; while read -r p k n c x w; do [ "$p" = "$2" ] && [ "$k" = "$3" ] && [ "$n" = "$4" ] && { echo "$c"; return; }; done < "$PAT/bycode/$1/manifest"; }
+cat > "$WORK/shims-live" <<'SH'
+md5() { command md5 -r "$1" 2>/dev/null; }
+getprop() { [ "$1" = ro.build.product ] && echo "${PRODUCT:-NEEV.KOR.0000.V039.001.260902}"; }
+app_process() {
+    [ "$1 $2" = "/system/bin jmkhud.CodeSum" ] || return 1
+    shift 2
+    case "$1" in
+        "$CAR"/system/app/*) o=; for f in "$@"; do b=${f##*/}; b=${b%.odex}; eval "c=\${LIVE_$b:-}"; o="$o$b.code=${c:-none} "; done; echo "$o" ;;
+        *) command java -cp "$CSCLASSES" jmkhud.CodeSum "$@" ;;
+    esac
+}
+SH
+export LIVE_HKMC_GPM= LIVE_HKMC_DiPO= LIVE_Iap2ServerApp= LIVE_HKMC_Navi_ExSL= LIVE_PhoneProjection=
+for a in HKMC_GPM HKMC_DiPO Iap2ServerApp HKMC_Navi_ExSL PhoneProjection; do : > "$CAR/system/app/$a.odex"; done
+SHIMS=$WORK/shims-live step stale
+check "stale: every live code unknown (another package on top): not judged, stale=none (0)" test $RC = 0 && has "stale=none"
+export LIVE_HKMC_GPM=$(stockc "$P" 2_tbt app HKMC_GPM)
+SHIMS=$WORK/shims-live step stale
+check "stale: GPM mounted with its STOCK code: exit 12" test $RC = 12
+check "  the answer names HKMC_GPM" has "stale=HKMC_GPM"
+check "  the log says what is wrong" has "is mounted as the stock code"
+export LIVE_HKMC_GPM=$(want "$P" 2_tbt app HKMC_GPM)
+SHIMS=$WORK/shims-live step stale
+check "stale: GPM mounted with the profile's result: stale=none (0)" test $RC = 0 && has "stale=none"
+export LIVE_HKMC_GPM=
+rm -f "$CAR/system/app/HKMC_GPM.odex"
+SHIMS=$WORK/shims-live step stale
+check "stale: a part that is not mounted at all is not judged here" test $RC = 0
+cp "$S/lib/libautoreceiver_infobank.so" "$CAR/system/lib/libautoreceiver_infobank.so"
+SHIMS=$WORK/shims-live step stale
+check "stale: the library mounted as the stock file: exit 12, named" test $RC = 12 && has "stale=libautoreceiver_infobank.so"
+cp "$WORK/ib.so" "$CAR/system/lib/libautoreceiver_infobank.so"
+SHIMS=$WORK/shims-live step stale
+check "stale: the library mounted as the profile's result: stale=none" test $RC = 0 && has "stale=none"
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

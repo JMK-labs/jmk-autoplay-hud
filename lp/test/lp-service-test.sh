@@ -21,8 +21,11 @@ car() {   # car <name>: a fresh root and a package copy; $T $P
     echo boot-A > "$T/proc/sys/kernel/random/boot_id"; : > "$T/props"; : > "$T/setprop.log"
     cat > "$P/tools/hud-step" <<'S'
 #!/bin/sh
-[ "$1" = profile ] || exit 1
-echo "$PROFILE_LINE"; [ "$PROFILE_LINE" = profile=none ] && exit 10; exit 0
+case "$1" in
+    profile) echo "$PROFILE_LINE"; case "$PROFILE_LINE" in profile=none*) exit 10 ;; esac; exit 0 ;;
+    stale) echo "${STALE_LINE:-stale=none}"; exit ${STALE_RC:-0} ;;
+    *) exit 1 ;;
+esac
 S
     cat > "$T/system/xbin/nemesis" <<'N'
 #!/bin/sh
@@ -36,6 +39,8 @@ env_run() { env JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims JMK_LPATCH=$WORK/l
 post() { (cd "$P" && env_run sh ./scripts/postinstall.sh) > "$WORK/out" 2>&1; RC=$?; }
 svc() { env_run sh "$P/svc/hud.sh" > "$WORK/out" 2>&1; RC=$?; }
 st() { local l; while IFS= read -r l; do case "$l" in "$1="*) echo "${l#*=}"; return ;; esac; done < "$T/data/nemesis/jmk-autoplay-hud/status"; }
+
+reason_has() { case "$(st reason)" in *"$1"*) return 0 ;; esac; return 1; }
 
 car a; post
 check "postinstall: exit 0" test $RC = 0
@@ -58,6 +63,19 @@ echo boot-B > "$T/proc/sys/kernel/random/boot_id"; export LPS=$'wrapper=1 safe=0
 mkdir -p "$T/data/nemesis/jmk-autoplay-hud"; printf 'v=1\nstate=guiding\nproj=cp\nkind=left\nm=50\nexit=0\nt=1\n' > "$T/data/nemesis/jmk-autoplay-hud/guide"
 svc
 check "next boot, mounted: active" test "$(st state)" = active
+# a mounted part that is still the stock file (a cached pass-through): failed, with the way out, and one boot-failed report; stale=none leaves it active
+export STALE_LINE="stale=HKMC_GPM" STALE_RC=12; svc
+check "mounted but stale (hud-step stale exit 12): state failed" test "$(st state)" = failed
+check "  the reason says stale and names the part" reason_has "mounted result is stale: HKMC_GPM"
+check "  the reason names the way out (repair or a newer version)" reason_has "nemesis livepatch repair jmk-autoplay-hud, or install a newer version"
+export STALE_LINE=stale=none STALE_RC=0; svc
+check "stale=none: active again" test "$(st state)" = active
+# the code could not be read at all: failed with that reason, never "locked" (no patch for this firmware)
+export PROFILE_LINE="profile=none (the code could not be read)"; svc
+check "profile=none (the code could not be read): failed, not locked" test "$(st state)" = failed
+check "  the reason says the code could not be read" reason_has "stock apps could not be read (no answer, even after a retry)"
+export PROFILE_LINE="profile=kr parts=2_tbt 3_bridge apps=HKMC_GPM,HKMC_DiPO libs=libautoreceiver_infobank.so"; svc
+check "profile back: active" test "$(st state)" = active
 check "  a guide file of the old boot is ended when the service starts (0.3.6)" grep -qx "state=ended" "$T/data/nemesis/jmk-autoplay-hud/guide"
 check "  patched tags" test "$(st patched)" = "gpm,dipo,lib,core"
 # the lane lib: mounted, listed as unmounted (a mount failure) or absent: the state is active either way (nothing else depends on it); only a mounted one is a patched tag

@@ -19,7 +19,7 @@ bridge_framework framework-res.apk=687eeabb4dab7aaf552438c658d5d9a9 framework.od
 bridge_framework framework-res.apk=bae0bd131af2e07d9e25f073880b1938 framework.odex=eab5af504694910d946f9067310b744a framework2.odex=ad18c214d13478cd1ee877869ac9f00f automotive.odex=3f6c3bf1258723cfa2a6dc75280f19fb
 # <part> app <App> <md5 of the dex inside the stock .odex> <patch> <md5 of the result dex>
 # <part> file <library> <md5 of the stock library> <patch> <md5 of the result>
-2_tbt app HKMC_GPM 0f2a3aea66a6eb7ba3c0db5fe65fc684 bycode/krb/HKMC_GPM.tbt.lpd f750d6fed3f667f4e66734b380f1b114
+2_tbt app HKMC_GPM 0f2a3aea66a6eb7ba3c0db5fe65fc684 bycode/krb/HKMC_GPM.tbt.lpd 8eb57a3c32e0b1f089cdbc66c7e7f4ee
 2_tbt app HKMC_DiPO 11e53c789566ac82397e0bed6dda510a bycode/krb/HKMC_DiPO.tbt.lpd 3ff67af759ad3304eac6956d345aae7c
 2_tbt app Iap2ServerApp ac63fada887e5acc594d96b100238692 bycode/krb/Iap2ServerApp.tbt.lpd 02368c2553da339abccf22e312d00fce
 2_tbt app HKMC_Navi_ExSL 6f4fe6b2c6dfb311cdbb2e9f2e2ec5aa bycode/krb/HKMC_Navi_ExSL.tbt.lpd ff549328b8d45b4c70d65490c9b9ae1c

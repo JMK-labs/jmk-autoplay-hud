@@ -9,7 +9,8 @@ import java.lang.reflect.Method;
  * jmk-autoplay-hud 0.3.5 (AGPL-3.0, as this package; JMK's own code). Two settings of an Android Auto connection in the HKMC_GPM build, read from system properties once when
  * a connection is set up (GalConnectionSession.initGalReceiver; never live):
  *
- *   persist.gen5w.aa.dpi   240 | 216 | 200 | 180: the density of the wide (1920 px) video configuration; anything else, or nothing set, = the stock 240
+ *   persist.gen5w.aa.dpi   240 | 216 | 200 | 195 | 180: the density of the wide (1920 px) video configuration; anything else, or nothing set, = the stock 240
+ *                          (0.3.7: 195 added; 200 stays, an older AutoPlay still writes it)
  *   persist.gen5w.aa.buf   1 = 36 unacknowledged audio frames instead of 24 for the two media streams (channels 4 and 20) of a wireless session; anything else = the stock
  *
  * The density hook sits at the entry of VideoSink.nearestVideoConfiguration (width, height, density, ...): ONLY the density of the 1920-wide, stock-240 configuration changes; every other
@@ -73,6 +74,7 @@ public final class AaConn {
         if ("240".equals(s)) return 240;
         if ("216".equals(s)) return 216;
         if ("200".equals(s)) return 200;
+        if ("195".equals(s)) return 195;   // 0.3.7: the owner's choice replaces 200 in AutoPlay 0.6.4; 200 stays accepted (an older AutoPlay writes it)
         if ("180".equals(s)) return 180;
         return -1;
     }
