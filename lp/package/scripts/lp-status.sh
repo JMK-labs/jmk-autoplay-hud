@@ -76,7 +76,12 @@ decide() {
     for a in "$@"; do [ "$(target_state "/system/lib/$a")" = mounted ] && PATCHED="$PATCHED,$(tag_of "$a")"; done
     for a in libCarPlayCore.so libCarPlayAudio.so libiap2session.so; do [ "$(target_state "/system/lib/$a")" = mounted ] && PATCHED="$PATCHED,$(tag_of "$a")"; done
     PATCHED=${PATCHED#,}
-    if [ -n "$unm" ]; then STATE=failed; REASON="LivePatch took these down at boot (the firmware changed?):$unm"; return 0; fi
+    # In the boot that ran the install every row is listed "unmounted" (or not at all): LivePatch mounts the outputs at the NEXT boot ("changed; reboot to apply"), so that is the state "reboot",
+    # not a failure (0.3.6 fix: the false "boot-failed" reports of 0.3.1-0.3.3, CARCODE1 2026-11-28 04:25). After another boot an unmounted or missing target is real.
+    if [ -n "$unm" ]; then
+        if [ -f "$BOOT_FILE" ] && [ "$(boot_token)" = "$(cat "$BOOT_FILE" 2>/dev/null)" ]; then STATE=reboot; REASON=""; else STATE=failed; REASON="LivePatch took these down at boot (the firmware changed?):$unm"; fi
+        return 0
+    fi
     if [ -n "$miss" ]; then
         if [ -f "$BOOT_FILE" ] && [ "$(boot_token)" = "$(cat "$BOOT_FILE" 2>/dev/null)" ]; then STATE=reboot; REASON=""; else STATE=failed; REASON="not mounted after the reboot:$miss"; fi
         return 0

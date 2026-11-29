@@ -3,7 +3,7 @@
 # jmk-autoplay-hud preinstall (LivePatch build; AGPL-3.0, see LICENSE and NOTICE.md). Refuses, with a one-line reason NEMESIS shows:
 #  1. a firmware that still needs the converter (libev6aac.so): the LivePatch HUD does not ship it; the car stays on the legacy HUD
 #     until a firmware update makes the converter state NATIVE (report "install: needs-converter"; the same check is scripts/converter-check.sh)
-#  2. NEMESIS older than 1.17, or its LivePatch wrapper not active / safe mode on (when `nemesis livepatch status` says so)
+#  2. NEMESIS older than 1.17.1, or its LivePatch wrapper not active / safe mode on (when `nemesis livepatch status` says so)
 #  3. JMK Wireless AutoPlay missing, or another phone-projection package next to us
 #  4. (last) a HUD odex of this unit whose code no profile knows (tools/hud-step unknown): report "install: hud-unknown-code" "app=<name> code=<8hex>"
 . ./scripts/lp-common.sh
@@ -22,8 +22,9 @@ v=$("$NEMESIS_BIN" version 2>/dev/null); v=${v%%
 vn=$v; while [ -n "$vn" ]; do case "$vn" in [0-9]*) break ;; esac; vn=${vn#?}; done; vn=${vn%%[!0-9.]*}
 oldifs=$IFS; IFS=.; set -- $vn; IFS=$oldifs
 case "$1$2" in *[!0-9]*) set -- ;; esac
-if [ -n "$1" ] && { [ "$1" -lt 1 ] || { [ "$1" -eq 1 ] && [ "${2:-0}" -lt 17 ]; }; }; then
-    log "FAIL: NEMESIS $v is older than 1.17 (NEMESIS 1.17 이상이 필요합니다)"; report nemesis-too-old "$v"; exit 1
+case "$3" in *[!0-9]*) set -- "$1" "$2" ;; esac
+if [ -n "$1" ] && { [ "$1" -lt 1 ] || { [ "$1" -eq 1 ] && { [ "${2:-0}" -lt 17 ] || { [ "${2:-0}" -eq 17 ] && [ "${3:-0}" -lt 1 ]; }; }; }; }; then
+    log "FAIL: NEMESIS $v is older than 1.17.1 (NEMESIS 1.17.1 이상이 필요합니다)"; report nemesis-too-old "$v"; exit 1
 fi
 [ -n "$1" ] || log "NEMESIS version not readable ($v): not refused by version"
 st=$("$NEMESIS_BIN" livepatch status 2>/dev/null)

@@ -55,6 +55,18 @@ public final class EvtTest {
         check("end: a word that is not plain becomes other / unknown", o.contains("why=other") && o.contains("trig=unknown"));
         o = err(new Runnable() { public void run() { Evt.raw(true, "a", null); Evt.raw(false, "-", "tlv"); Evt.raw(false, "bad layout!", "x y"); } });
         check("raw: ok / bad lines with plain words; anything else becomes -", o.contains("EVT cp-raw res=ok layout=a why=- seq=") && o.contains("EVT cp-raw res=bad layout=- why=tlv seq=") && o.contains("res=bad layout=- why=- seq="));
+        o = err(new Runnable() { public void run() { Evt.turn(52, 0, 0); } });
+        check("turn: a new type, no angle: one line type=52 angle=none", o.contains("EVT cp-turn type=52 angle=none seq=") && o.contains("pid=4242"));
+        o = err(new Runnable() { public void run() { Evt.turn(52, 0, 7); Evt.turn(52, 0, 0); } });
+        check("turn: the same type and step again: no line (an unknown angle is not a step)", !o.contains("EVT"));
+        o = err(new Runnable() { public void run() { Evt.turn(1, 1, 23); } });
+        check("turn: an angle is rounded to 45 degrees: 23 -> 45", o.contains("EVT cp-turn type=1 angle=45 "));
+        o = err(new Runnable() { public void run() { Evt.turn(1, 1, 40); Evt.turn(1, 1, 50); } });
+        check("turn: 40 and 50 are the same 45 step: no line", !o.contains("EVT"));
+        o = err(new Runnable() { public void run() { Evt.turn(1, 1, -100); Evt.turn(1, 1, 179); } });
+        check("turn: a new step gives a line: -100 -> -90, 179 -> 180", o.contains("angle=-90 ") && o.contains("angle=180 "));
+        o = err(new Runnable() { public void run() { Evt.turn(-1, 0, 0); Evt.turn(100, 0, 0); } });
+        check("turn: a type outside 0..99 gives nothing", !o.contains("EVT"));
         System.out.println(fails == 0 ? "evt: passed" : "evt: FAILED");
         System.exit(fails == 0 ? 0 : 1);
     }

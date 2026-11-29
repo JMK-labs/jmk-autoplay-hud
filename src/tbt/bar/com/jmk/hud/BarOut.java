@@ -32,12 +32,12 @@ public final class BarOut {
 
     /** Android Auto: the result of LeafiaTurn.standard (null: none) of the turn frame being sent */
     public static void aa(int[] result) {
-        send(Bar.aaBar(result), "aa");
+        send(Bar.trapOf(Bar.aaBar(result)), "aa");
     }
 
     /** CarPlay: the display type and bar of the turn frame being sent */
     public static void cp(int display, int bar) {
-        send(Bar.cpBar(display, bar), "cp");
+        send(Bar.trapOf(Bar.cpBar(display, bar)), "cp");
     }
 
     /** guidance ended or was released */

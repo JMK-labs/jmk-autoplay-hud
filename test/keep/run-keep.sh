@@ -5,14 +5,14 @@
 here="$(cd "$(dirname "$0")" && pwd)"; P="$(cd "$here/../.." && pwd)"
 KT=$(mktemp -d "${TMPDIR:-/tmp}/jmk-hud-keep.XXXXXX"); trap 'rm -rf "$KT"' EXIT
 javac -source 7 -target 7 -Xlint:-options -d "$KT" $(find "$here/stub" -name '*.java') $(find "$P/src/callout/jmkhud/link" -name '*.java' | grep -v '/android/') \
-    "$P/src/tbt/com/jmk/hud/Keep.java" "$P/src/tbt/com/jmk/hud/EndLog.java" "$P/src/tbt/com/jmk/hud/Evt.java" "$here/KeepTest.java" "$here/EndLogTest.java" "$here/EvtTest.java" 2>/dev/null \
+    "$P/src/tbt/com/jmk/hud/Keep.java" "$P/src/tbt/com/jmk/hud/EndLog.java" "$P/src/tbt/com/jmk/hud/Evt.java" "$P/src/tbt/com/jmk/hud/Resub.java" "$P/src/tbt/bar/com/jmk/hud/AaEnd.java" "$P/src/tbt/com/jmk/hud/AaConn.java" "$P/src/tbt/bar/com/jmk/hud/EvtLine.java" "$here/ResubTest.java" "$here/AaEndTest.java" "$here/AaConnTest.java" "$here/KeepTest.java" "$here/EndLogTest.java" "$here/EvtTest.java" 2>/dev/null \
     || { echo "FAIL the sources do not compile"; exit 1; }
 rc=0; n=0
 for sc in none late latekeep latestale again againdrop gate separate restart restartkeep restartnone keep drop refresh refreshrecheck norefresh silence recheck busy notes; do
     out=$(java -cp "$KT" com.jmk.hud.KeepTest $sc 2>/dev/null | tail -1); n=$((n + 1))
     [ "$out" = "keep: $sc passed" ] || { echo "FAIL keep $sc: $out"; rc=1; }
 done
-for c in EndLogTest:"endlog: passed" EvtTest:"evt: passed"; do
+for c in EndLogTest:"endlog: passed" EvtTest:"evt: passed" ResubTest:"resub: passed" AaEndTest:"aaend: passed" AaConnTest:"aaconn: passed"; do
     out=$(java -cp "$KT" com.jmk.hud.${c%%:*} 2>/dev/null | tail -1); n=$((n + 1))
     [ "$out" = "${c#*:}" ] || { echo "FAIL ${c%%:*}: $out"; rc=1; }
 done

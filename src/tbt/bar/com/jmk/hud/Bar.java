@@ -49,6 +49,48 @@ public final class Bar {
         return bar < 0 || bar > MAX ? NONE : bar;
     }
 
+    /**
+     * The trap-info bar of a distance (HUD add-on 0.3.4; the scale of the stock navigation's own bar): 10 x (1 + min(9, floor(m x 10 / d))) = 10..100,
+     * 100 from d on; 0 (none) when m or d is not above 0. The turn frame keeps its own 10..90 (Leafia's); only the number put into the trap-info frame changes.
+     */
+    public static int trapBar(int m, int d) {
+        if (m <= 0 || d <= 0) return 0;
+        int step = m >= d ? 9 : m * 10 / d;
+        return (step + 1) * 10;
+    }
+
+    private static volatile int shownM = -1, shownD = 350;
+
+    /** Near: the metres it decided to show for the turn being formatted and its window (this class stays free of Near: the navigation process has Bar but not Near) */
+    public static void note(int meters, int window) {
+        shownM = meters;
+        shownD = window;
+    }
+
+    /** the value BarOut broadcasts for the turn frame's bar b: NONE and 0 as they are, else the trap-scale bar of the metres Near noted and its window */
+    public static int trapOf(int b) {
+        return b > 0 ? trapBar(shownM, shownD) : b;
+    }
+
+    /** the trap-info fields in the order of the 22: the 17 ints of updateTBTTrapInfo, then warningZone2, warningZone3, warningZone4, displayCountry, cameraSafetyAlert */
+    public static final int FIELDS = 22;
+    /** the fields that say the stock navigation warns of a camera / zone (fixed, mobile, redline, non-speed, warning zone, curve, merge, toll gate, toll display, bus, zone 2 / 3, camera alert) */
+    private static final int[] ZONE = { 0, 1, 3, 4, 5, 6, 7, 9, 10, 13, 17, 18, 21 };
+
+    /**
+     * True while the stock trap frame carries a camera / zone warning: one of those fields is set (not 0, not -1), or warningZone4 (index 19) is set (not 0, -1, 255). Then the stock bar belongs to the
+     * warning (the distance to it) and the phone's bar does not replace it. v: the fields in the order above (shorter arrays are read as 0).
+     */
+    public static boolean zone(int[] v) {
+        if (v == null) return false;
+        for (int i : ZONE) {
+            int x = i < v.length ? v[i] : 0;
+            if (x != 0 && x != -1) return true;
+        }
+        int z4 = v.length > 19 ? v[19] : 0;
+        return z4 != 0 && z4 != -1 && z4 != 255;
+    }
+
     /** the phone processes: send a value when it changed, or RESEND_MS after the last one while a bar is shown */
     public static final class Sender {
         private int last = Integer.MIN_VALUE;

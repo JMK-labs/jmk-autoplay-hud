@@ -43,12 +43,16 @@ check "postinstall: state=reboot" test "$(st state)" = reboot
 check "postinstall: set=kr" test "$(st set)" = kr
 check "postinstall: installed mark" test -f "$T/data/nemesis/jmk-autoplay-hud/installed"
 check "postinstall: converter=native in the status" test "$(st converter)" = native
-check "postinstall: knobs of the profile" test "$(st knobs)" = "log,lane_dist,cp_lanes,cp_keepbt"
+check "postinstall: knobs of the profile" test "$(st knobs)" = "log,lane_dist,cp_lanes,cp_keepbt,ar_dist,ar_speed,ar_low_kmh,ar_low_m,ar_high_kmh,ar_high_m"
 check "postinstall: settings applied (log=1)" grep -q "persist.leafia.log=1" "$T/setprop.log"
 check "postinstall: cp_keepbt on by default" grep -q "persist.leafia.cp.keepbt=1" "$T/setprop.log"
 # same boot, nothing mounted yet: reboot
 export LPS=$'wrapper=1 safe=0'; svc
 check "service same boot, nothing mounted: reboot" test "$(st state)" = reboot
+# the install's own boot: every row listed "unmounted" (LivePatch mounts at the next boot): reboot, never failed, and no boot-failed report (CARCODE1 2026-11-28)
+export LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex unmounted\n/system/app/HKMC_DiPO.odex unmounted\n/system/lib/libautoreceiver_infobank.so unmounted'; : > "$T/data/local/tmp/jmk-map-menu/outbox/.none" 2>/dev/null; svc
+check "service in the install's boot, every row unmounted: reboot (not failed)" test "$(st state)" = reboot
+check "  no boot-failed report was written" bash -c "! ls '$T'/data/local/tmp/jmk-map-menu/outbox/ 2>/dev/null | grep -q boot-failed"
 # next boot, all mounted: active, with the tags
 echo boot-B > "$T/proc/sys/kernel/random/boot_id"; export LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex mounted\n/system/app/HKMC_DiPO.odex mounted\n/system/lib/libautoreceiver_infobank.so mounted\n/system/lib/libCarPlayCore.so mounted'
 svc
@@ -91,8 +95,15 @@ car b; post; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'cp_keepbt=0\
 echo boot-B > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "config: cp_keepbt=0 written" grep -q "persist.leafia.cp.keepbt=0" "$T/setprop.log"
 check "config: log=0 written" grep -q "persist.leafia.log=0" "$T/setprop.log"
+# 0.3.4: the near-turn window settings (the menu's keys -> persist.gen5w.hud.ar.*), valid values only, anything else the default
+car c; post; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'ar_dist=500\nar_speed=1\nar_low_kmh=40\nar_low_m=200\nar_high_kmh=32\nar_high_m=2000\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
+echo boot-C > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "ar config: a fixed 500 and the speed switch are written" grep -q "persist.gen5w.hud.ar.dist=500" "$T/setprop.log" && grep -q "persist.gen5w.hud.ar.speed=1" "$T/setprop.log"
+check "ar config: low 40 km/h and 200 m are written" grep -q "persist.gen5w.hud.ar.low.kmh=40" "$T/setprop.log" && grep -q "persist.gen5w.hud.ar.low.m=200" "$T/setprop.log"
+check "ar config: 32 km/h (not a step of 5) and 2000 m (over 1000) become the defaults 80 and 1000" grep -q "persist.gen5w.hud.ar.high.kmh=80" "$T/props" && grep -q "persist.gen5w.hud.ar.high.m=1000" "$T/props"
 # uninstall
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1; check "preuninstall: exit 0" test $? = 0
 check "preuninstall: status gone" test ! -e "$T/data/nemesis/jmk-autoplay-hud/status"
 check "preuninstall: switches cleared" bash -c "grep -q 'persist.leafia.cp.keepbt=\$' '$T/props'"
+check "preuninstall: the window switches cleared too" bash -c "grep -q 'persist.gen5w.hud.ar.dist=\$' '$T/props'"
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

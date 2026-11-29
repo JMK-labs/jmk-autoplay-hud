@@ -16,7 +16,7 @@ printf '#!/bin/sh\n[ "$1" = check ] && [ -n "$LPSTATE" ] && echo "status=$LPSTAT
 car() {   # car <name> <lpatch state> [nemesis version] [livepatch status]
     T=$WORK/car.$1; rm -rf "$T"; mkdir -p "$T/system/lib" "$T/system/xbin" "$T/data/nemesis/apps/jmk-autoplay" "$T/data/local/tmp/jmk-map-menu/outbox"
     echo lib > "$T/system/lib/libCarPlayUtils.so"
-    export LPSTATE=$2 NV=${3:-1.17.0} LPS=${4:-"wrapper=1 safe=0"}
+    export LPSTATE=$2 NV=${3:-1.17.1} LPS=${4:-"wrapper=1 safe=0"}
     cat > "$T/system/xbin/nemesis" <<'N'
 #!/bin/sh
 case "$1" in version) echo "NEMESIS $NV" ;; livepatch) echo "$LPS" ;; esac
@@ -43,6 +43,11 @@ check "  report written: install: needs-converter" test -f "$T/data/local/tmp/jm
 car j FAIL; pre; check "preinstall: cannot tell -> refused" test $RC = 1
 check "  report converter-check-failed" test -f "$T/data/local/tmp/jmk-map-menu/outbox/jmk-autoplay-hud-install-converter-check-failed.json"
 car k NATIVE 1.16.2; pre; check "preinstall: NEMESIS 1.16.2 refused" test $RC = 1
+car k2 NATIVE 1.17.0; pre; check "preinstall: NEMESIS 1.17.0 refused (1.17.1 is the floor)" test $RC = 1 -a "$(ls "$T/data/local/tmp/jmk-map-menu/outbox" | grep -c nemesis-too-old)" = 1
+car k3 NATIVE 1.17; pre; check "preinstall: NEMESIS 1.17 (no patch level) refused" test $RC = 1
+car k4 NATIVE 1.17.1; pre; check "preinstall: NEMESIS 1.17.1 passes the version check" test $RC = 0
+car k5 NATIVE 1.17.2; pre; check "preinstall: NEMESIS 1.17.2 passes" test $RC = 0
+car k6 NATIVE 1.18.0; pre; check "preinstall: NEMESIS 1.18.0 passes" test $RC = 0
 car l NATIVE 1.17.0 "wrapper=0 safe=0"; pre; check "preinstall: wrapper off refused" test $RC = 1
 car m NATIVE 1.17.1 "wrapper=1 safe=1"; pre; check "preinstall: safe mode refused" test $RC = 1
 car n NATIVE 1.18.0 ""; pre; check "preinstall: 1.18, status unreadable: passes" test $RC = 0

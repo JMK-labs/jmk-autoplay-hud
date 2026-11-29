@@ -24,7 +24,8 @@ package com.jmk.hud;
  *         sharp / slight turn (1, 2, 47-50) at an angle the table does not list -> slight up to 67 degrees, turn up
  *         to 112, sharp past that (a type that says sharp or slight keeps that), anything else the build left without
  *         a number -> a number by type or angle, 8 (no icon) at the least: the previous arrow never stays.
- *   near  on-ramp 9: none -> 13 at the exit angle (0 without one); change expressway 51 / 52 / 53: none -> 17 / 18.
+ *   near  on-ramp 9: none -> 13 at the exit angle (0 without one); change expressway 52 / 53 (0.3.4): none -> 25 (the fork) at 270 / 90
+ *         whatever the angle (the pick of an AGPL-3.0 Korean-firmware mod code base, 0.9.3 generation); 51: none -> 17 / 18 by its angle.
  *
  * Ported from an AGPL-3.0 Korean-firmware mod code base (turn pictures, 2.4.8 generation),
  * AGPL-3.0: the Android Auto ramp type, the near display and other-road bit, which rows the stock
@@ -44,7 +45,7 @@ public final class Turns {
     /** Android Auto's maneuver events and sides (NavigationNextTurnEvent) */
     static final int AA_ON_RAMP = 7, AA_OFF_RAMP = 8, AA_FORK = 9, LEFT = 1, RIGHT = 2;
     /** the near layout "turn point with a direction", expressway exit right / left, and "no icon" */
-    static final int NEAR_TURN = 13, NEAR_EXIT_RIGHT = 17, NEAR_EXIT_LEFT = 18, NO_ICON = 8;
+    static final int NEAR_TURN = 13, NEAR_EXIT_RIGHT = 17, NEAR_EXIT_LEFT = 18, NEAR_FORK = 25, NO_ICON = 8;
 
     /** the far icon of a ramp: the number the build's manager chose (US numbers) -> the Korean stock number */
     public static int aaFar(int event, int side, int icon) {
@@ -279,8 +280,8 @@ public final class Turns {
     /**
      * CarPlay's near layout {display, direction in degrees}. leafia: what LeafiaCpStandard.nativeTurn gave (null:
      * none); it stays when there is one. Without one: on-ramp 9 at an intersection is a turn point at the exit angle
-     * (0 without one), change expressway 52 / 53 is the exit left / right, 51 the exit by its angle (left when
-     * negative, or without an angle in left-hand traffic). why[0] gets "leafia", "near-onramp", "near-highway" or
+     * (0 without one), change expressway 52 / 53 is the fork (25) at 270 / 90 (0.3.4), 51 the exit by its angle (left when
+     * negative, or without an angle in left-hand traffic). why[0] gets "leafia", "near-onramp", "near-fork", "near-highway" or
      * "none".
      */
     public static int[] cpNear(int[] leafia, int type, int side, int junction, int exit, boolean known, int state,
@@ -297,8 +298,12 @@ public final class Turns {
             why[0] = "near-onramp";
             return new int[] { NEAR_TURN, e != 0 && Math.abs(e) < 180 ? (e + 360) % 360 : 0 };
         }
-        if (type == 51 || type == 52 || type == 53) {
-            boolean left = type == 52 || (type == 51 && (e < 0 || (e == 0 && side == 1)));
+        if (type == 52 || type == 53) {
+            why[0] = "near-fork";
+            return new int[] { NEAR_FORK, type == 52 ? 270 : 90 };
+        }
+        if (type == 51) {
+            boolean left = e < 0 || (e == 0 && side == 1);
             why[0] = "near-highway";
             return left ? new int[] { NEAR_EXIT_LEFT, 270 } : new int[] { NEAR_EXIT_RIGHT, 90 };
         }

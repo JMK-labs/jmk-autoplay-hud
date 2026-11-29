@@ -91,6 +91,40 @@ public final class BarTest {
 
         // ---------------------------------------------------------------- Android Auto: window and hysteresis
         Near.aaForget();
+        // 0.3.4: the trap-info bar (10..100) and the zone yield
+        eq("trapBar: 0 m is none", 0, Bar.trapBar(0, 350));
+        eq("trapBar: 1 m is 10", 10, Bar.trapBar(1, 350));
+        eq("trapBar: 34 m is still 10", 10, Bar.trapBar(34, 350));
+        eq("trapBar: 35 m is 20", 20, Bar.trapBar(35, 350));
+        eq("trapBar: 174 m is 50", 50, Bar.trapBar(174, 350));
+        eq("trapBar: 315 m is 100", 100, Bar.trapBar(315, 350));
+        eq("trapBar: 349 m is 100", 100, Bar.trapBar(349, 350));
+        eq("trapBar: the window edge and beyond are 100", 100, Bar.trapBar(350, 350) == 100 && Bar.trapBar(1000, 350) == 100 ? 100 : -1);
+        eq("trapBar: a window of 0 is none", 0, Bar.trapBar(100, 0));
+        eq("trapBar: 1050 window: 525 m is 60", 60, Bar.trapBar(525, 1050));
+        eq("trapOf: none stays none", Bar.NONE, Bar.trapOf(Bar.NONE));
+        eq("trapOf: 0 stays 0", 0, Bar.trapOf(0));
+        Near.aaForget();
+        Near.aa(4, 2, 100);
+        eq("trapOf: the turn frame's bar 20 at 100 m of 350 becomes the trap bar 30", 30, Bar.trapOf(20));
+        Near.aa(4, 2, 360);
+        eq("trapOf: held at the window edge (360 shown as 350) is 100", 100, Bar.trapOf(90));
+        Near.aaForget();
+        eq("zone: no fields is no zone", 0, Bar.zone(new int[Bar.FIELDS]) ? 1 : 0);
+        eq("zone: null is no zone", 0, Bar.zone(null) ? 1 : 0);
+        int[] z = new int[Bar.FIELDS]; z[0] = 80;
+        eq("zone: a fixed camera speed is a zone", 1, Bar.zone(z) ? 1 : 0);
+        z = new int[Bar.FIELDS]; z[5] = -1;
+        eq("zone: -1 is not set", 0, Bar.zone(z) ? 1 : 0);
+        z = new int[Bar.FIELDS]; z[2] = 5; z[11] = 60; z[12] = 100;
+        eq("zone: the over-speed alarm, the bar and the speed limit alone are no zone", 0, Bar.zone(z) ? 1 : 0);
+        z = new int[Bar.FIELDS]; z[19] = 255;
+        eq("zone: warning zone 4 = 255 is not set", 0, Bar.zone(z) ? 1 : 0);
+        z = new int[Bar.FIELDS]; z[19] = 3;
+        eq("zone: warning zone 4 = 3 is a zone", 1, Bar.zone(z) ? 1 : 0);
+        z = new int[Bar.FIELDS]; z[21] = 1;
+        eq("zone: the camera safety alert is a zone", 1, Bar.zone(z) ? 1 : 0);
+        eq("zone: a short array reads the rest as 0", 0, Bar.zone(new int[3]) ? 1 : 0);
         eq("aa: far above D", 600, Near.aa(4, 2, 600));
         eq("aa: 360 still far (never near)", 360, Near.aa(4, 2, 360));
         eq("aa: window is 350", 350, Near.window());

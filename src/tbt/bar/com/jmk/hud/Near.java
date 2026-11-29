@@ -75,9 +75,10 @@ public final class Near {
         return curD;
     }
 
+
     /** Android Auto: D of an event */
     static int aaD(int event) {
-        return event == AA_OFF_RAMP ? D_EXPRESSWAY : D_GENERAL;
+        return event == AA_OFF_RAMP ? D_EXPRESSWAY : SpeedWindow.general();
     }
 
     /** CarPlay: D of a maneuver type (iAP2 does not give the road class): expressway exit, exit ramp, highway change */
@@ -86,7 +87,7 @@ public final class Near {
     }
 
     static int cpD(int type) {
-        return expressway(type) ? D_EXPRESSWAY : D_GENERAL;
+        return expressway(type) ? D_EXPRESSWAY : SpeedWindow.general();
     }
 
     /** the metres to show for a distance the layout keeps near or not (window D, hysteresis) */
@@ -114,7 +115,9 @@ public final class Near {
             aaEvent = event;
             aaSide = side;
             aaLast = meters;
-            return window(AA_ON, meters, d);
+            int r = window(AA_ON, meters, d);
+            Bar.note(r, d);   // 0.3.4: the trap-info bar is made from the metres shown (Bar.trapOf)
+            return r;
         } catch (Throwable t) {
             return meters;
         }
@@ -197,7 +200,9 @@ public final class Near {
                 return meters;
             }
             if (meters < 0) return meters;   // no distance in this update: Leafia's far layout, nothing learnt
-            return cpTake(s, index(c), facts[0], meters, now());
+            int r = cpTake(s, index(c), facts[0], meters, now());
+            Bar.note(r, curD);
+            return r;
         } catch (Throwable t) {
             return meters;
         }

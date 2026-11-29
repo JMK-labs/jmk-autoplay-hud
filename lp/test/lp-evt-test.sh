@@ -112,6 +112,50 @@ for SH in $SHELLS; do
     echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
     f=$OUT/jmk-autoplay-hud-hud-20261128-lanes.json
     check "$SH: with a cp-lanes line the report holds the app line and the raw summary" bash -c "grep -qF 'app=apple-maps proj=cp n=2' $f && grep -qF 'raw_ok=1 raw_bad=0 bad_why=- layout=a' $f && grep -q 'period' $f"
+    # 0.3.4: CarPlay's maneuver and the route-guidance restart: counted per day, one report each, exact msg names and line keys
+    car t4; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
+    run $SH "evt_line 'I/JMKHUD  ( 1700): EVT cp-turn type=52 angle=none seq=1 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-turn type=52 angle=none seq=2 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-turn type=1 angle=-45 seq=3 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-turn type=1 angle=-45 seq=3 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-turn type=123 angle=45 seq=4 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-turn type=9 angle=x1 seq=5 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-resub why=restart gen=0 res=ok seq=6 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-resub why=restart gen=1 res=none seq=7 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-resub why=restart gen=2 res=ok seq=8 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-resub-first gen=0 ms=180 seq=9 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-resub-first gen=2 ms=4000 seq=10 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-resub-first gen=3 ms=abc seq=11 pid=1700'"
+    check "$SH: a cp-turn line counts by type and angle step (a replayed seq, a 3-digit type and a bad angle count nothing)" test "$(count 20261128 turn.52.none)" = 2 -a "$(count 20261128 turn.1.-45)" = 1 -a "$(ls "$EV/20261128" | grep -c '^turn\.')" = 2
+    check "$SH: cp-resub counts by result, cp-resub-first by time bucket (a bad ms counts nothing)" test "$(count 20261128 resub.ok)" = 2 -a "$(count 20261128 resub.none)" = 1 -a "$(count 20261128 resubfirst.lt250)" = 1 -a "$(count 20261128 resubfirst.lt5000)" = 1 -a "$(ls "$EV/20261128" | grep -c '^resubfirst\.')" = 2
+    echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
+    check "$SH: the next day: a turn report and a resub report (and nothing for the empty kinds)" test -f "$OUT/jmk-autoplay-hud-hud-20261128-turn.json" -a -f "$OUT/jmk-autoplay-hud-hud-20261128-resub.json" -a "$(ls "$OUT" | wc -l | tr -d ' ')" = 2
+    f=$OUT/jmk-autoplay-hud-hud-20261128-turn.json
+    check "$SH: turn report: the exact msg, period and the type angle n lines" bash -c "grep -q '\"msg\":\"cp turn: types seen\"' $f && grep -q '\"period\":\"20261128\"' $f && grep -qF 'type=52 angle=none n=2' $f && grep -qF 'type=1 angle=-45 n=1' $f"
+    f=$OUT/jmk-autoplay-hud-hud-20261128-resub.json
+    check "$SH: resub report: the exact msg and the res / first lines" bash -c "grep -q '\"msg\":\"cp resub: route guidance\"' $f && grep -qF 'res=ok n=2' $f && grep -qF 'res=none n=1' $f && grep -qF 'first=lt250 n=1' $f && grep -qF 'first=lt5000 n=1' $f"
+    rm -f "$OUT"/jmk-autoplay-hud-hud-20261128-*.json; run $SH "evt_flush"
+    check "$SH: once MAP took both files all the counters (also the first-message ones) are gone" test ! -d "$EV/20261128"
+    # 0.3.4: the speed reader of the near-turn window (ar-speed)
+    car t5; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
+    run $SH "evt_line 'I/JMKHUD  ( 1800): EVT ar-speed res=ok seq=1 pid=1800'; evt_line 'I/JMKHUD  ( 1801): EVT ar-speed res=fail seq=1 pid=1801'; evt_line 'I/JMKHUD  ( 1802): EVT ar-speed res=maybe seq=1 pid=1802'"
+    check "$SH: ar-speed counts ok and fail by process (another word counts nothing)" test "$(count 20261128 arspeed.ok)" = 1 -a "$(count 20261128 arspeed.fail)" = 1 -a "$(ls "$EV/20261128" | wc -l | tr -d ' ')" = 2
+    echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
+    f=$OUT/jmk-autoplay-hud-hud-20261128-arspeed.json
+    check "$SH: ar window report: the exact msg and the res lines" bash -c "grep -q '\"msg\":\"ar window: speed reader\"' $f && grep -qF 'res=ok n=1' $f && grep -qF 'res=fail n=1' $f"
+    # 0.3.4: how an Android Auto guidance ends (aa-end)
+    car t6; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
+    run $SH "evt_line 'I/JMKHUD  ( 1900): EVT aa-end where=status st=2 had=1 seq=1 pid=1900'; evt_line 'I/JMKHUD  ( 1900): EVT aa-end where=release st=- had=1 seq=2 pid=1900'; evt_line 'I/JMKHUD  ( 1900): EVT aa-end where=release st=- had=1 seq=3 pid=1900'; evt_line 'I/JMKHUD  ( 1900): EVT aa-end where=stop st=- had=0 seq=4 pid=1900'; evt_line 'I/JMKHUD  ( 1900): EVT aa-end where=other st=- had=0 seq=5 pid=1900'; evt_line 'I/JMKHUD  ( 1900): EVT aa-end where=stop st=x had=0 seq=6 pid=1900'; evt_line 'I/JMKHUD  ( 1900): EVT aa-end where=stop st=- had=2 seq=7 pid=1900'"
+    check "$SH: aa-end counts by where, status and had (another where, status or had counts nothing)" test "$(count 20261128 aaend.status.2.1)" = 1 -a "$(count 20261128 aaend.release.-.1)" = 2 -a "$(count 20261128 aaend.stop.-.0)" = 1 -a "$(ls "$EV/20261128" | wc -l | tr -d ' ')" = 3
+    echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
+    f=$OUT/jmk-autoplay-hud-hud-20261128-aaend.json
+    check "$SH: aa end report: the exact msg and the where st had n lines" bash -c "grep -q '\"msg\":\"aa end: events\"' $f && grep -qF 'where=release st=- had=1 n=2' $f && grep -qF 'where=status st=2 had=1 n=1' $f"
+    # 0.3.4: the lengths of the texts handed to the cluster (the lines TextLog writes since 0.2.2): which lengths were seen per day
+    car t7; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
+    run $SH "evt_line 'I/JMKHUD  ( 2000): Text: turn chars=3 utf16=6 utf8=9'; evt_line 'I/JMKHUD  ( 2000): Text: turn chars=3 utf16=6 utf8=9'; evt_line 'I/JMKHUD  ( 2000): Text: dest chars=5 utf16=10 utf8=13'; evt_line 'I/JMKHUD  ( 2000): Text: other chars=5 utf16=10 utf8=13'; evt_line 'I/Other  ( 2000): Text: turn chars=9 utf16=18 utf8=27'; evt_line 'I/JMKHUD  ( 2000): Text: cross chars=x utf16=1 utf8=1'; evt_line 'I/JMKHUD  ( 2000): Text: hud chars=7 utf16=14 utf8=-1'"
+    check "$SH: Text lines set one flag per site and lengths (repeats, other sites, other tags, bad numbers: nothing more)" test "$(ls "$EV/20261128" | grep -c '^text\.')" = 3 -a -f "$EV/20261128/text.turn.3.6.9" -a -f "$EV/20261128/text.dest.5.10.13" -a -f "$EV/20261128/text.hud.7.14.-1"
+    check "$SH: the add-on log (the HUD file's section) gets one line per new length set, once (no text)" test "$(grep -c ' text: ' "$T/data/nemesis/jmk-autoplay-hud.log")" = 3 -a "$(grep -c 'text: turn chars=3 utf16=6 utf8=9' "$T/data/nemesis/jmk-autoplay-hud.log")" = 1
+    echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
+    f=$OUT/jmk-autoplay-hud-hud-20261128-text.json
+    check "$SH: text lengths report: the exact msg and one line per length set" bash -c "grep -q '\"msg\":\"text lengths\"' $f && grep -qF 'site=turn chars=3 utf16=6 utf8=9' $f && grep -qF 'site=dest chars=5 utf16=10 utf8=13' $f"
+    car t8; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"; n=0; cmds=""; while [ $n -lt 90 ]; do n=$((n + 1)); cmds="$cmds evt_line 'I/JMKHUD  ( 2000): Text: turn chars=$n utf16=$((n * 2)) utf8=$((n * 3))';"; done; run $SH "$cmds"
+    check "$SH: at most 80 length sets per day" test "$(ls "$EV/20261128" | grep -c '^text\.')" = 80
+    # 0.3.5: the Android Auto connection settings (aa-conn)
+    car t9; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
+    run $SH "evt_line 'I/JMKHUD  ( 2100): EVT aa-conn what=start dpi=216 buf=1 seq=1 pid=2100'; evt_line 'I/JMKHUD  ( 2100): EVT aa-conn what=dpi val=216 asked=216 w=1920 seq=2 pid=2100'; evt_line 'I/JMKHUD  ( 2100): EVT aa-conn what=buf val=36 asked=1 ch=4 mode=2 seq=3 pid=2100'; evt_line 'I/JMKHUD  ( 2100): EVT aa-conn what=buf val=36 asked=1 ch=4 mode=2 seq=4 pid=2100'; evt_line 'I/JMKHUD  ( 2100): EVT aa-conn what=start dpi=- buf=0 seq=5 pid=2100'; evt_line 'I/JMKHUD  ( 2100): EVT aa-conn what=dpi val=240 asked=- w=1920 seq=6 pid=2100'; evt_line 'I/JMKHUD  ( 2100): EVT aa-conn what=other val=1 seq=7 pid=2100'; evt_line 'I/JMKHUD  ( 2100): EVT aa-conn what=dpi val=x asked=- w=1920 seq=8 pid=2100'; evt_line 'I/JMKHUD  ( 2100): EVT aa-conn what=buf val=24 asked=0 ch=1 seq=9 pid=2100'"
+    check "$SH: aa-conn counts start, dpi and buf by their values (a replayed seq, another what, a bad number, a missing field: nothing)" test "$(count 20261128 aaconn.start.216.1)" = 1 -a "$(count 20261128 aaconn.dpi.216.216.1920)" = 1 -a "$(count 20261128 aaconn.buf.36.1.4.2)" = 2 -a "$(count 20261128 aaconn.start.-.0)" = 1 -a "$(count 20261128 aaconn.dpi.240.-.1920)" = 1 -a "$(ls "$EV/20261128" | wc -l | tr -d ' ')" = 5
+    echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
+    f=$OUT/jmk-autoplay-hud-hud-20261128-aaconn.json
+    check "$SH: aa connection settings report: the exact msg and the lines" bash -c "grep -q '\"msg\":\"aa connection settings\"' $f && grep -qF 'what=start dpi=216 buf=1 n=1' $f && grep -qF 'what=dpi val=216 asked=216 w=1920 n=1' $f && grep -qF 'what=buf val=36 asked=1 ch=4 mode=2 n=2' $f && grep -qF 'what=start dpi=- buf=0 n=1' $f"
     # the reader: stop leaves no child, no counting; a second start never starts a second reader
     car r; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"; : > "$T/fakelog"; cat > "$T/fakelog" <<'F'
 #!/bin/sh
@@ -119,7 +163,7 @@ i=1
 while true; do echo "I/JMKHUD  ( 1697): EVT tbt-end why=phone-stop proj=cp seq=$i pid=1697"; i=$((i + 1)); /bin/sleep 1; done
 F
     mkdir -p "$T/data/nemesis/jmk-autoplay-hud"
-    env JMK_HUD_TEST_ROOT=$T PKG=$P JMK_HUD_EVT_CMD="sh $T/fakelog" "$SH" -c '. "$PKG/scripts/lp-common.sh"; . "$PKG/scripts/lp-status.sh"; . "$PKG/scripts/lp-evt.sh"
+    env JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims PKG=$P JMK_HUD_EVT_CMD="sh $T/fakelog" "$SH" -c '. "$PKG/scripts/lp-common.sh"; . "$PKG/scripts/lp-status.sh"; . "$PKG/scripts/lp-evt.sh"
         evt_reader_start; evt_reader_start; /bin/sleep 2
         read -r a < "$EVT_PID"; read -r b < "$EVT_LPID"; echo "pids $a $b"
         evt_reader_stop; /bin/sleep 3; echo "alive-after-stop $(kill -0 $a 2>/dev/null && echo a)$(kill -0 $b 2>/dev/null && echo b)"' > "$WORK/out" 2>&1
