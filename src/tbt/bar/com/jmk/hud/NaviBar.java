@@ -50,6 +50,8 @@ public final class NaviBar {
         Object target;
         Method method;
         Object[] args;
+        /** the stock frame carries a camera / zone warning with a bar of its own (0.3.4): it is not sent again with the phone's bar */
+        boolean zoned;
     }
 
     private static final Slot SLOT_INT = new Slot(), SLOT_NEW = new Slot();
@@ -151,13 +153,20 @@ public final class NaviBar {
         synchronized (NAVI) {
             need = NAVI.hasPhoneBar();
         }
-        boolean phone = need && phoneGuiding();
+        // 0.3.4: a stock frame with a camera / zone warning and a bar of its own keeps that bar (it is the distance to the warning)
+        boolean zone = stockBar != 0 && Bar.zone(fields(args, asNew));
+        if (zone != lastZone) {
+            lastZone = zone;
+            log(zone ? "yield: the stock frame carries a camera / zone warning, its bar " + stockBar + " stays" : "yield ended: no zone warning in the stock frame");
+        }
+        boolean phone = need && !zone && phoneGuiding();
         int b;
         boolean was, now;
         synchronized (NAVI) {
             slot.target = cluster;
             slot.method = m;
             slot.args = copy;
+            slot.zoned = zone;
             seq++;
             was = NAVI.isOverriding();
             b = NAVI.onStock(stockBar, phone, SystemClock.elapsedRealtime());
@@ -173,6 +182,45 @@ public final class NaviBar {
             log("override: stock trap frame bar " + stockBar + " -> " + b);
         }
         return Bar.withBar(args, asNew, barField, b);
+    }
+
+    private static boolean lastZone;
+    private static final String[] FIELD_NAMES = { "fixedSpeed", "mobileSpeed", "overSpeedAlarm", "redlineSpeed", "nonSpeed", "warningZone", "curveWarning",
+        "mergeWarning", "tollGateCurrency", "tollGate", "displayTG", "barGraphLevel", "speedLimit", "busSpeed", "speedLimitType", "speedLimitUnit", "speedInfoType",
+        "warningZone2", "warningZone3", "warningZone4", "displayCountry", "cameraSafetyAlert" };
+    private static Class<?> fieldsOf;
+    private static Field[] fieldList;
+
+    /** the trap-info fields of a stock call in Bar.zone's order: the 17 ints, or the object's public int fields by name (a field it does not have reads 0) */
+    private static int[] fields(Object[] args, boolean asNew) {
+        int[] v = new int[Bar.FIELDS];
+        try {
+            if (!asNew) {
+                for (int i = 0; i < Bar.INT_ARGS && i < args.length; i++) v[i] = ((Integer) args[i]).intValue();
+                return v;
+            }
+            Object o = args[0];
+            Field[] f;
+            synchronized (NAVI) {
+                if (fieldsOf != o.getClass()) {
+                    Field[] n = new Field[FIELD_NAMES.length];
+                    for (int i = 0; i < n.length; i++) {
+                        try {
+                            n[i] = o.getClass().getField(FIELD_NAMES[i]);
+                        } catch (NoSuchFieldException e) {
+                            n[i] = null;
+                        }
+                    }
+                    fieldList = n;
+                    fieldsOf = o.getClass();
+                }
+                f = fieldList;
+            }
+            for (int i = 0; i < f.length; i++) if (f[i] != null) v[i] = f[i].getInt(o);
+        } catch (Throwable t) {
+            // a frame that cannot be read is not a zone frame: the old behaviour
+        }
+        return v;
     }
 
     private static Method method(Object cluster, boolean asNew) throws Exception {
@@ -263,7 +311,7 @@ public final class NaviBar {
             Slot[] slots = { SLOT_INT, SLOT_NEW };
             for (int k = 0; k < 2; k++) {
                 Slot sl = slots[k];
-                if (sl.method == null || sl.args == null) continue;
+                if (sl.method == null || sl.args == null || sl.zoned) continue;
                 try {
                     a[k] = Bar.withBar(sl.args, k == 1, barField, bar);
                     t[k] = sl.target;

@@ -3,6 +3,7 @@
 #   HKMC_GPM, HKMC_Navi_ExSL (2_tbt), HKMC_DiPO (3_bridge): persist.leafia.log, persist.leafia.lane.log, persist.leafia.lane.dist
 #   Iap2ServerApp (3_bridge): persist.leafia.cp.lanes, persist.leafia.log
 #   HKMC_DiPO (3_bridge, 0.2.6): persist.leafia.cp.keepbt
+#   HKMC_GPM (2_tbt), HKMC_DiPO (3_bridge, 0.3.4): persist.gen5w.hud.ar.dist / .speed / .low.kmh / .low.m / .high.kmh / .high.m (Near.window; SpeedWindow)
 #   PhoneProjection (3_bridge), libautoreceiver_infobank.so: none
 # A set without this file reads none (the menu hides every option that has no switch).
-log lane_dist cp_lanes cp_keepbt
+log lane_dist cp_lanes cp_keepbt ar_dist ar_speed ar_low_kmh ar_low_m ar_high_kmh ar_high_m

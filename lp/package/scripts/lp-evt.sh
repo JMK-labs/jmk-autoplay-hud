@@ -3,6 +3,15 @@
 #   EVT tbt-end why=<phone-stop|session-end|source-change|restart|other> proj=<cp|aa> [trig=<hook>] seq=<n> pid=<p>
 #   EVT cp-lanes n=<count> app=<token> proj=<cp|aa> seq=<n> pid=<p>
 #   EVT cp-raw res=<ok|bad> layout=<a|b|ab|-> why=<code|-> seq=<n> pid=<p>      (the raw lane messages the decoder read or refused; counted into the lanes report)
+#   EVT cp-turn type=<0..99> angle=<none|-180..180 in steps of 45> seq=<n> pid=<p>          (0.3.4: CarPlay's maneuver; report "cp turn: types seen", lines "type= angle= n=")
+#   EVT cp-resub why=restart gen=<n> res=<ok|none|err> seq=<n> pid=<p>                      (0.3.4: the route guidance subscribed again at a wireless handover)
+#   EVT ar-speed res=<ok|fail> seq=<n> pid=<p>                                              (0.3.4: the speed reader of the near-turn window answered once per process; report "ar window: speed reader", lines "res= n=")
+#   EVT aa-end where=<status|release|stop> st=<0..99|-> had=<0|1> seq=<n> pid=<p>           (0.3.4: how an Android Auto guidance ends; report "aa end: events", lines "where= st= had= n=")
+#   EVT aa-conn what=<start|dpi|buf> ...  seq=<n> pid=<p>                                  (0.3.5: the Android Auto connection settings of the HKMC_GPM build; report "aa connection settings":
+#       what=start dpi=<n|-> buf=<0|1>  |  what=dpi val=<n> asked=<n|-> w=<n>  |  what=buf val=<n> asked=<0|1> ch=<n> mode=<n>; lines the same + n=)
+#   EVT cp-resub-first gen=<n> ms=<n> seq=<n> pid=<p>                                        (the first route-guidance message after it; report "cp resub: route guidance", lines "res= n=" and "first= n=")
+#   Text: <turn|cross|dest|hud> chars=<n> utf16=<n> utf8=<n>                                (0.3.4: the length of a text handed to the cluster interface, written since 0.2.2 by TextLog (no seq / pid: the
+#                                                                                           report counts which lengths were seen, not how often); report "text lengths", lines "site= chars= utf16= utf8="; at most 80 per day)
 # This service reads them with ONE streaming logcat child (restarted only when it exits), adds them up per day in $EVT_DIR/<YYYYMMDD>/<key>, and sends
 # each finished day's counts once through the MAP menu's outbox: ONE report per msg per day, all keys in its detail, "period":"<YYYYMMDD>" (MAP >= 2.4.2 counts the
 # once-a-day rule per period): msg "hud: tbt end" (lines "why= proj= [trig=] n=") and "cp lanes: 0x5204 seen" (lines "app= proj= n="). A counter is removed
@@ -35,28 +44,98 @@ evt_add() {
     case "$cur" in ''|*[!0-9]*) cur=0 ;; esac
     echo $((cur + $2)) > "$f"
 }
+# evt_text <rest of a "Text: " line>: one flag file per (site, chars, utf16, utf8) and day, at most 80 per day (a replayed buffer sets the same flag again)
+evt_text() {
+    local w site= ch= u16= u8= day f n=0
+    for w in $1; do
+        case "$w" in chars=*) ch=${w#chars=} ;; utf16=*) u16=${w#utf16=} ;; utf8=*) u8=${w#utf8=} ;; *) [ -n "$site" ] || site=$w ;; esac
+    done
+    case "$site" in turn|cross|dest|hud) ;; *) return 0 ;; esac
+    for w in "$ch" "$u16" "$u8"; do
+        case "$w" in ''|*[!0-9-]*) return 0 ;; esac
+        [ ${#w} -le 4 ] || return 0
+    done
+    day=$(evt_day) || return 0
+    mkdir -p "$EVT_DIR/$day" 2>/dev/null || return 0
+    f=$EVT_DIR/$day/text.$site.$ch.$u16.$u8
+    [ -f "$f" ] && return 0
+    for w in "$EVT_DIR/$day"/text.*; do [ -f "$w" ] && n=$((n + 1)); done
+    [ $n -lt 80 ] || return 0
+    echo 1 > "$f"
+    # the add-on log is what the HUD file sends (section "add-on log"): the first time a length set is seen that day it gets one line (no text, only the numbers)
+    mkdir -p "${LOG%/*}" 2>/dev/null
+    echo "$(date) text: $site chars=$ch utf16=$u16 utf8=$u8" >> "$LOG" 2>/dev/null
+    return 0
+}
 # evt_line <one logcat line>: counts it when it is an EVT line not seen before
 evt_line() {
-    local kind rest w why= proj= trig= n=1 app= seq= pid= last=0 f key res= lay=
+    case "$1" in *JMKHUD*"Text: "*) evt_text "${1#*Text: }"; return 0 ;; esac
+    local kind rest w why= proj= trig= n=1 app= seq= pid= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode=
     case "$1" in
+        *"EVT ar-speed "*) kind=arspeed; rest=${1#*EVT ar-speed } ;;
+        *"EVT aa-end "*) kind=aaend; rest=${1#*EVT aa-end } ;;
+        *"EVT aa-conn "*) kind=aaconn; rest=${1#*EVT aa-conn } ;;
+        *"EVT cp-turn "*) kind=turn; rest=${1#*EVT cp-turn } ;;
+        *"EVT cp-resub-first "*) kind=resubfirst; rest=${1#*EVT cp-resub-first } ;;
+        *"EVT cp-resub "*) kind=resub; rest=${1#*EVT cp-resub } ;;
         *"EVT tbt-end "*) kind=end; rest=${1#*EVT tbt-end } ;;
         *"EVT cp-lanes "*) kind=lanes; rest=${1#*EVT cp-lanes } ;;
         *"EVT cp-raw "*) kind=raw; rest=${1#*EVT cp-raw } ;;
         *) return 0 ;;
     esac
     for w in $rest; do
-        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; esac
+        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
     done
     case "$seq" in ''|*[!0-9]*) return 0 ;; esac
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
-    if [ "$kind" != raw ]; then evt_plain "$proj" || return 0; fi
+    case "$kind" in raw|turn|resub|resubfirst|arspeed|aaend|aaconn) ;; *) evt_plain "$proj" || return 0 ;; esac
     mkdir -p "$EVT_SEEN" 2>/dev/null
     f=$EVT_SEEN/$(boot_token)-$pid
     [ -f "$f" ] && read -r last < "$f"
     case "$last" in ''|*[!0-9]*) last=0 ;; esac
     [ "$seq" -gt "$last" ] || return 0
     echo "$seq" > "$f"
+    case "$kind" in
+        turn)
+            case "$ty" in ''|*[!0-9]*) return 0 ;; esac
+            [ ${#ty} -le 2 ] || return 0
+            case "$ang" in none) ;; *) case "${ang#-}" in ''|*[!0-9]*) return 0 ;; esac; [ ${#ang} -le 4 ] || return 0 ;; esac
+            evt_add "turn.$ty.$ang" 1
+            return 0 ;;
+        aaconn)
+            for w in "$cdpi" "$cbuf" "$cval" "$cask" "$cw" "$cch" "$cmode"; do
+                case "$w" in ''|-) continue ;; esac
+                case "$w" in *[!0-9]*) return 0 ;; esac
+                [ ${#w} -le 4 ] || return 0
+            done
+            case "$cwhat" in
+                start) [ -n "$cdpi" ] && [ -n "$cbuf" ] || return 0; evt_add "aaconn.start.$cdpi.$cbuf" 1 ;;
+                dpi) [ -n "$cval" ] && [ -n "$cask" ] && [ -n "$cw" ] || return 0; evt_add "aaconn.dpi.$cval.$cask.$cw" 1 ;;
+                buf) [ -n "$cval" ] && [ -n "$cask" ] && [ -n "$cch" ] && [ -n "$cmode" ] || return 0; evt_add "aaconn.buf.$cval.$cask.$cch.$cmode" 1 ;;
+            esac
+            return 0 ;;
+        aaend)
+            case "$wh" in status|release|stop) ;; *) return 0 ;; esac
+            case "$st" in -) ;; ''|*[!0-9]*) return 0 ;; *) [ ${#st} -le 2 ] || return 0 ;; esac
+            case "$had" in 0|1) ;; *) return 0 ;; esac
+            evt_add "aaend.$wh.$st.$had" 1
+            return 0 ;;
+        arspeed)
+            case "$res" in ok|fail) evt_add "arspeed.$res" 1 ;; esac
+            return 0 ;;
+        resub)
+            evt_plain "$res" || res=err
+            evt_add "resub.$res" 1
+            return 0 ;;
+        resubfirst)
+            case "$ms" in ''|*[!0-9]*) return 0 ;; esac
+            [ ${#ms} -le 9 ] || ms=999999999
+            if [ "$ms" -lt 250 ]; then bk=lt250; elif [ "$ms" -lt 500 ]; then bk=lt500; elif [ "$ms" -lt 1000 ]; then bk=lt1000
+            elif [ "$ms" -lt 2000 ]; then bk=lt2000; elif [ "$ms" -lt 5000 ]; then bk=lt5000; else bk=ge5000; fi
+            evt_add "resubfirst.$bk" 1
+            return 0 ;;
+    esac
     if [ "$kind" = raw ]; then
         evt_plain "$lay" || lay=-
         case "$res" in
@@ -75,15 +154,76 @@ evt_line() {
         evt_add "lanes.$app.$proj" "$n"
     fi
 }
-# the day's counters of one kind -> the lines of one report: evt_lines <day dir> <end|lanes>
+# the day's counters of one kind -> the lines of one report: evt_lines <day dir> <end|lanes|turn|resub>
 evt_lines() {
-    local f k rest n why proj trig app
+    local f k rest n why proj trig app t a
+    if [ "$2" = text ]; then
+        for f in "$1"/text.*; do
+            [ -f "$f" ] || continue
+            k=${f##*/}; rest=${k#text.}
+            t=${rest%%.*}; rest=${rest#*.}; a=${rest%%.*}; rest=${rest#*.}
+            echo "site=$t chars=$a utf16=${rest%%.*} utf8=${rest#*.}"
+        done
+        return 0
+    fi
+    if [ "$2" = aaconn ]; then
+        for f in "$1"/aaconn.*; do
+            [ -f "$f" ] || continue
+            n=; read -r n < "$f"
+            case "$n" in ''|*[!0-9]*) continue ;; esac
+            k=${f##*/}; rest=${k#aaconn.}
+            t=${rest%%.*}; rest=${rest#*.}
+            case "$t" in
+                start) echo "what=start dpi=${rest%%.*} buf=${rest#*.} n=$n" ;;
+                dpi) a=${rest%%.*}; rest=${rest#*.}; echo "what=dpi val=$a asked=${rest%%.*} w=${rest#*.} n=$n" ;;
+                buf) a=${rest%%.*}; rest=${rest#*.}; why=${rest%%.*}; rest=${rest#*.}; echo "what=buf val=$a asked=$why ch=${rest%%.*} mode=${rest#*.} n=$n" ;;
+            esac
+        done
+        return 0
+    fi
+    if [ "$2" = aaend ]; then
+        for f in "$1"/aaend.*; do
+            [ -f "$f" ] || continue
+            n=; read -r n < "$f"
+            case "$n" in ''|*[!0-9]*) continue ;; esac
+            k=${f##*/}; rest=${k#aaend.}
+            t=${rest%%.*}; rest=${rest#*.}; a=${rest%%.*}; rest=${rest#*.}
+            echo "where=$t st=$a had=$rest n=$n"
+        done
+        return 0
+    fi
+    if [ "$2" = arspeed ]; then
+        for f in "$1"/arspeed.*; do
+            [ -f "$f" ] || continue
+            n=; read -r n < "$f"
+            case "$n" in ''|*[!0-9]*) continue ;; esac
+            k=${f##*/}
+            echo "res=${k#arspeed.} n=$n"
+        done
+        return 0
+    fi
+    if [ "$2" = resub ]; then
+        for f in "$1"/resub.* "$1"/resubfirst.*; do
+            [ -f "$f" ] || continue
+            n=; read -r n < "$f"
+            case "$n" in ''|*[!0-9]*) continue ;; esac
+            k=${f##*/}
+            case "$k" in
+                resub.*) echo "res=${k#resub.} n=$n" ;;
+                resubfirst.*) echo "first=${k#resubfirst.} n=$n" ;;
+            esac
+        done
+        return 0
+    fi
     for f in "$1"/$2.*; do
         [ -f "$f" ] || continue
         n=; read -r n < "$f"
         case "$n" in ''|*[!0-9]*) continue ;; esac
         k=${f##*/}; rest=${k#*.}
-        if [ "$2" = end ]; then
+        if [ "$2" = turn ]; then
+            t=${rest%%.*}; a=${rest#*.}
+            echo "type=$t angle=$a n=$n"
+        elif [ "$2" = end ]; then
             why=${rest%%.*}; rest=${rest#*.}; proj=${rest%%.*}; trig=; case "$rest" in *.*) trig=${rest#*.} ;; esac
             echo "why=$why proj=$proj${trig:+ trig=$trig} n=$n"
         else
@@ -115,7 +255,7 @@ evt_send() {
     [ -d "$box" ] || return 1
     case "$VER" in ''|*[!0-9.]*) return 1 ;; esac
     y=${day%????}; mm=${day#????}; dd=${mm#??}; mm=${mm%??}; d=$y-$mm-$dd
-    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; *) return 1 ;; esac
+    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; *) return 1 ;; esac
     while IFS= read -r l; do [ -n "$l" ] && body="$body\\n$l"; done <<EOT
 $lines
 EOT
@@ -139,10 +279,11 @@ evt_flush() {
         day=${dd##*/}
         case "$day" in ''|*[!0-9]*|seen) continue ;; esac
         [ "$day" -lt "$today" ] || continue
-        for kind in end lanes; do
+        for kind in end lanes turn resub arspeed aaend aaconn text; do
             if [ -f "$dd/.sent-$kind" ]; then
                 [ -f "$box/$ID-hud-$day-$kind.json" ] && continue
                 for f in "$dd"/$kind.*; do [ -f "$f" ] && rm -f "$f"; done
+                [ $kind != resub ] || for f in "$dd"/resubfirst.*; do [ -f "$f" ] && rm -f "$f"; done
                 [ $kind != lanes ] || for f in "$dd"/raw.*; do [ -f "$f" ] && rm -f "$f"; done
                 rm -f "$dd/.sent-$kind"
                 continue

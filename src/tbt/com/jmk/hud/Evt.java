@@ -75,6 +75,30 @@ public final class Evt {
         }
     }
 
+    private static int turnType = -1, turnAngle = Integer.MIN_VALUE;
+
+    /**
+     * CarPlay's maneuver of the route guidance (0.3.4): its iAP2 type and exit angle (known: the phone gave one; angle in degrees, -180..180, right is +), one line
+     * for each change of the type or of the angle's 45-degree step, never per update. The angle is rounded to 45 degrees (a plain key: "none" or a step).
+     * Counted per day by the settings service ("cp turn: type seen").
+     */
+    public static void turn(int type, int known, int angle) {
+        try {
+            if (type < 0 || type > 99) return;
+            int step = known == 0 ? Integer.MIN_VALUE : Math.round(angle / 45f) * 45;
+            if (step != Integer.MIN_VALUE && (step < -180 || step > 180)) step = 180;
+            synchronized (Evt.class) {
+                if (type == turnType && step == turnAngle) return;
+                turnType = type;
+                turnAngle = step;
+            }
+            Log.i(TAG, "EVT cp-turn type=" + type + " angle=" + (step == Integer.MIN_VALUE ? "none" : String.valueOf(step)) + " seq=" + next()
+                    + " pid=" + android.os.Process.myPid());
+        } catch (Throwable t) {
+            // never worth a failure
+        }
+    }
+
     /** One decoded (or refused) raw lane message: res=ok|bad, which layout matched (a, b, ab or -), why a bad one was refused (a plain code). Counted per day by the settings service. */
     public static void raw(boolean ok, String layout, String why) {
         try {
@@ -120,6 +144,9 @@ public final class Evt {
     }
 
     private static synchronized int next() { return ++seq; }
+
+    /** The next line number (package: Resub counts its lines in the same sequence). */
+    static int nextSeq() { return next(); }
 
     /** A plain token for the app: its letters and digits when it has only those, else "x" and eight hex digits of a hash. */
     static String token(String s) {

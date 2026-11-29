@@ -189,9 +189,29 @@ public final class TurnsOut {
     /** u.a, before the one updateTBTInfo send: the far icon, the display type and the direction being sent */
     public static void cpSent(int far, int display, float dir) {
         try {
+            int[] f = cpFacts;
+            if (f != null && f.length >= 6 && f[5] != 0) count(f[0], f[4], f[3]);
             line(Turns.cpLine(cpFacts, far, cpFarRule, display, dir, cpNearRule));
         } catch (Throwable t) {
             // the turn frame goes on
+        }
+    }
+
+    private static volatile Method turnM;
+    private static volatile boolean turnFailed;
+
+    /** the count line of CarPlay's maneuver (Evt.turn, found by name: the HKMC_GPM build has no Evt, and nothing here may depend on it) */
+    private static void count(int type, int known, int angle) {
+        if (turnFailed) return;
+        try {
+            Method m = turnM;
+            if (m == null) {
+                m = Class.forName("com.jmk.hud.Evt").getMethod("turn", int.class, int.class, int.class);
+                turnM = m;
+            }
+            m.invoke(null, type, known, angle);
+        } catch (Throwable t) {
+            turnFailed = true;
         }
     }
 }

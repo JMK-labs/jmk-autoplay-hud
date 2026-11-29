@@ -46,6 +46,7 @@ history say which build was driven. A car whose files are not exactly a known st
 
 ## Releases (results)
 
+- **0.3.5**: 설치 직후 다시 시작하기 전에 "설치 실패"로 잘못 알리던 문제를 고쳤습니다. 이제 다시 시작할 때까지는 "다시 시작 필요"로 보입니다. 안드로이드 오토 **화면 밀도**와 **무선 음악 끊김 줄이기**를 AutoPlay 설정에서 고를 수 있습니다. 고르지 않으면 순정 그대로입니다. 카플레이 길안내에서 AR 거리 막대와 갈림길 방향 그림이 더 알맞게 나오고, 무선 카플레이를 다시 연결한 뒤에도 길안내가 이어집니다. NEMESIS 1.17.1 이상이 필요합니다. 1.17.0이면 설치하지 않고 업데이트가 필요하다고 안내합니다.
 - **0.3.3**: NEMESIS 1.17에서 시스템 파일을 수정하지 않고 설치됩니다. 카플레이 길안내 중 내비 앱이 보내는 차선 안내를 계기판·HUD에 표시합니다. 경로를 다시 찾거나 앱을 바꿀 때 길안내가 꺼지던 문제를 고쳤습니다. 확인되지 않은 시스템 파일이 있는 차에는 설치하지 않습니다. 길안내가 끝난 이유와 차선 정보를 받은 횟수를 하루 한 번 집계해 보냅니다.
 - **0.3.1**: Installs through NEMESIS 1.17 LivePatch: no file in /system is edited.
 - **0.2.6**: Wireless CarPlay keeps the phone's Bluetooth connected.

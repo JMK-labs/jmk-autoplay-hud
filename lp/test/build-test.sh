@@ -7,7 +7,7 @@ ok() { echo "ok    $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL  $1${2:+: $2}"; FAILN=$((FAILN + 1)); }
 check() { local n=$1; shift; if "$@"; then ok "$n"; else fail "$n"; fi; }
 OUT=$(cd "$PROJECT" && JMK_BUILT_DATE=2026-11-28 python3 lp/build_lp_package.py 2>&1) || { echo "$OUT"; fail "build"; exit 1; }
-ZIP=$PROJECT/dist/test/jmk-autoplay-hud-0.3.3-lp.zip
+ZIP=$PROJECT/dist/test/jmk-autoplay-hud-0.3.5-lp.zip
 check "built and signed" test -f "$ZIP"
 OUT2=$(cd "$PROJECT" && JMK_BUILT_DATE=2026-11-28 python3 lp/build_lp_package.py 2>&1)
 check "deterministic (same sha twice)" test "$(echo "$OUT" | grep sha256)" = "$(echo "$OUT2" | grep sha256)"
@@ -22,7 +22,7 @@ check "only Korean profiles" bash -c "for d in '$U'/tools/patches/bycode/*; do c
 check "every manifest patch is in the zip" bash -c "cd '$U/tools/patches'; for m in bycode/*/manifest; do while read -r p k n c x w; do case \$p in 2_tbt|3_bridge) [ -f \"\$x\" ] || { echo missing \$x; exit 1; } ;; esac; done < \$m; done"
 NEM=$U/NEMESIS.data
 check "os is Korean only" grep -q '^os="\*.KOR.\*"' "$NEM"
-check "depends has the LivePatch version, AutoPlay 0.5.0 or newer and the three refusals" grep -q '^depends="jmk-autoplay@>=0.5.0,usb-handler@>=1.17,!danpung,!enhanced.projection,!wireless.carplay.aa"' "$NEM"
+check "depends has the LivePatch version, AutoPlay 0.5.0 or newer and the three refusals" grep -q '^depends="jmk-autoplay@>=0.5.0,usb-handler@>=1.17.1,!danpung,!enhanced.projection,!wireless.carplay.aa"' "$NEM"
 check "9 patch sections (5 odex, infobank, core, audio, the lane lib)" test "$(grep -c '^\[patch\.' "$NEM")" = 9
 check "every patch section is an exec step of tools/hud-step and optional" bash -c "[ \$(grep -c '^tool=tools/hud-step' '$NEM') = 9 ] && [ \$(grep -c '^optional=1' '$NEM') = 9 ] && [ \$(grep -c '^engine=exec' '$NEM') = 9 ]"
 check "no [file.N] (no new file in /system)" bash -c "! grep -q '^\[file\.' '$NEM'"
