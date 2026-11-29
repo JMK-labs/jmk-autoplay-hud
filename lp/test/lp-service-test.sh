@@ -55,8 +55,10 @@ check "service in the install's boot, every row unmounted: reboot (not failed)" 
 check "  no boot-failed report was written" bash -c "! ls '$T'/data/local/tmp/jmk-map-menu/outbox/ 2>/dev/null | grep -q boot-failed"
 # next boot, all mounted: active, with the tags
 echo boot-B > "$T/proc/sys/kernel/random/boot_id"; export LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex mounted\n/system/app/HKMC_DiPO.odex mounted\n/system/lib/libautoreceiver_infobank.so mounted\n/system/lib/libCarPlayCore.so mounted'
+mkdir -p "$T/data/nemesis/jmk-autoplay-hud"; printf 'v=1\nstate=guiding\nproj=cp\nkind=left\nm=50\nexit=0\nt=1\n' > "$T/data/nemesis/jmk-autoplay-hud/guide"
 svc
 check "next boot, mounted: active" test "$(st state)" = active
+check "  a guide file of the old boot is ended when the service starts (0.3.6)" grep -qx "state=ended" "$T/data/nemesis/jmk-autoplay-hud/guide"
 check "  patched tags" test "$(st patched)" = "gpm,dipo,lib,core"
 # the lane lib: mounted, listed as unmounted (a mount failure) or absent: the state is active either way (nothing else depends on it); only a mounted one is a patched tag
 echo boot-B > "$T/proc/sys/kernel/random/boot_id"; BASE_LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex mounted\n/system/app/HKMC_DiPO.odex mounted\n/system/lib/libautoreceiver_infobank.so mounted'

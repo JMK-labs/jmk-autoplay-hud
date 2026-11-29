@@ -23,6 +23,7 @@ public final class Evt {
         } catch (Throwable t) {
             // never worth a failure
         }
+        guideEnd();   // 0.3.6: the guidance ended, so does the MAP menu's tile
     }
 
     /** CarPlay sent the lane message (0x5204): one line per session with the count so far, never per message. */
@@ -130,6 +131,7 @@ public final class Evt {
         } catch (Throwable t) {
             // never worth a failure
         }
+        guideEnd();   // 0.3.6
     }
 
     /** The stock restart of the route guidance after a source change, with a line for each step and a catch of its own. */
@@ -140,6 +142,17 @@ public final class Evt {
             Log.i(TAG, "Route: source restart done");
         } catch (Throwable t) {
             Log.i(TAG, "Route: source restart failed " + t.getClass().getName());
+        }
+    }
+
+    /** 0.3.6: the guidance ended: Guide (bar/, in the builds that have it) writes its "state=ended" line. By name, so this class still compiles and runs alone. */
+    private static void guideEnd() {
+        try {
+            java.lang.reflect.Method m = Class.forName("com.jmk.hud.Guide").getDeclaredMethod("end");
+            m.setAccessible(true);
+            m.invoke(null);
+        } catch (Throwable t) {
+            // no Guide in this build, or never worth a failure
         }
     }
 

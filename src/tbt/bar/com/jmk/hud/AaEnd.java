@@ -27,11 +27,13 @@ public final class AaEnd {
     /** releaseGuidance(): the blank frames are about to go out */
     public static void release(Object mgr) {
         line("release", "-", mgr);
+        Guide.end();
     }
 
     /** stop() */
     public static void stop(Object mgr) {
         line("stop", "-", mgr);
+        Guide.end();
     }
 
     private static void line(String where, String st, Object mgr) {
