@@ -48,7 +48,7 @@ write_status() {   # write_status <state> <reason> [warn]
 # decide: sets STATE REASON PROFILE PATCHED KNOBS from the tool's profile and LivePatch's own status
 STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=
 decide() {
-    local prof rc a l apps libs miss= unm= t k
+    local prof rc a l apps libs miss= unm= t k st
     STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=
     LPST=$("$NEMESIS_BIN" livepatch status 2>/dev/null)
     case "$LPST" in *safe=1*) SAFE=1; STATE=failed; REASON="NEMESIS LivePatch safe mode is on: the stock files are shown"; return 0 ;; esac
@@ -56,6 +56,7 @@ decide() {
     prof=$(lp_profile); rc=$?
     PROFILE=$(pv profile "$prof")
     if [ $rc -ne 0 ] || [ -z "$PROFILE" ] || [ "$PROFILE" = none ]; then
+        case "$prof" in *"the code could not be read"*) PROFILE=; STATE=failed; REASON="the code of this unit's stock apps could not be read (no answer, even after a retry): the firmware was not judged"; return 0 ;; esac
         case "$prof" in *"could not be read"*) PROFILE=; STATE=failed; REASON="the stock files could not be read (nemesis livepatch stock failed): the firmware was not judged"; return 0 ;; esac
         PROFILE=; STATE=locked; REASON="no patch for this firmware: its stock code is in no profile"; return 0
     fi
@@ -77,13 +78,20 @@ decide() {
     for a in libCarPlayCore.so libCarPlayAudio.so libiap2session.so; do [ "$(target_state "/system/lib/$a")" = mounted ] && PATCHED="$PATCHED,$(tag_of "$a")"; done
     PATCHED=${PATCHED#,}
     # In the boot that ran the install every row is listed "unmounted" (or not at all): LivePatch mounts the outputs at the NEXT boot ("changed; reboot to apply"), so that is the state "reboot",
-    # not a failure (0.3.6 fix: the false "boot-failed" reports of 0.3.1-0.3.3, CARCODE1 2026-11-28 04:25). After another boot an unmounted or missing target is real.
+    # not a failure (0.3.4 fix: the false "boot-failed" reports of 0.3.1-0.3.3, CARCODE1 2026-11-28 04:25). After another boot an unmounted or missing target is real.
     if [ -n "$unm" ]; then
         if [ -f "$BOOT_FILE" ] && [ "$(boot_token)" = "$(cat "$BOOT_FILE" 2>/dev/null)" ]; then STATE=reboot; REASON=""; else STATE=failed; REASON="LivePatch took these down at boot (the firmware changed?):$unm"; fi
         return 0
     fi
     if [ -n "$miss" ]; then
         if [ -f "$BOOT_FILE" ] && [ "$(boot_token)" = "$(cat "$BOOT_FILE" 2>/dev/null)" ]; then STATE=reboot; REASON=""; else STATE=failed; REASON="not mounted after the reboot:$miss"; fi
+        return 0
+    fi
+    # Every target is mounted. A mounted part whose code is still the stock code is a pass-through LivePatch cached (or a patch that never applied): NEMESIS reuses that file on a
+    # reinstall of the same version, so only `nemesis livepatch repair` (no cache) or a newer HUD version (a new tool md5 is a new cache key) rebuilds it. Judged once, at boot.
+    st=$(sh "$PKG/tools/hud-step" stale 2>/dev/null); rc=$?
+    if [ $rc -eq 12 ]; then
+        STATE=failed; REASON="mounted result is stale: ${st#stale=} is the stock file, not our build. Run nemesis livepatch repair $ID, or install a newer version"
         return 0
     fi
     STATE=active; REASON=""

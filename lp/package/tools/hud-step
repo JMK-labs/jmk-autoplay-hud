@@ -5,10 +5,16 @@
 #   hud-step recipes <lib>  <in: the library>     <out>    the CarPlay library recipes (libCarPlayCore.so, libCarPlayAudio.so, libiap2session.so)
 #   hud-step unknown                                         (preinstall) does a HUD odex of this unit carry a code no profile knows? prints "app=<App> code=<8 hex>" and exits 11 for the first odex whose code is neither a stock code nor a result of ours in any profile; 0 = none foreign (an unreadable code is not foreign)
 #   hud-step profile                                         (the settings service) which profile this unit's stock code fits: "profile=<p> parts=<..> apps=<a,b> libs=<l>" (exit 0) or "profile=none" (exit 10)
+#   hud-step stale                                           (the settings service, at boot) is a mounted part still the STOCK file? "stale=none" (exit 0), or "stale=<name>" (exit 12): LivePatch mounted a pass-through copy
 # NEMESIS runs it as `cd <staged pkg>/tools && hud-step <args> <in> <out>` ([ASSUMED], 09-LivePatch 3.4 and livepatch.c): data is found from $0, not from the cwd.
 # Exit 0 = <out> written; 10 = pass through (this firmware gets nothing here; the log line says why); 1 = refused (the last line printed is the reason NEMESIS shows).
 # The head unit's tool shell has no printf, awk, sed, head, tail, cut, tr, find or basename (09-LivePatch 3.4): only builtins, read, case, grep, cmp, md5, cp, dd.
-# The output depends only on <in> and the unit's own stock files (read through stock_of, the one place that asks NEMESIS), so a re-port gives the same file.
+# The output depends on <in>, on the unit's own stock files (read through stock_of, the one place that asks NEMESIS) and, read live and NOT part of NEMESIS's cache key
+# (stock md5 + this tool's md5 + package version, livepatch.c chain_key), on three firmware constants: /system/framework/<file> md5s and ro.build.product (bridge_fw_seen, part_fits)
+# and the boot jars dexopt builds against. They change only with a firmware update, which changes the stock odex too. Nothing from /data, no setting, no time: a re-port gives the
+# same file (the real dexopt gave the same odex md5 in two runs on the car, 2026-11-28 04:24:30 and :56; lpatch zipadd writes a fixed zip time).
+# Exit 10 is cached like a result (livepatch.c build_target: the file passes through, cache_add keeps it under the key), so it is only for "this firmware has no profile for it":
+# a code that could not be read (no answer, a hang, the reader missing) refuses (exit 1) after one retry, which fails the install and caches nothing.
 case "$0" in /*) ;; *) echo "hud-step: \$0 is not an absolute path ($0)"; exit 1 ;; esac
 TOOLS=${0%/*}
 R=${JMK_HUD_TEST_ROOT:-}                       # a sandbox root for the Mac tests only; empty on the car
@@ -26,14 +32,15 @@ LOGF=$R/data/nemesis/livepatch-jmk-autoplay-hud.log
 DEXOPT_BCP=/system/framework/core.jar:/system/framework/conscrypt.jar:/system/framework/okhttp.jar:/system/framework/core-junit.jar:/system/framework/bouncycastle.jar:/system/framework/ext.jar:/system/framework/framework.jar:/system/framework/framework2.jar:/system/framework/telephony-common.jar:/system/framework/voip-common.jar:/system/framework/mms-common.jar:/system/framework/android.policy.jar:/system/framework/services.jar:/system/framework/apache-xml.jar:/system/framework/webviewchromium.jar:/system/framework/automotive.jar
 
 MODE=$1; NAME=$2; IN=$3; OUT=$4
-say() { echo "$1"; mkdir -p "${LOGF%/*}" 2>/dev/null; echo "$(date) hud-step $MODE $NAME: $1" >> "$LOGF" 2>/dev/null; true; }
+logq() { mkdir -p "${LOGF%/*}" 2>/dev/null; echo "$(date) hud-step $MODE $NAME: $1" >> "$LOGF" 2>/dev/null; true; }   # the log only (the readers run inside $(...): their stdout is their answer)
+say() { echo "$1"; logq "$1"; }
 pass() { say "pass-through: $1"; cleanup; exit 10; }
 refuse() { say "$1"; cleanup; exit 1; }
 W=$R/data/local/tmp/jmk-hud-step.$$
 cleanup() { rm -rf "$W" 2>/dev/null; }
 trap cleanup 0
 mkdir -p "$W" 2>/dev/null || { echo "hud-step: cannot make $W"; exit 1; }
-if [ "$MODE" != profile ] && [ "$MODE" != unknown ]; then [ -f "$IN" ] && [ -n "$OUT" ] || { echo "hud-step: usage: hud-step odex|lib|recipes <name> <in> <out>   |   hud-step profile"; exit 1; }; fi
+if [ "$MODE" != profile ] && [ "$MODE" != unknown ] && [ "$MODE" != stale ]; then [ -f "$IN" ] && [ -n "$OUT" ] || { echo "hud-step: usage: hud-step odex|lib|recipes <name> <in> <out>   |   hud-step profile"; exit 1; }; fi
 chmod 0755 "$LPATCH" 2>/dev/null
 [ -x "$LPATCH" ] || refuse "lpatch is not executable ($LPATCH)"
 
@@ -77,24 +84,33 @@ CODES=" "; LIBS=" "
 # (CARCODE1 2026-11-28: every odex step read "none" and passed through). The jar is the one the legacy HUD ships (src/jmkhud/CodeSum.java).
 # One app_process run reads every odex at once ("<App>.code=<md5> ..."), one more extracts the dex of this step's own app.
 JAR=$TOOLS/codesum.jar
-codesum_once() {   # codesum_once <args>: the one line CodeSum prints, with a 20 s guard against a hang
-    local f pid n out=
+GUARD1=20; GUARD2=60    # seconds the code reader may take: the first try, then the one retry (a slow unit at install time must not look like "no code")
+[ -z "$R" ] || { GUARD1=${JMK_HUD_CS_GUARD1:-20}; GUARD2=${JMK_HUD_CS_GUARD2:-60}; }
+codesum_once() {   # codesum_once <guard seconds> <args>: the one line CodeSum prints, with a guard against a hang
+    local f pid n out= g=$1
+    shift
     f=$W/cs.out; rm -f "$f"
     CLASSPATH=$JAR app_process /system/bin jmkhud.CodeSum "$@" > "$f" 2>/dev/null &
     pid=$!; n=0
-    while kill -0 "$pid" 2>/dev/null && [ $n -lt 20 ]; do sleep 1; n=$((n + 1)); done
+    while kill -0 "$pid" 2>/dev/null && [ $n -lt $g ]; do sleep 1; n=$((n + 1)); done
     kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
     [ -f "$f" ] && read -r out < "$f"
     rm -f "$f"
     echo "$out"
 }
-codesum_run() {   # codesum_run <args>: as codesum_once, once more with a private ANDROID_DATA when nothing came back (an exec environment without a usable one)
+# READFAIL: the code could not be read at all (no jar, or an empty answer even after the retry). That is not "this firmware has no profile": nothing is judged. The flag is a file
+# because the readers run in command substitutions. A pass-through (exit 10) is cached by NEMESIS like any result (livepatch.c build_target / cache_add, key = stock md5 +
+# this tool's md5 + package version), so a transient read failure must never end as one: the odex/lib steps refuse instead (exit 1, nothing cached) and `profile` says why.
+READFAIL=$W/readfail
+codesum_run() {   # codesum_run <args>: as codesum_once, once more (longer guard, a private ANDROID_DATA) when nothing came back; still nothing: READFAIL is set
     local out
-    [ -f "$JAR" ] || return 0
-    out=$(codesum_once "$@")
+    [ -f "$JAR" ] || { : > "$READFAIL"; logq "the code reader is missing ($JAR)"; return 0; }
+    out=$(codesum_once $GUARD1 "$@")
     if [ -z "$out" ]; then
+        logq "the code reader gave no answer in $GUARD1 s: one more try ($GUARD2 s)"
         mkdir -p "$W/var/dalvik-cache" 2>/dev/null
-        out=$(export ANDROID_DATA=$W/var; codesum_once "$@")
+        out=$(export ANDROID_DATA=$W/var; codesum_once $GUARD2 "$@")
+        [ -n "$out" ] || { : > "$READFAIL"; logq "the code reader gave no answer after the retry"; }
     fi
     echo "$out"
 }
@@ -108,6 +124,15 @@ dex_of() {   # dex_of <odex file> <dst.dex>: the dex inside an .odex written to 
     rm -f "$2"
     out=$(codesum_run extract "$1" "$2")
     case "$out" in code=?*) [ "$out" != code=none ] && [ -s "$2" ] && { echo "${out#code=}"; return 0; } ;; esac
+    return 1
+}
+untouched() {   # untouched <App> <code>: the code is listed in patches/stock-untouched (an app no profile patches on that firmware: its stock, left as it is)
+    local a b c
+    [ -f "$PATCHES/stock-untouched" ] || return 1
+    while read -r a b c || [ -n "$a" ]; do
+        case "$a" in ''|'#'*) continue ;; esac
+        [ "$a" = "$1" ] && [ "$b" = "$2" ] && return 0
+    done < "$PATCHES/stock-untouched"
     return 1
 }
 bycode_names() {   # bycode_names <app|file>: the names any profile mentions, once
@@ -131,6 +156,10 @@ collect_stock() {
         files="$files $W/o/$n.odex"
     done
     CODES=$(codes_of $files)
+    for n in $(bycode_names app); do   # a file that was there but has no answer in the reader's line: not read (a stock file the unit does not have is a different thing: missing)
+        [ -f "$W/o/$n.odex" ] || continue
+        case "$CODES" in *" $n.code="*) ;; *) : > "$READFAIL"; say "no code answer for $n" ;; esac
+    done
     for n in $missing; do CODES="$CODES$n.code=none "; done
     for n in $(bycode_names app); do case "$CODES" in *" $n.code="*) ;; *) CODES="$CODES$n.code=none " ;; esac; done
     for n in $(bycode_names file); do
@@ -275,6 +304,7 @@ unknown)
             [ -z "$known" ] || break
         done
         [ -n "$known" ] || { has_line "$n.dex $code" "$KNOWN" && known=1; }
+        [ -n "$known" ] || { untouched "$n" "$code" && known=1; }
         if [ -n "$known" ]; then say "unknown-code check $n: code $code is known"
         else say "unknown-code check $n: code $code is in no profile (not stock, not ours)"; [ -n "$bad" ] || bad="app=$n code=${code%????????????????????????}"; fi
     done
@@ -283,17 +313,36 @@ unknown)
 profile)
     via=stock
     if ! choose >/dev/null; then
-        if choose_live >/dev/null; then via=results; else echo "profile=none${STOCK_BLOCKED:+ (the stock could not be read)}"; exit 10; fi
+        if choose_live >/dev/null; then via=results; else rf=; [ ! -f "$READFAIL" ] || rf=1; echo "profile=none${STOCK_BLOCKED:+ (the stock could not be read)}${rf:+ (the code could not be read)}"; exit 10; fi
     fi
     apps=; libs=
     for n in $(bycode_names app); do line_for app "$n" && apps="$apps,$n"; done
     for n in $(bycode_names file); do line_for file "$n" && libs="$libs,$n"; done
     echo "profile=$PROFILE parts=${PARTS# } apps=${apps#,} libs=${libs#,} via=$via"
     exit 0 ;;
+stale)
+    # LivePatch mounted a copy of the STOCK file where our result belongs (a pass-through that was cached, or a patch that never applied): a mounted part whose live code / md5 is the
+    # profile line's STOCK value. A live value that is neither stock nor our result (another package on top in the chain) is not judged. Nothing is built.
+    if ! choose >/dev/null; then echo "stale=none"; exit 0; fi
+    bad=
+    for n in $(bycode_names app); do
+        line_for app "$n" || continue
+        [ -f "$R/system/app/$n.odex" ] || continue
+        live=$(codes_of "$R/system/app/$n.odex"); live=${live#*".code="}; live=${live%% *}
+        [ "$live" != "$L_C" ] || { say "stale: $n.odex is mounted as the stock code $L_C, the profile's result is $L_W"; bad="$bad $n"; }
+    done
+    for n in $(bycode_names file); do
+        line_for file "$n" || continue
+        [ -f "$R/system/lib/$n" ] || continue
+        live=$(md5of "$R/system/lib/$n")
+        [ "$live" != "$L_C" ] || { say "stale: $n is mounted as the stock file $L_C, the profile's result is $L_W"; bad="$bad $n"; }
+    done
+    if [ -n "$bad" ]; then echo "stale=${bad# }"; exit 12; fi
+    echo "stale=none"; exit 0 ;;
 odex)
-    choose || { [ -z "$STOCK_BLOCKED" ] || refuse "cannot read this unit's stock files (nemesis livepatch stock failed while another target is mounted): not guessing from the mounted ones"; pass "no profile fits this firmware's stock code"; }
+    choose || { [ -z "$STOCK_BLOCKED" ] || refuse "cannot read this unit's stock files (nemesis livepatch stock failed while another target is mounted): not guessing from the mounted ones"; [ ! -f "$READFAIL" ] || refuse "cannot read the code of this unit's apps (no answer from the code reader, even after a retry): not judged, nothing is built or cached"; pass "no profile fits this firmware's stock code"; }
     mine=${CODES#*" $NAME.code="}; mine=${mine%% *}
-    [ "$mine" != none ] && [ -n "$mine" ] || pass "no code could be read from $IN"
+    [ "$mine" != none ] && [ -n "$mine" ] || { [ ! -f "$READFAIL" ] || refuse "cannot read the code of $IN (no answer from the code reader, even after a retry): nothing is built or cached"; pass "no code could be read from $IN"; }
     # the pin: the code must be a stock code of some profile line, and never one of our own results
     if has_line "$NAME.dex $mine" "$KNOWN"; then refuse "$IN is a build of this add-on (code $mine): restore the stock files first (legacy-restore)"; fi
     line_for app "$NAME" || pass "profile $PROFILE has no line for $NAME (${PARTS# })"
@@ -315,7 +364,7 @@ odex)
     say "built $NAME.odex ($L_P, code $L_W, odex $(md5of "$OUT"))"
     exit 0 ;;
 lib)
-    choose || { [ -z "$STOCK_BLOCKED" ] || refuse "cannot read this unit's stock files (nemesis livepatch stock failed while another target is mounted): not guessing from the mounted ones"; pass "no profile fits this firmware's stock code"; }
+    choose || { [ -z "$STOCK_BLOCKED" ] || refuse "cannot read this unit's stock files (nemesis livepatch stock failed while another target is mounted): not guessing from the mounted ones"; [ ! -f "$READFAIL" ] || refuse "cannot read the code of this unit's apps (no answer from the code reader, even after a retry): not judged, nothing is built or cached"; pass "no profile fits this firmware's stock code"; }
     line_for file "$NAME" || pass "profile $PROFILE has no line for $NAME"
     mine=$(md5of "$IN")
     if has_line "$NAME $mine" "$KNOWN"; then refuse "$IN is a build of this add-on (md5 $mine): restore the stock files first (legacy-restore)"; fi
@@ -340,8 +389,10 @@ recipes)
         soft=0; [ "$id" != carplay-lanes-iap2 ] || soft=1
         bad() { if [ "$soft" = 1 ]; then say "$1"; say "cp lanes: lib md5 ${mine%????????????????????????} not usable, lanes off"; pass "the lane part stays off"; else refuse "$1"; fi; }
         st=$(lp_state "$id" "$IN")
+        [ "$st" != ERROR ] || { say "recipe $id: no answer from lpatch: one more try"; sleep 2; st=$(lp_state "$id" "$IN"); }
         case "$st" in
             PATCHABLE) ;;
+            ERROR) bad "recipe $id: lpatch gave no answer for $NAME, even after a retry (nothing is built or cached for it)" ;;
             APPLIED) bad "$IN already carries the recipe $id (md5 $mine): it is not the stock file, restore the stock files first (legacy-restore)" ;;
             *) say "recipe $id: $st: nothing to do"; [ "$id" != carplay-lanes-iap2 ] || say "cp lanes: lib md5 ${mine%????????????????????????} not known, lanes off"; continue ;;
         esac

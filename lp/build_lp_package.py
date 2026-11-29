@@ -23,7 +23,7 @@ FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '0.3.6'    # this build's version
+LP_VERSION = '0.3.7'    # this build's version
 LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
 
@@ -114,6 +114,7 @@ def main():
     if not jar.is_file():
         raise SystemExit('package/tools/codesum.jar is missing: run src/build-codesum.sh')
     entries['tools/codesum.jar'] = jar.read_bytes()
+    entries['tools/patches/stock-untouched'] = (OLD / 'patches' / 'stock-untouched').read_bytes()   # 0.3.7: stock codes of an app no profile patches (hud-step unknown)
     for rid in RECIPES:
         entries['tools/recipes/%s.recipe' % rid] = (OLD / 'recipes' / (rid + '.recipe')).read_bytes()
     gates = [l for l in (OLD / 'recipes' / 'gates').read_text().splitlines() if l.startswith('#') or l.split()[:1] and l.split()[0] in RECIPES]

@@ -73,6 +73,18 @@ run --verify; check "audio edited, no record: verify says not stock (1)" test $R
 run; check "  restore exit 0" test $RC = 0; check "  the stock file is back" same "$T/system/lib/libCarPlayAudio.so" "$F/libCarPlayAudio.so"
 check "  line says proved by our own data" has "proved by our own data"
 run --verify; check "  verify 0 after" test $RC = 0
+# 0.3.7: the other two libCarPlayAudio builds (rebuilt stock a5918470 / a9c46968, the results 4c6bdd68 / 47c8bc31 that cars with our legacy HUD hold): live result + the stock copy in the backup dir -> back, byte for byte
+for spec in "${JMK_HS_AUDIO_B:-}" "${JMK_HS_AUDIO_C:-}"; do
+    [ -n "$spec" ] || continue
+    af=${spec%%:*}; ar=${spec##*:}; [ -f "$af" ] || continue
+    "$LHOST" apply "$RCP/carplay-audio-formats.recipe" "$af" "$F/audio.x" >/dev/null
+    check "audio $(q "$af" | cut -c1-8): the recipe on the rebuilt stock gives the uploaded result $(echo "$ar" | cut -c1-8)" test "$(q "$F/audio.x")" = "$ar"
+    car ax; cp "$F/audio.x" "$T/system/lib/libCarPlayAudio.so"; cp "$af" "$(B)/libCarPlayAudio.so"
+    run --verify; check "  a result with no record: verify says not stock (1)" test $RC = 1
+    run; check "  restore exit 0" test $RC = 0; check "  the stock file is back (byte for byte)" same "$T/system/lib/libCarPlayAudio.so" "$af"
+    check "  line says proved by our own data" has "proved by our own data"
+    run --verify; check "  verify 0 after" test $RC = 0
+done
 # the stock copy only in the archive
 car a2; cp "$F/audio.patched" "$T/system/lib/libCarPlayAudio.so"; mkdir -p "$(A)"; cp "$F/libCarPlayAudio.so" "$(A)/libCarPlayAudio.so.$(q "$F/libCarPlayAudio.so")"
 run; check "archive copy only: exit 0" test $RC = 0; check "  stock back" same "$T/system/lib/libCarPlayAudio.so" "$F/libCarPlayAudio.so"

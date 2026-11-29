@@ -6,7 +6,7 @@
 # Ioniq 5's number. So every result is kr's own build, PhoneProjection's kr's bridge build itself (Leafia's, 865b2d81).
 # No library line: its libautoreceiver_infobank.so is CN7 PE's build (dbfe7bd2), which krp has no line for either.
 # <part> app <App> <md5 of the dex inside the stock .odex> <patch> <md5 of the result dex>
-2_tbt app HKMC_GPM 2487f61fcbae1a779fd92271c7a0360e bycode/krp/HKMC_GPM.tbt.lpd f750d6fed3f667f4e66734b380f1b114
+2_tbt app HKMC_GPM 2487f61fcbae1a779fd92271c7a0360e bycode/krp/HKMC_GPM.tbt.lpd 8eb57a3c32e0b1f089cdbc66c7e7f4ee
 2_tbt app HKMC_DiPO ce035a13280e222b919d664677928538 bycode/krp/HKMC_DiPO.tbt.lpd 3ff67af759ad3304eac6956d345aae7c
 2_tbt app Iap2ServerApp 30a34f8331e3c74a18c0241a28a036ea bycode/kr/Iap2ServerApp.tbt.lpd 02368c2553da339abccf22e312d00fce
 2_tbt app HKMC_Navi_ExSL bc5ac4a4672362651fb0e523e68f01d3 bycode/krp/HKMC_Navi_ExSL.tbt.lpd 071a313d804619a790906cf08dee773f
