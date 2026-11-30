@@ -20,6 +20,35 @@ public final class LanesTest {
         }
     }
 
+    /** the 0.3.9 laneValues, kept as the reference of the byte-for-byte check above */
+    static int[] laneValues039(int status, int[] angles, int[] highlights) {
+        int[] cls = new int[8];
+        int n = 0, onRoute = 0;
+        if (angles != null) {
+            for (int k = 0; k < angles.length; k++) {
+                int a = angles[k];
+                if (a < -180 || a > 180) {
+                    continue;
+                }
+                int c = Lanes.laneIcon(a), q = 0;
+                while (q < n && cls[q] != c) {
+                    q++;
+                }
+                if (q == n) {
+                    cls[n++] = c;
+                }
+                if (highlights != null) {
+                    for (int h : highlights) {
+                        if (h == a) {
+                            onRoute |= 1 << q;
+                        }
+                    }
+                }
+            }
+        }
+        return Lanes.lane(java.util.Arrays.copyOf(cls, n), onRoute, status);
+    }
+
     static int[] i(int... v) {
         return v;
     }
@@ -75,7 +104,55 @@ public final class LanesTest {
         laneIs("four directions, not-good lane: the first arrow, grey", Lanes.laneValues(0, i(-90, 0, 90, 180), i(1000)), 0x03, 7);
         laneIs("preferred without a highlight: every arrow blue", Lanes.laneValues(2, i(0, -90), i(1000)), 0x0a, 9, 12);
         laneIs("good lane without a highlight: every arrow white", Lanes.laneValues(1, i(0, -90), i(1000)), 0x05, 9, 12);
-        laneIs("a highlight that matches no arrow counts as none", Lanes.laneValues(1, i(0, -90), i(45)), 0x05, 9, 12);
+        // 0.3.10, changed ON PURPOSE (it asserted "a highlight that matches no arrow counts as none": every arrow white, 0x05 / 9 / 12): the
+        // highlight angle is its own value. TMAP and Kakao leave the straight arrow out of LaneAngle and mark it only in LaneAngleHighlight, so a
+        // valid highlight angle whose direction is not among the lane's arrows is an arrow of that lane, on the route. Here {straight, left} + highlight
+        // slight right: the lane shows the verified set 28 / 22 / 33 and only the highlighted slight right (slot 2) is lit, the other two grey (0x1f).
+        laneIs("a highlight that names a direction the lane has no angle for is an arrow of its own, on the route (0.3.10)", Lanes.laneValues(1, i(0, -90), i(45)), 0x1f, 28, 22, 33);
+        // the real TMAP / Kakao shapes (CarPlay raw lane messages, 2026-11-30): the straight lane has no LaneAngle at all
+        laneIs("0.3.10 straight-only lane, preferred, no angle, highlight 0: one straight arrow, blue (was: blank)", Lanes.laneValues(2, null, i(0)), 0x02, 1);
+        laneIs("0.3.10 straight-only lane, good, no angle, highlight 0: one straight arrow, white", Lanes.laneValues(1, null, i(0)), 0x01, 1);
+        laneIs("0.3.10 straight + right lane, good, angles [90], highlight 0: straight lit white, right grey (glyph pair 16 / 18)", Lanes.laneValues(1, i(90), i(0)), 0x0d, 16, 18);
+        laneIs("0.3.10 ... preferred: straight lit blue, right grey", Lanes.laneValues(2, i(90), i(0)), 0x0e, 16, 18);
+        laneIs("0.3.10 a lane that is not good stays grey whatever its highlight", Lanes.laneValues(0, null, i(0)), 0x03, 1);
+        laneIs("0.3.10 an invalid highlight (1000: none) adds nothing: no arrow, as before", Lanes.laneValues(1, null, i(1000)), 0x01);
+        // the highlighted arrow is never the one cut: five directions with the own highlight arrow: the single-glyph fallback takes the highlighted arrow
+        laneIs("0.3.10 four directions + a highlight of its own direction: the fallback glyph is the highlighted slight right (2), white", Lanes.laneValues(1, i(-90, 0, 90, 180), i(45)), 0x01, 2);
+        check("0.3.10 eight angles of eight directions + a ninth direction only in the highlight: the highlighted arrow is not cut by the 8-arrow array (the output is the highlighted glyph)",
+                Lanes.laneValues(1, i(-135, -90, -45, 0, 45, 90, 135, 180), i(0))[1] != 0);
+        // Naver-shaped input (the highlight is one of the angles, or none / invalid) is byte for byte the 0.3.9 output: the 0.3.9 rule is kept here as the reference
+        int[] angs = { -135, -90, -45, 0, 45, 90, 135, 180 };
+        int same9 = 0, diff9 = 0;
+        for (int mask = 1; mask < 1 << 8; mask++) {
+            int cnt = Integer.bitCount(mask);
+            if (cnt > 4) {
+                continue;
+            }
+            int[] ang = new int[cnt];
+            for (int k = 0, q = 0; k < 8; k++) {
+                if ((mask >> k & 1) != 0) {
+                    ang[q++] = angs[k];
+                }
+            }
+            for (int hm = 0; hm < 1 << cnt; hm++) {
+                int hc = Integer.bitCount(hm);
+                int[] hl = hc == 0 ? i(1000) : new int[hc];
+                for (int k = 0, q = 0; k < cnt && hc > 0; k++) {
+                    if ((hm >> k & 1) != 0) {
+                        hl[q++] = ang[k];
+                    }
+                }
+                for (int st = 0; st <= 2; st++) {
+                    int[] now = Lanes.laneValues(st, ang, hl), was = laneValues039(st, ang, hl);
+                    if (java.util.Arrays.equals(now, was)) {
+                        same9++;
+                    } else {
+                        diff9++;
+                    }
+                }
+            }
+        }
+        check("0.3.10 Naver-shaped input (highlight is one of the angles, or none) is byte for byte the 0.3.9 output: " + same9 + " cases, " + diff9 + " differ", diff9 == 0 && same9 > 1000);
         laneIs("single direction keeps the plain glyph; two angles of one direction are one arrow", Lanes.laneValues(2, i(85, 95), i(95)), 0x02, 3);
         laneIs("a not-good single arrow is grey", Lanes.laneValues(0, i(90), i(1000)), 0x03, 3);
         laneIs("angle outside -180..180 is skipped", Lanes.laneValues(1, i(1000, 90), i(1000)), 0x01, 3);

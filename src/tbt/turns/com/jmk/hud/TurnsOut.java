@@ -166,6 +166,11 @@ public final class TurnsOut {
             String[] why = new String[1];
             int far = Turns.cpFar(f[0], f[1], f[2], f[3], f[4] != 0, f[5], table, icon, why);
             cpFarRule = why[0];
+            int fac = Word.facilityIcon();   // 0.3.11: the cluster's own overpass / underpass picture, from the phone's text (under the word switch)
+            if (fac != 0) {
+                far = fac;
+                cpFarRule = "facility";
+            }
             return far;
         } catch (Throwable t) {
             cpFarRule = "none";

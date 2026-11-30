@@ -14,7 +14,8 @@ import java.util.HashSet;
  * and each can be switched off with persist.gen5w.hud.tr.<reason>.off=1):
  *   frozen      the raw distance and the maneuver unchanged for s=30 while the speed is at least kmh=30, the maneuver within m=3000 (a far one is updated slowly)
  *   stuck-near  the last distance at most m=30 and nothing new for s=12 while the speed is at least kmh=15 (a passed maneuver the phone does not replace)
- *   jump        the same maneuver with the distance up by more than m=500, or the CarPlay maneuver index going backwards
+ *   jump        the same maneuver with the distance up by more than m=500 from a last distance above last=50 m (0.3.10; a rise from less is the next maneuver of the same kind), or the CarPlay maneuver index going backwards
+ *   reuse       (0.3.10) CarPlay: the distance up by more than m=500 from a last distance of 50 m or less with the SAME maneuver index: the phone reused the index for the next maneuver
  *   type-unknown a maneuver type or event that has no token (the raw number is in the line), once per number and run
  *   end-moving  the guidance ended without the session ending (5 s), at speed of at least kmh=15, not after an arrival or within 100 m of the maneuver
  *   flicker     the guidance starting n=4 times within s=60
@@ -28,7 +29,7 @@ import java.util.HashSet;
  */
 final class Trig {
     private static final String TAG = "JMKHUD";
-    static final int FROZEN_S = 30, FROZEN_KMH = 30, FROZEN_M = 3000, STUCK_M = 30, STUCK_S = 12, STUCK_KMH = 15, JUMP_M = 500, FLICKER_N = 4, FLICKER_S = 60,
+    static final int FROZEN_S = 30, FROZEN_KMH = 30, FROZEN_M = 3000, STUCK_M = 30, STUCK_S = 12, STUCK_KMH = 15, JUMP_M = 500, JUMP_LAST_M = 50, FLICKER_N = 4, FLICKER_S = 60,
             END_KMH = 15, DROP_KMH = 15, FLIP_N = 6, FLIP_S = 20, REARM_S = 60, END_WAIT_S = 5, DROP_LIVE_S = 10;
 
     /** the clock and the sources (the JVM tests put their own) */
@@ -105,6 +106,20 @@ final class Trig {
         return num(code, "off", 0, 0, 1) == 1;
     }
 
+    /**
+     * 0.3.10: the far-maneuver rule of the lane hold, ON by default (persist.gen5w.hud.tr.lanehold.far = 0 switches it off): the route update HAS given a lane index in this
+     * session (cur >= 0 means item 16 was received: -1 is "never"), that index is 0 (the route has no lane guidance for the current maneuver) and the lane message is for
+     * a later maneuver (idx >= 2). Lanes for a far maneuver while the car is on a straight leg (the CARCODE29 case: idx 9, cur 0; the 22:19:24 case: 8 lanes, idx 27, cur 0).
+     * (1, 0) is the first maneuver and idx = cur + 1 is lanes for the next maneuver: both stay. An app that never sends item 16 (cur = -1) keeps its lanes.
+     */
+    static boolean holdFar(int idx, int cur) {
+        try {
+            return cur == 0 && idx >= 2 && num("lane-hold", "far", 1, 0, 1) == 1;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** the lane hold of the display is on (persist.gen5w.hud.tr.lanehold.on = 1); default off: the hold is only observed */
     static boolean laneHoldOn() {
         return num("lane-hold", "on", 0, 0, 1) == 1;
@@ -152,7 +167,14 @@ final class Trig {
                 int jm = num("jump", "m", JUMP_M, 50, 20000);
                 boolean back = idx >= 0 && lastIdx >= 0 && idx < lastIdx;
                 boolean up = raw >= 0 && lastRaw >= 0 && key == lastKey && (idx < 0 || idx == lastIdx) && raw > lastRaw + jm;
-                if (back || up) fire("jump", p, (t - changeAt) / 1000L, "m=" + raw + " last=" + lastRaw + (idx >= 0 ? " idx=" + idx + " was=" + lastIdx : ""));
+                // 0.3.10 (server audit 2026-11-30: 36 of 44 jump lines had last <= 50 m): a rise from a few metres is the passed maneuver being replaced by the next one of the same
+                // kind, not a jump: no line. Only a rise from a longer distance is a jump. On CarPlay a small last with the SAME index is the phone reusing the maneuver index for the
+                // next maneuver (the display then shows the new distance with the old maneuver): its own reason "reuse".
+                int jl = num("jump", "last", JUMP_LAST_M, 0, 20000);
+                boolean small = lastRaw <= jl;
+                String extra = "m=" + raw + " last=" + lastRaw + (idx >= 0 ? " idx=" + idx + " was=" + lastIdx : "");
+                if (back || (up && !small)) fire("jump", p, (t - changeAt) / 1000L, extra);
+                else if (up && idx >= 0) fire("reuse", p, (t - changeAt) / 1000L, extra);
             }
             proj = p;
             kind = k;
@@ -338,7 +360,7 @@ final class Trig {
     /** 0.3.9: 1 = the lane guidance count (0x5201 item 17), 2 = lane guidance shown (item 18, 0 / 1); -1 when none came */
     static int curInfo(int which) { return which == 1 ? curCount : which == 2 ? curShown : curLane; }
 
-    static void curReset() { curLane = -1; curCount = -1; curShown = -1; }
+    static void curReset() { curLane = -1; curCount = -1; curShown = -1; try { LaneStale.reset(); } catch (Throwable t) { /* no LaneStale in this build */ } }
 
     /** RawLanes.cur (the hook in the DiPO route guidance and maneuver analyzers) found the item: the current maneuver's lane index */
     static void curSet(int v) { if (v >= 0 && v < 65536) curLane = v; }

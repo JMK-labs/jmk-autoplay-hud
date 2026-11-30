@@ -209,6 +209,7 @@ public final class Near {
             Bar.note(r, curD);
             int idx = -1;
             try { idx = index(c); } catch (Throwable x) { idx = -1; }
+            LaneStale.maneuver(idx);   // 0.3.10: the current maneuver moved on: a lane picture of an earlier maneuver is cleared if no lane message follows within 1 s
             Guide.cp(facts, r, meters, idx);   // 0.3.6: the next turn for the MAP menu's tile (a log line); 0.3.8: the raw metres and the maneuver index go to the capture triggers
             return r;
         } catch (Throwable t) {

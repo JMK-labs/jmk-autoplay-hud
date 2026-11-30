@@ -135,7 +135,7 @@ public final class LaneHoldTest {
         P.put("persist.gen5w.hud.tr.lanehold.on", "1");
         Trig.clock += 10000L;
         n = run(lanes(6, 1));
-        check("switch on: a lane message of another index is held (-1)", n == -1);
+        check("switch on: a lane message of another index is held: 0 lanes (0.3.10: the stock side then sends the empty frame, which clears the old picture; 0.3.9 returned -1)", n == 0);
         check("  the line says held", log.contains("idx=6 cur=4") && log.contains("held"));
         n = run(lanes(4, 1));
         check("switch on: the current maneuver's own lane message is drawn", n == 1);

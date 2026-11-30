@@ -98,6 +98,23 @@ public final class TrigTest {
         at(0); Trig.update("cp", "left", 300, 1, 5, 1); at(1); Trig.update("cp", "right", 3000, 2, 6, 2);
         eq("jump: a new maneuver with a higher index is not a jump", 0, count(b, "jump"));
 
+        // ---- 0.3.10: a rise from a few metres is the next maneuver of the same kind (not a jump); on CarPlay with the same index it is "reuse"
+        fresh(); b = sink();
+        at(0); Trig.update("aa", "left", 8, 70, -1, 4); at(1); Trig.update("aa", "left", 1200, 70, -1, 4);
+        eq("jump: m=8 then 1200 with the same kind (Android Auto): no jump, no reuse (no index)", "0/0", count(b, "jump") + "/" + count(b, "reuse"));
+        fresh(); b = sink();
+        at(0); Trig.update("cp", "left", 9, 1, 15, 1); at(1); Trig.update("cp", "left", 1600, 1, 15, 1);
+        eq("jump: CarPlay m=9 then 1600, the same index 15: reuse, not jump", "0/1", count(b, "jump") + "/" + count(b, "reuse"));
+        fresh(); b = sink();
+        at(0); Trig.update("cp", "left", 9, 1, 15, 1); at(1); Trig.update("cp", "left", 1600, 1, 16, 1);
+        eq("jump: CarPlay m=9 then 1600 with the next index 16: neither (a normal step)", "0/0", count(b, "jump") + "/" + count(b, "reuse"));
+        fresh(); b = sink();
+        at(0); Trig.update("aa", "left", 288, 70, -1, 4); at(1); Trig.update("aa", "left", 2200, 70, -1, 4);
+        eq("jump: a rise from 288 m (the real 'm=2200 last=288') is still a jump", "1/0", count(b, "jump") + "/" + count(b, "reuse"));
+        fresh(); b = sink(); P.put("persist.gen5w.hud.tr.jump.last", "0");
+        at(0); Trig.update("aa", "left", 8, 70, -1, 4); at(1); Trig.update("aa", "left", 1200, 70, -1, 4);
+        eq("jump: the last-distance threshold is tunable (0: back to the 0.3.9 rule)", 1, count(b, "jump")); P.remove("persist.gen5w.hud.tr.jump.last");
+
         // ---- type-unknown: a type without a token, once per number
         fresh(); b = sink();
         at(0); Trig.update("cp", "none", 100, 77, 2, 77); at(1); Trig.update("cp", "none", 90, 77, 2, 77); at(2); Trig.update("cp", "none", 80, 78, 2, 78);

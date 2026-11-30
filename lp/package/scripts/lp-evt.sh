@@ -5,7 +5,7 @@
 #   EVT cp-raw res=<ok|bad> layout=<a|b|ab|-> why=<code|-> seq=<n> pid=<p>      (the raw lane messages the decoder read or refused; counted into the lanes report)
 #   EVT cp-turn type=<0..99> angle=<none|-180..180 in steps of 45> seq=<n> pid=<p>          (0.3.4: CarPlay's maneuver; report "cp turn: types seen", lines "type= angle= n=")
 #   EVT cp-resub why=restart gen=<n> res=<ok|none|err> seq=<n> pid=<p>                      (0.3.4: the route guidance subscribed again at a wireless handover)
-#   EVT cp-desc kind=<underpass|overpass|tunnel|none> type=<0..99> angle=<none|-180..180 in steps of 15> seq=<n> pid=<p>   (0.3.9: the class of the phone's maneuver description, words checked in the app, text never kept; report "cp desc: kinds", lines "kind= type= angle= n=")
+#   EVT cp-desc kind=<underpass|overpass|tunnel|none> [road=<same> app=<token>] type=<0..99> angle=<none|-180..180 in steps of 15> seq=<n> pid=<p>   (0.3.9: the class of the phone's maneuver description, words checked in the app, text never kept; 0.3.10: and of the road name, and the app token; report "cp desc: kinds", lines "kind= road= app= type= angle= n=")
 #   EVT ar-speed res=<ok|fail> seq=<n> pid=<p>                                              (0.3.4: the speed reader of the near-turn window answered once per process; report "ar window: speed reader", lines "res= n=")
 #   EVT aa-end where=<status|release|stop> st=<0..99|-> had=<0|1> seq=<n> pid=<p>           (0.3.4: how an Android Auto guidance ends; report "aa end: events", lines "where= st= had= n=")
 #   EVT aa-conn what=<start|dpi|buf> ...  seq=<n> pid=<p>                                  (0.3.5: the Android Auto connection settings of the HKMC_GPM build; report "aa connection settings":
@@ -109,7 +109,7 @@ ring_line() {   # ring_line <one logcat line, -v time or -v brief>
     case "$line" in *"/JMKHUD"*"): "*) ;; *) return 0 ;; esac
     msg=${line#*"): "}
     [ "$msg" != "$line" ] || return 0
-    case "$msg" in "EVT "*|"cp lanes:"*|"Route:"*|"Guide end"*|"Text: "*|"Near: "*|"Bar: "*|"Turn: "*|"Word: "*|"TBT_CLEAR"*) ;; *) return 0 ;; esac
+    case "$msg" in "EVT "*|"cp lanes:"*|"cp lane:"*|"Route:"*|"Guide end"*|"Text: "*|"Near: "*|"Bar: "*|"Turn: "*|"Word: "*|"TBT_CLEAR"*) ;; *) return 0 ;; esac
     [ ${#msg} -le 200 ] || return 0
     pre=${line%%"/JMKHUD"*}
     case "$pre" in [0-9]*) set -- $pre; t="$1 $2" ;; *) t=- ;; esac
@@ -132,7 +132,7 @@ ring_line() {   # ring_line <one logcat line, -v time or -v brief>
 trig_cap() {
     case "$1" in
         frozen|stuck-near|type-unknown|hook-error) echo 3 ;;
-        jump|end-moving|flicker|lane-hold|lane-grey|lane-flip|drop-moving) echo 2 ;;
+        jump|reuse|end-moving|flicker|lane-hold|lane-grey|lane-flip|drop-moving) echo 2 ;;
     esac
 }
 trig_num() { case "$1" in ''|*[!0-9]*) echo 0 ;; *) [ ${#1} -le 10 ] && echo "$1" || echo 0 ;; esac; }
@@ -170,10 +170,15 @@ trig_handle() {   # trig_handle <reason> <proj> <age>
     return 0
 }
 # The capture report (0.3.8): 45 s after a marker the service writes ONE report into the MAP menu's outbox (MAP 3.0.1 sends it under 오류 보고, on the phone link, with its own caps): msg "hud capture <reason> n=<n>",
-# detail = the marker's fields and our ring lines from 90 s before to 45 s after the trigger, the newest ones within 7000 characters (MAP cuts a detail at 8000); a line with a quote or a backslash is left out.
-CAP_BEFORE=90; CAP_AFTER=45; CAP_MAX=7000
+# detail = the marker's fields and our ring lines from 90 s before to 45 s after the trigger, within 7000 characters (MAP cuts a detail at 8000); a line with a quote or a backslash is left out.
+# 0.3.9 -> 0.3.10 (fmt=2; the 0.3.8 captures kept only the newest 7000 characters, so a dense stretch near a junction (about 3 lines a second) pushed the whole time before the trigger out):
+#   - the body (not the ring) is thinned first: a "Bar:" line that says the same as the last one of its kind is left out, and the "cp broadcast" / "trap frame" lines that only repeat the phone bar's number (within 5 s)
+#     are left out (a different number is kept); an "EVT guide" line is kept once per 3 s unless its state / proj / kind changed;
+#   - a line is written as "<seconds from the trigger, signed> <pid> <message>" (the ring's own date text is left out);
+#   - the 7000 characters are split: the lines before the trigger (up to CAP_PRE characters, the newest of them) and after it (up to CAP_POST, the oldest of them); what one side does not use goes to the other.
+CAP_BEFORE=90; CAP_AFTER=45; CAP_MAX=7000; CAP_PRE=4300; CAP_POST=2500; CAP_GUIDE_S=3
 capture_flush() {
-    local PEND=$STORE/capture.pending n= t= reason= proj= age= due= k v now box f l ep body= first=1 sep tmp name d
+    local PEND=$STORE/capture.pending n= t= reason= proj= age= due= k v now box f l ep r pid msg gk rel line pre= post= body sep tmp name lb_cp= lb_ph= lb_tr= lbn= lbe=0 bn lgk= lge=0 pl ql prebud postbud
     [ -f "$PEND" ] || return 0
     while IFS== read -r k v || [ -n "$k" ]; do
         case "$k" in n) n=$v ;; t) t=$v ;; reason) reason=$v ;; proj) proj=$v ;; age) age=$v ;; due) due=$v ;; esac
@@ -193,16 +198,50 @@ capture_flush() {
             case "$ep" in ''|*[!0-9]*) continue ;; esac
             [ "$ep" -ge $((t - CAP_BEFORE)) ] && [ "$ep" -le $((t + CAP_AFTER)) ] || continue
             case "$l" in *'"'*|*'\'*) continue ;; esac
-            body="$body$sep$l"
+            r=${l#* }
+            case "$r" in
+                "- "*) r=${r#- } ;;
+                [0-9]*) r=${r#* }; r=${r#* } ;;
+                *) continue ;;
+            esac
+            pid=${r%% *}; msg=${r#* }
+            case "$msg" in
+                "Bar: phone bar"*)   # the phone's bar value: kept when its message changed; the other two lines of a bar change say the same number
+                    [ "$msg" = "$lb_ph" ] && continue
+                    lb_ph=$msg; bn=${msg#Bar: phone bar }; lbn=${bn%% *}; lbe=$ep ;;
+                "Bar: cp broadcast"*)   # kept only when it differs from the phone line's number (a difference is what we look for) or the phone line is 5 s old
+                    bn=${msg#Bar: cp broadcast bar }; bn=${bn%% *}
+                    [ "$msg" = "$lb_cp" ] && continue
+                    lb_cp=$msg
+                    [ "$bn" = "$lbn" ] && [ $((ep - lbe)) -lt 5 ] && continue ;;
+                "Bar: trap frame"*)
+                    bn=${msg#*with bar }; bn=${bn%% *}
+                    [ "$msg" = "$lb_tr" ] && continue
+                    lb_tr=$msg
+                    [ "$bn" = "$lbn" ] && [ $((ep - lbe)) -lt 5 ] && continue ;;
+                "EVT guide "*)
+                    gk=${msg%% m=*}
+                    [ "$gk" = "$lgk" ] && [ $((ep - lge)) -lt $CAP_GUIDE_S ] && continue
+                    lgk=$gk; lge=$ep ;;
+            esac
+            rel=$((ep - t)); [ $rel -gt 0 ] && rel=+$rel
+            line="$rel $pid $msg"
+            if [ "$ep" -le "$t" ]; then pre="$pre$sep$line"; else post="$post$sep$line"; fi
         done < "$f"
     done
-    while [ ${#body} -gt $CAP_MAX ]; do
-        case "$body" in *"$sep"*"$sep"*) body=${body#*"$sep"}; body=$sep${body#*"$sep"} ;; *) body=; break ;; esac
+    pl=${#pre}; ql=${#post}; prebud=$CAP_PRE; postbud=$CAP_POST
+    if [ $pl -lt $prebud ]; then postbud=$((CAP_MAX - pl)); elif [ $ql -lt $postbud ]; then prebud=$((CAP_MAX - ql)); fi
+    while [ ${#pre} -gt $prebud ]; do   # the oldest lines before the trigger go first
+        case "$pre" in *"$sep"*"$sep"*) pre=${pre#*"$sep"}; pre=$sep${pre#*"$sep"} ;; *) pre=; break ;; esac
     done
+    while [ ${#post} -gt $postbud ]; do   # the newest lines after it go first
+        case "$post" in *"$sep"*"$sep"*) post=${post%"$sep"*} ;; *) post=; break ;; esac
+    done
+    body=$pre$post
     if [ -d "$box" ]; then
         tmp=$box/.$ID-hud-cap-$$.tmp; name=$box/$ID-hud-capture-$n.json
         cat > "$tmp" 2>/dev/null <<EOT && { chmod 0644 "$tmp"; mv "$tmp" "$name"; } || rm -f "$tmp"
-{"kind":"jmk-report","type":"hud","app":"$ID","ver":"$VER","msg":"hud capture $reason n=$n","detail":"reason=$reason n=$n t=$t proj=$proj age=$age ver=$VER$body","at":$(date +%s)000}
+{"kind":"jmk-report","type":"hud","app":"$ID","ver":"$VER","msg":"hud capture $reason n=$n","detail":"reason=$reason n=$n t=$t proj=$proj age=$age ver=$VER fmt=2$body","at":$(date +%s)000}
 EOT
         log "capture: report n=$n reason=$reason lines=${#body}"
     fi
@@ -212,7 +251,7 @@ EOT
 # evt_line <one logcat line>: counts it when it is an EVT line not seen before
 evt_line() {
     case "$1" in *JMKHUD*"Text: "*) evt_text "${1#*Text: }"; return 0 ;; esac
-    local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode=
+    local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode= crd=
     case "$1" in
         *"EVT trigger "*) kind=trig; rest=${1#*EVT trigger } ;;
         *"EVT guide "*) kind=guide; rest=${1#*EVT guide } ;;
@@ -229,7 +268,7 @@ evt_line() {
         *) return 0 ;;
     esac
     for w in $rest; do
-        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; state=*) gst=${w#state=} ;; kind=*) gk=${w#kind=} ;; m=*) gm=${w#m=} ;; exit=*) gx=${w#exit=} ;; code=*) tcode=${w#code=} ;; age=*) tage=${w#age=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
+        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; state=*) gst=${w#state=} ;; kind=*) gk=${w#kind=} ;; m=*) gm=${w#m=} ;; exit=*) gx=${w#exit=} ;; road=*) crd=${w#road=} ;; code=*) tcode=${w#code=} ;; age=*) tage=${w#age=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
     done
     case "$seq" in ''|*[!0-9]*) return 0 ;; esac
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
@@ -258,10 +297,12 @@ evt_line() {
             return 0 ;;
         desc)    # 0.3.9: the class of the phone's maneuver description (checked in the app, the text never leaves it), with the maneuver type and the angle step
             case "$gk" in underpass|overpass|tunnel|none) ;; *) return 0 ;; esac
+            case "${crd:-none}" in underpass|overpass|tunnel|none) ;; *) return 0 ;; esac   # 0.3.10: the class of the road name (older lines have none: "none")
+            evt_plain "$app" || app=unknown
             case "$ty" in ''|*[!0-9]*) return 0 ;; esac
             [ ${#ty} -le 2 ] || return 0
             case "$ang" in none) ;; *) case "${ang#-}" in ''|*[!0-9]*) return 0 ;; esac; [ ${#ang} -le 4 ] || return 0 ;; esac
-            evt_add "desc.$gk.$ty.$ang" 1
+            evt_add "desc.$gk.${crd:-none}.$app.$ty.$ang" 1
             return 0 ;;
         turn)
             case "$ty" in ''|*[!0-9]*) return 0 ;; esac
@@ -390,8 +431,11 @@ evt_lines() {
             t=${rest%%.*}; a=${rest#*.}
             echo "type=$t angle=$a n=$n"
         elif [ "$2" = desc ]; then
-            t=${rest%%.*}; rest=${rest#*.}; a=${rest%%.*}; rest=${rest#*.}
-            echo "kind=$t type=$a angle=$rest n=$n"
+            t=${rest%%.*}; rest=${rest#*.}
+            case "$rest" in
+                *.*.*.*) a=${rest%%.*}; rest=${rest#*.}; road_app=${rest%%.*}; rest=${rest#*.}; ty_=${rest%%.*}; echo "kind=$t road=$a app=$road_app type=$ty_ angle=${rest#*.} n=$n" ;;   # 0.3.10: kind.road.app.type.angle
+                *) echo "kind=$t type=${rest%%.*} angle=${rest#*.} n=$n" ;;   # 0.3.9: kind.type.angle
+            esac
         elif [ "$2" = end ]; then
             why=${rest%%.*}; rest=${rest#*.}; proj=${rest%%.*}; trig=; case "$rest" in *.*) trig=${rest#*.} ;; esac
             echo "why=$why proj=$proj${trig:+ trig=$trig} n=$n"

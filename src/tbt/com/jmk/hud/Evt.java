@@ -40,6 +40,11 @@ public final class Evt {
     private static boolean rawLogged;
     private static String app = "?";
 
+    /** 0.3.10: the token of the app of the route (Word's cp-desc line): a plain token, or "unknown" until the source name came */
+    public static String appToken() {
+        return "?".equals(app) ? "unknown" : app;
+    }
+
     /** The phone's source name of the route (the display text, never sent: only a plain token or a short hash of it). */
     public static void source(String name) {
         try {
@@ -203,6 +208,38 @@ public final class Evt {
             return ((Integer) m.invoke(null, which)).intValue();
         } catch (Throwable t) {
             return -1;
+        }
+    }
+
+    /** 0.3.10: the far-maneuver rule of the lane hold applies (Trig.holdFar), false when there is no Trig */
+    static boolean holdFar(int idx, int cur) {
+        try {
+            java.lang.reflect.Method m = Class.forName("com.jmk.hud.Trig").getDeclaredMethod("holdFar", int.class, int.class);
+            m.setAccessible(true);
+            return ((Boolean) m.invoke(null, idx, cur)).booleanValue();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 0.3.10: Lanes sent / cleared (LaneStale), by name like the other calls into the bar classes: no LaneStale, nothing */
+    static void laneSent(int idx) {
+        try {
+            java.lang.reflect.Method m = Class.forName("com.jmk.hud.LaneStale").getDeclaredMethod("sent", int.class);
+            m.setAccessible(true);
+            m.invoke(null, idx);
+        } catch (Throwable t) {
+            // no LaneStale in this build
+        }
+    }
+
+    static void laneCleared() {
+        try {
+            java.lang.reflect.Method m = Class.forName("com.jmk.hud.LaneStale").getDeclaredMethod("cleared");
+            m.setAccessible(true);
+            m.invoke(null);
+        } catch (Throwable t) {
+            // no LaneStale in this build
         }
     }
 

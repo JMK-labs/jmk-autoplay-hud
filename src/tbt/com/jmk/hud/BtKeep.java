@@ -8,6 +8,7 @@ import android.util.Log;
 /**
  * jmk-autoplay-hud 0.2.6 (AGPL-3.0, as this package; JMK's own code, after the cp_keepbt setting of Danpung 0.8.0-r6c, AGPL-3.0).
  * Wireless CarPlay keeps the phone's Bluetooth connected.
+ * 0.3.10: OFF by default (owner 2026-12-01): the switch persist.leafia.cp.keepbt must be "1" (menu key cp_keepbt = 1); a missing key is the stock behaviour.
  * Every call is inside try / catch Throwable: a missing class or field, an unreadable value or any exception means the stock code runs.
  */
 public final class BtKeep {
@@ -69,7 +70,7 @@ public final class BtKeep {
     private static boolean switchOn() throws Exception {
         Method m = Class.forName("android.os.SystemProperties").getMethod("get", String.class);
         Object v = m.invoke(null, SWITCH);
-        return !"0".equals(v);
+        return "1".equals(v);   // 0.3.10: off unless the value is "1" (a missing key, "" or anything else is the stock behaviour)
     }
 
     private static String caller() {

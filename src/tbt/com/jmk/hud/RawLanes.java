@@ -109,9 +109,17 @@ public final class RawLanes {
                 Evt.raw(false, lay, code(bad));
                 return -1;
             }
-            if (lanes > 0 && observe(lanes)) return -1;   // 0.3.8: the lane hold, only when its switch is on
+            if (lanes > 0 && observe(lanes)) {
+                // 0.3.10: a held lane message (the far-maneuver rule, or the broad hold when its switch is on) is "no lanes": the stock side then sends the empty frame, which clears any lane
+                // picture still shown (before: -1 = nothing sent, the old picture stayed)
+                Log.i(TAG, "cp lanes: raw n=" + top + " items=" + items + " lanes=" + lanes + " layout=" + lay + " held");
+                Evt.raw(true, lay, null);
+                Evt.laneCleared();
+                return 0;
+            }
             Log.i(TAG, "cp lanes: raw n=" + top + " items=" + items + " lanes=" + lanes + " layout=" + lay + " sent");
             Evt.raw(true, lay, null);
+            if (lanes > 0) Evt.laneSent(idx);
         } catch (Throwable t) {
             // a log line is never worth a failure
         }
@@ -140,11 +148,11 @@ public final class RawLanes {
                 if (nh == 0) hl.append('-');
             }
             long t = System.nanoTime() / 1000000L;
-            boolean hold = mismatch && Evt.holdOn();
+            boolean far = Evt.holdFar(idx, cur), hold = far || (mismatch && Evt.holdOn());
             if (sig != lastSig || idx != lastIdx || cur != lastCur || cnt != lastCnt || shown != lastShown || t - lastLogAt >= 5000L) {
                 lastSig = sig; lastIdx = idx; lastCur = cur; lastCnt = cnt; lastShown = shown; lastLogAt = t;
                 Log.i(TAG, "cp lane: idx=" + (idx < 0 ? "-" : String.valueOf(idx)) + " cur=" + (cur < 0 ? "-" : String.valueOf(cur)) + " n=" + lanes + " st=" + st + " hl=" + hl + " count=" + (cnt < 0 ? "-" : String.valueOf(cnt)) + " shown=" + (shown < 0 ? "-" : String.valueOf(shown))
-                        + (hold ? " held" : mismatch ? " would-hold" : ""));
+                        + (far ? " held-far" : hold ? " held" : mismatch ? " would-hold" : ""));
             }
             if (idx >= 0 && cur >= 0) Evt.laneEvent(mismatch ? 1 : 2, idx, cur, false);
             Evt.laneEvent(3, sig, 0, good);
