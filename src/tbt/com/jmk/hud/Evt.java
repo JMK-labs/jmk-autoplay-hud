@@ -21,7 +21,7 @@ public final class Evt {
             if ("other".equals(why)) line += " trig=" + (ok(trig) ? trig : "unknown");
             Log.i(TAG, line + " seq=" + next() + " pid=" + android.os.Process.myPid());
         } catch (Throwable t) {
-            // never worth a failure
+            err("evt", t);   // 0.3.8: never worth a failure, but counted (the capture trigger hook-error)
         }
         guideEnd();   // 0.3.6: the guidance ended, so does the MAP menu's tile
     }
@@ -32,7 +32,7 @@ public final class Evt {
             Log.i(TAG, "EVT cp-lanes n=" + n + " app=" + (ok(app) ? app : "?") + " proj=" + (ok(proj) ? proj : "cp")
                     + " seq=" + next() + " pid=" + android.os.Process.myPid());
         } catch (Throwable t) {
-            // never worth a failure
+            err("evt", t);   // 0.3.8: never worth a failure, but counted (the capture trigger hook-error)
         }
     }
 
@@ -45,7 +45,7 @@ public final class Evt {
         try {
             app = token(name);
         } catch (Throwable t) {
-            // never worth a failure
+            err("evt", t);   // 0.3.8: never worth a failure, but counted (the capture trigger hook-error)
         }
     }
 
@@ -72,7 +72,7 @@ public final class Evt {
             }
             if (first > 0) lanes(first, app, "cp");
         } catch (Throwable t) {
-            // never worth a failure
+            err("evt", t);   // 0.3.8: never worth a failure, but counted (the capture trigger hook-error)
         }
     }
 
@@ -96,7 +96,7 @@ public final class Evt {
             Log.i(TAG, "EVT cp-turn type=" + type + " angle=" + (step == Integer.MIN_VALUE ? "none" : String.valueOf(step)) + " seq=" + next()
                     + " pid=" + android.os.Process.myPid());
         } catch (Throwable t) {
-            // never worth a failure
+            err("evt", t);   // 0.3.8: never worth a failure, but counted (the capture trigger hook-error)
         }
     }
 
@@ -106,7 +106,7 @@ public final class Evt {
             Log.i(TAG, "EVT cp-raw res=" + (ok ? "ok" : "bad") + " layout=" + (ok(layout) ? layout : "-") + " why=" + (ok(why) ? why : "-")
                     + " seq=" + next() + " pid=" + android.os.Process.myPid());
         } catch (Throwable t) {
-            // never worth a failure
+            err("evt", t);   // 0.3.8: never worth a failure, but counted (the capture trigger hook-error)
         }
     }
 
@@ -119,6 +119,7 @@ public final class Evt {
 
     /** The session ended: the lane messages since the first line, once; the count starts again. */
     public static void sessionEnd() {
+        guideCall("sessionEnd");   // 0.3.8: before the guidance end that goes with it (the capture triggers tell a drop from an end)
         try {
             int rest;
             synchronized (Evt.class) {
@@ -129,7 +130,7 @@ public final class Evt {
             }
             if (rest > 0) lanes(rest, app, "cp");
         } catch (Throwable t) {
-            // never worth a failure
+            err("evt", t);   // 0.3.8: never worth a failure, but counted (the capture trigger hook-error)
         }
         guideEnd();   // 0.3.6
     }
@@ -147,12 +148,61 @@ public final class Evt {
 
     /** 0.3.6: the guidance ended: Guide (bar/, in the builds that have it) writes its "state=ended" line. By name, so this class still compiles and runs alone. */
     private static void guideEnd() {
+        guideCall("end");
+    }
+
+    private static void guideCall(String name) {
         try {
-            java.lang.reflect.Method m = Class.forName("com.jmk.hud.Guide").getDeclaredMethod("end");
+            java.lang.reflect.Method m = Class.forName("com.jmk.hud.Guide").getDeclaredMethod(name);
             m.setAccessible(true);
             m.invoke(null);
         } catch (Throwable t) {
             // no Guide in this build, or never worth a failure
+        }
+    }
+
+    /** 0.3.8: a Throwable caught in a hook: the capture trigger hook-error (Trig, in the builds that have it), by name for the same reason */
+    static void err(String site, Throwable x) {
+        try {
+            java.lang.reflect.Method m = Class.forName("com.jmk.hud.Trig").getDeclaredMethod("err", String.class, Throwable.class);
+            m.setAccessible(true);
+            m.invoke(null, site, x);
+        } catch (Throwable t) {
+            // no Trig in this build, or never worth a failure
+        }
+    }
+
+
+    /** 0.3.8 (the lane triggers, by name like the Guide calls): see Trig.laneEvent */
+    static void laneEvent(int what, int a, int b, boolean good) {
+        try {
+            java.lang.reflect.Method m = Class.forName("com.jmk.hud.Trig").getDeclaredMethod("laneEvent", int.class, int.class, int.class, boolean.class);
+            m.setAccessible(true);
+            m.invoke(null, what, a, b, good);
+        } catch (Throwable t) {
+            // no Trig in this build
+        }
+    }
+
+    /** the current maneuver's lane index (Trig), -1 when none or no Trig */
+    static int curLane() {
+        try {
+            java.lang.reflect.Method m = Class.forName("com.jmk.hud.Trig").getDeclaredMethod("curLane");
+            m.setAccessible(true);
+            return ((Integer) m.invoke(null)).intValue();
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** the real lane hold is switched on (persist.gen5w.hud.tr.lanehold.on = 1; default off: only observed) */
+    static boolean holdOn() {
+        try {
+            java.lang.reflect.Method m = Class.forName("com.jmk.hud.Trig").getDeclaredMethod("laneHoldOn");
+            m.setAccessible(true);
+            return ((Boolean) m.invoke(null)).booleanValue();
+        } catch (Throwable t) {
+            return false;
         }
     }
 

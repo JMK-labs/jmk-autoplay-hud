@@ -1,0 +1,158 @@
+package com.jmk.hud;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.util.HashMap;
+
+import com.tcc.iap2.Iap2NotiMsg;
+
+/**
+ * jmk-autoplay-hud 0.3.8: the lane index in RawLanes (the LaneGuidanceIndex of 0x5204 against the current maneuver's, 0x5201 item 16 / 0x5202 item 12), the log line "cp lane: idx= cur=
+ * n= st= hl=", the lane-hold observation (the display stays as it was) and the real hold behind the switch persist.gen5w.hud.tr.lanehold.on; java com.jmk.hud.LaneHoldTest
+ */
+public final class LaneHoldTest {
+    static int fails;
+    static String log = "";
+    static final HashMap<String, String> P = new HashMap<String, String>();
+
+    static void check(String what, boolean ok) {
+        if (!ok) { fails++; System.out.println("FAIL " + what); } else System.out.println("ok   " + what);
+    }
+
+    static byte[] tlv(int id, int... v) {
+        byte[] b = new byte[4 + v.length];
+        b[0] = (byte) ((b.length >> 8) & 255); b[1] = (byte) (b.length & 255); b[2] = (byte) (id >> 8); b[3] = (byte) id;
+        for (int i = 0; i < v.length; i++) b[4 + i] = (byte) v[i];
+        return b;
+    }
+
+    static byte[] i16(int id, int v) { return tlv(id, (v >> 8) & 255, v & 255); }
+
+    static byte[] cat(byte[]... p) {
+        int n = 0;
+        for (byte[] x : p) n += x.length;
+        byte[] r = new byte[n]; int o = 0;
+        for (byte[] x : p) { System.arraycopy(x, 0, r, o, x.length); o += x.length; }
+        return r;
+    }
+
+    static byte[] lane(int idx, int status, int[] angles, int hl) {
+        byte[][] parts = new byte[angles.length + 3][];
+        parts[0] = i16(0, idx);
+        parts[1] = tlv(1, status);
+        for (int i = 0; i < angles.length; i++) parts[2 + i] = i16(2, angles[i]);
+        parts[2 + angles.length] = i16(3, hl);
+        return cat(parts);
+    }
+
+    /** a 0x5204: component 0, LaneGuidanceIndex idx (item 1, two bytes), one lane (item 2) with the given status */
+    static Iap2NotiMsg lanes(int idx, int status) {
+        Iap2NotiMsg m = new Iap2NotiMsg();
+        m.group = new Iap2NotiMsg.Iap2ObjGroup();
+        m.group.items.add(new Iap2NotiMsg.Iap2ObjItem(0, 0xb, new byte[] { 0, 7 }));
+        m.group.items.add(new Iap2NotiMsg.Iap2ObjItem(1, 0xb, new byte[] { (byte) (idx >> 8), (byte) idx }));
+        m.group.items.add(new Iap2NotiMsg.Iap2ObjItem(2, 0xb, lane(0, status, new int[] { 0, 90 }, 90)));
+        return m;
+    }
+
+    /** a route message with a LaneGuidanceIndex item: id 16 (0x5201) or 12 (0x5202), as an int array or two bytes */
+    static Iap2NotiMsg cur(int id, int v, boolean asInt) {
+        Iap2NotiMsg m = new Iap2NotiMsg();
+        m.group = new Iap2NotiMsg.Iap2ObjGroup();
+        Iap2NotiMsg.Iap2ObjItem it = new Iap2NotiMsg.Iap2ObjItem(id, asInt ? 5 : 0xb, asInt ? null : new byte[] { (byte) (v >> 8), (byte) v });
+        if (asInt) it.ints = new int[] { v };
+        m.group.items.add(it);
+        return m;
+    }
+
+    static int run(final Object m) {
+        PrintStream old = System.err;
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(b));
+        int r;
+        try { r = RawLanes.decode(m); } finally { System.setErr(old); }
+        log = b.toString();
+        return r;
+    }
+
+    static int count(String s, String k) { int n = 0, i = 0; while ((i = s.indexOf(k, i)) >= 0) { n++; i += k.length(); } return n; }
+
+    public static void main(String[] x) {
+        Trig.env = new Trig.Env() {
+            public int kmh() { return 50; }
+
+            public String prop(String key) { String v = P.get(key); return v == null ? "" : v; }
+        };
+        StringBuilder sink = new StringBuilder();
+        Trig.sink = sink; Trig.clock = 1000000L; Trig.reset();
+
+        // the current lane index is unknown: the lanes are drawn as before, the log line says cur=-
+        int n = run(lanes(5, 1));
+        check("no current index: the lane is decoded (1)", n == 1);
+        check("  the log line: idx=5 cur=- n=1 st=1 hl=90", log.contains("cp lane: idx=5 cur=- n=1 st=1 hl=90") && !log.contains("hold"));
+        check("  no lane-hold line", count(sink.toString(), "code=lane-hold") == 0);
+
+        // the current index comes from 0x5201 item 16 (an int) and from 0x5202 item 12 (two bytes)
+        RawLanes.cur(cur(16, 3, true), 1);
+        check("0x5201 item 16 = 3 is the current index", Evt.curLane() == 3);
+        RawLanes.cur(cur(12, 4, false), 2);
+        check("0x5202 item 12 = 4 (two bytes) is the current index", Evt.curLane() == 4);
+        RawLanes.cur(cur(7, 9, true), 2);
+        check("another item id is not taken", Evt.curLane() == 4);
+        RawLanes.cur(null, 1);
+        check("a null message changes nothing", Evt.curLane() == 4);
+
+        // the index of the lane message is the current one: nothing to observe
+        Trig.clock += 100000L;
+        n = run(lanes(4, 1));
+        check("same index: decoded, no hold, 'cur=4' in the line", n == 1 && log.contains("idx=4 cur=4") && !log.contains("would-hold") && !log.contains("held"));
+
+        // another index: observed (the display stays as it is today), one lane-hold line
+        n = run(lanes(5, 0));
+        check("other index, switch off: still decoded (1), the line says would-hold", n == 1 && log.contains("cp lane: idx=5 cur=4 n=1 st=0 hl=90 would-hold"));
+        check("  one lane-hold line with idx and cur", count(sink.toString(), "code=lane-hold") == 1 && sink.toString().contains("idx=5 cur=4"));
+        n = run(lanes(5, 0));
+        check("  the same message again: no second lane-hold line in the episode", count(sink.toString(), "code=lane-hold") == 1);
+        check("  all lanes grey with no maneuver data: lane-grey does not fire without a near maneuver", count(sink.toString(), "code=lane-grey") == 0);
+
+        // the switch on: the message is held (-1: nothing is sent), the line says held
+        P.put("persist.gen5w.hud.tr.lanehold.on", "1");
+        Trig.clock += 10000L;
+        n = run(lanes(6, 1));
+        check("switch on: a lane message of another index is held (-1)", n == -1);
+        check("  the line says held", log.contains("idx=6 cur=4") && log.contains("held"));
+        n = run(lanes(4, 1));
+        check("switch on: the current maneuver's own lane message is drawn", n == 1);
+        P.put("persist.gen5w.hud.tr.lanehold.on", "0");
+        Trig.clock += 10000L;
+        n = run(lanes(6, 1));
+        check("switch back off: drawn again", n == 1);
+
+        // a message without an index (an older phone, or no item 1): never held, whatever the switch says
+        P.put("persist.gen5w.hud.tr.lanehold.on", "1");
+        Trig.clock += 10000L;
+        Iap2NotiMsg m = new Iap2NotiMsg();
+        m.group = new Iap2NotiMsg.Iap2ObjGroup();
+        m.group.items.add(new Iap2NotiMsg.Iap2ObjItem(2, 0xb, lane(0, 1, new int[] { 0 }, 0)));
+        n = run(m);
+        check("no LaneGuidanceIndex in the message: drawn, idx=- in the line", n == 1 && log.contains("idx=- cur=4"));
+        RawLanes.cur(cur(16, 0xFFFF, true), 1);
+        // the route ended: the current index is forgotten (Near does this with route state != set)
+        Trig.curReset();
+        n = run(lanes(9, 1));
+        check("the route ended (cur reset): drawn, even with the switch on", n == 1 && log.contains("cur=-"));
+        P.clear();
+
+        // the lane pictures feed lane-grey and lane-flip (the triggers see what was decoded)
+        Trig.reset(); sink.setLength(0); Trig.clock = 5000000L;
+        Trig.update("cp", "right", 150, 2, 4, 2);
+        n = run(lanes(1, 0));
+        check("all lanes not good while the maneuver is near: lane-grey", count(sink.toString(), "code=lane-grey") == 1);
+        n = run(lanes(1, 1));
+        check("a good lane re-arms lane-grey (no new line)", count(sink.toString(), "code=lane-grey") == 1);
+
+        Trig.sink = null; Trig.clock = -1L; Trig.reset();
+        System.out.println(fails == 0 ? "lanehold: passed" : "lanehold: FAILED " + fails);
+        if (fails > 0) System.exit(1);
+    }
+}

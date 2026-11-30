@@ -9,7 +9,7 @@ fail() { echo "FAIL  $1${2:+: $2}"; FAILN=$((FAILN + 1)); }
 check() { local n=$1; shift; if "$@"; then ok "$n"; else fail "$n"; fi; }
 SHELLS="sh"; command -v mksh >/dev/null 2>&1 && SHELLS="sh mksh"
 cat > "$WORK/shims" <<'SH'
-date() { case "$1" in +%s) echo 1795000000 ;; *) cat "$JMK_HUD_TEST_ROOT/date" ;; esac; }
+date() { case "$1" in +%s) if [ -f "$JMK_HUD_TEST_ROOT/epoch" ]; then cat "$JMK_HUD_TEST_ROOT/epoch"; else echo 1795000000; fi ;; *) cat "$JMK_HUD_TEST_ROOT/date" ;; esac; }
 getprop() { case "$1" in sys.boot_completed) echo 1 ;; ro.build.product) echo NEEV.KOR.0000.V039.001.260902 ;; *) : ;; esac; }
 setprop() { :; }
 sleep() { :; }
@@ -197,6 +197,71 @@ F
     check "$SH: after stop neither the loop nor logcat's stand-in is alive" grep -q "^alive-after-stop $" "$WORK/out"
     check "$SH: and nothing is counted after the stop" test "$c1" = "$c2"
     check "$SH: no second reader came from the second start (one fake process)" test "$(grep -c '^pids ' "$WORK/out")" = 1 -a "$(ps -ax -o command | grep -c "[s]h $T/fakelog")" = 0
+    # ---- 0.3.8: the ring (our own lines only, two files, rotation) and the capture triggers (caps, the marker)
+    car g; mkdir -p "$T/data/nemesis/jmk-autoplay-hud"; S=$T/data/nemesis/jmk-autoplay-hud
+    run $SH "ring_open; ring_line '11-28 14:33:12.345 I/JMKHUD(  123): EVT guide state=guiding proj=cp kind=right m=300 exit=0 seq=5 pid=123'; ring_line 'I/JMKHUD  ( 1697): Route: ask zero st=0'; ring_line '11-28 14:33:13.000 I/OtherTag(  9): EVT guide x'; ring_line '11-28 14:33:14.000 I/JMKHUD(  123): hello road name Gangnam-daero'; ring_line '11-28 14:33:15.000 I/JMKHUD(  123): Near: window 350 (fixed)'"
+    check "$SH: ring: ring.0 holds our allow-listed lines only (3 of 5)" test "$(grep -c . "$S/ring.0")" = 3
+    check "$SH: ring: a -v time line becomes <epoch> <MM-DD HH:MM:SS.mmm> <pid> <message>" grep -qx '1795000000 11-28 14:33:12.345 123 EVT guide state=guiding proj=cp kind=right m=300 exit=0 seq=5 pid=123' "$S/ring.0"
+    check "$SH: ring: a -v brief line has no time (-) and keeps its pid" grep -qx '1795000000 - 1697 Route: ask zero st=0' "$S/ring.0"
+    check "$SH: ring: a line of another tag and a free text line are not stored" bash -c "! grep -q 'OtherTag\|Gangnam\|x\$' '$S/ring.0'"
+    check "$SH: ring: ring.0 is 0644" bash -c "case \$(ls -l '$S/ring.0') in -rw-r--r--*) exit 0 ;; *) exit 1 ;; esac"
+    run $SH "ring_line '11-28 14:33:16.000 I/JMKHUD(  123): Text: turn chars=$(printf 'a%.0s' $(seq 1 210)) x'"
+    check "$SH: ring: a line over 200 bytes is dropped" test "$(grep -c . "$S/ring.0")" = 3
+    run $SH "RING_MAX=3; ring_open; for i in 1 2 3 4; do ring_line \"I/JMKHUD  ( 1): EVT guide n=\$i\"; done"
+    check "$SH: ring: at RING_MAX lines ring.0 becomes ring.1 (3 lines), the 4th starts ring.0" test "$(grep -c . "$S/ring.1")" = 3 -a "$(grep -c . "$S/ring.0")" = 1
+    run $SH "ring_open"
+    check "$SH: ring: a service start makes the run before the older file" test "$(grep -c . "$S/ring.1")" = 1 -a "$(grep -c . "$S/ring.0")" = 0
+    # the triggers
+    car t; S=$T/data/nemesis/jmk-autoplay-hud; mkdir -p "$S"; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"; echo 1795000000 > "$T/epoch"
+    run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=frozen proj=cp age=31 seq=1 pid=7'"
+    check "$SH: trigger: a marker is written (v, n=1, reason, t, proj, age)" test "$(cat "$S/capture")" = "$(printf 'v=1\nn=1\nreason=frozen\nt=1795000000\nproj=cp\nage=31')"
+    check "$SH: trigger: the marker is 0644, no temp file is left" bash -c "case \$(ls -l '$S/capture') in -rw-r--r--*) ;; *) exit 1 ;; esac; test ! -e '$S/capture.tmp'"
+    check "$SH: trigger: counted for the report (trig.frozen.cp)" test "$(count 20261128 trig.frozen.cp)" = 1
+    echo 1795000300 > "$T/epoch"; run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=stuck-near proj=aa age=12 seq=2 pid=7'"
+    check "$SH: trigger: a second one 300 s later is counted but writes no new marker (10 minutes apart)" test "$(count 20261128 trig.stuck-near.aa)" = 1 -a "$(sed -n 2p "$S/capture")" = "n=1"
+    echo 1795000601 > "$T/epoch"; run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=stuck-near proj=aa age=12 seq=3 pid=7'"
+    check "$SH: trigger: after 601 s the marker is n=2" test "$(sed -n 2p "$S/capture")" = "n=2" -a "$(sed -n 3p "$S/capture")" = "reason=stuck-near"
+    run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=stuck-near proj=aa age=12 seq=3 pid=7'"
+    check "$SH: trigger: the same line again (a replayed buffer) counts nothing" test "$(count 20261128 trig.stuck-near.aa)" = 2
+    # caps: 3 frozen a day, 2 jump a day, 6 in all; every one 10 minutes after the last
+    t=1795001300; for i in 4 5 6 7; do echo $t > "$T/epoch"; run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=frozen proj=cp age=40 seq=$i pid=7'"; t=$((t + 700)); done
+    check "$SH: trigger: frozen is capped at 3 markers a day (n stops at 4: 1 frozen, 1 stuck-near, 2 more frozen)" test "$(sed -n 2p "$S/capture")" = "n=4"
+    check "$SH: trigger: every occurrence is still counted (5 frozen)" test "$(count 20261128 trig.frozen.cp)" = 5
+    for c in jump jump jump flicker; do t=$((t + 700)); echo $t > "$T/epoch"; seq=$((seq + 1)); run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=$c proj=cp age=1 seq=$((100 + t % 1000)) pid=7'"; done
+    check "$SH: trigger: the daily total of 6 stops the markers (n=6 at most)" test "$(sed -n 2p "$S/capture")" = "n=6"
+    run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=bogus proj=cp age=1 seq=900 pid=7'; evt_line 'I/JMKHUD  ( 7): EVT trigger code=Frozen proj=cp age=1 seq=901 pid=7'"
+    check "$SH: trigger: an unknown code is ignored (nothing counted, no marker)" test "$(sed -n 2p "$S/capture")" = "n=6" -a ! -e "$EV/20261128/trig.bogus.cp"
+    echo "Sun Nov 29 08:00:00 +09:00 2026" > "$T/date"; echo $((t + 90000)) > "$T/epoch"
+    run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=frozen proj=cp age=bad seq=5000 pid=7'"
+    check "$SH: trigger: the next day the caps start over (n=7), a bad age is 0" test "$(sed -n 2p "$S/capture")" = "n=7" -a "$(sed -n 6p "$S/capture")" = "age=0"
+    check "$SH: trigger: capture.n survives (the counter only goes up)" test "$(cat "$S/capture.n")" = 7
+    # the capture report: 45 s after the marker one small report goes into MAP's outbox (the ring lines around the trigger, <= 7000 characters)
+    car c; S=$T/data/nemesis/jmk-autoplay-hud; mkdir -p "$S"; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"; echo 1795000000 > "$T/epoch"; printf 'id=jmk-autoplay-hud\npackage-version=0.3.8\n' > "$P/NEMESIS.data"
+    : > "$S/ring.0"; for ep in 1794999800 1794999950 1795000000 1795000020 1795000030 1795000060; do echo "$ep 11-28 14:33:12.000 7 EVT guide state=guiding proj=cp kind=right m=$ep exit=0 seq=1 pid=7" >> "$S/ring.0"; done
+    echo '1795000010 11-28 14:33:12.000 7 Route: ask "quoted" zero' >> "$S/ring.0"
+    run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=frozen proj=cp age=31 seq=1 pid=7'; capture_flush"
+    check "$SH: capture: a pending capture is not written before 45 s are over" test "$(ls "$OUT" | wc -l | tr -d ' ')" = 0 -a -f "$S/capture.pending"
+    echo 1795000046 > "$T/epoch"; run $SH "capture_flush"
+    f=$OUT/jmk-autoplay-hud-hud-capture-1.json
+    check "$SH: capture: 46 s later the report is in the outbox, the pending file is gone, the marker stays" test -f "$f" -a ! -e "$S/capture.pending" -a -f "$S/capture"
+    check "$SH: capture: msg, type, app and the marker's fields in the detail" bash -c "grep -q '\"msg\":\"hud capture frozen n=1\"' $f && grep -q '\"type\":\"hud\"' $f && grep -q 'reason=frozen n=1 t=1795000000 proj=cp age=31 ver=0.3.8' $f"
+    check "$SH: capture: lines from 90 s before to 45 s after (1794999950 .. 1795000030), not the older, not the later" bash -c "grep -q 'm=1794999950' $f && grep -q 'm=1795000030' $f && ! grep -q 'm=1794999800' $f && ! grep -q 'm=1795000060' $f"
+    check "$SH: capture: a line with a quote is left out" bash -c "! grep -q quoted $f"
+    check "$SH: capture: the file is one JSON line with escaped newlines only (no raw newline in the detail)" test "$(grep -c . "$f")" = 1
+    # the size: 60 lines of 150 bytes in the window, the newest ones within 7000 characters
+    car d; S=$T/data/nemesis/jmk-autoplay-hud; mkdir -p "$S"; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"; echo 1795000000 > "$T/epoch"; printf 'id=jmk-autoplay-hud\npackage-version=0.3.8\n' > "$P/NEMESIS.data"
+    : > "$S/ring.1"; i=0; while [ $i -lt 120 ]; do echo "$((1795000000 - 80 + i)) 11-28 14:33:12.000 7 EVT guide state=guiding proj=cp kind=right m=$i exit=0 padding=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa seq=$i pid=7" >> "$S/ring.1"; i=$((i + 1)); done
+    run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=jump proj=aa age=0 seq=1 pid=7'"; echo 1795000046 > "$T/epoch"; run $SH "capture_flush"
+    f=$OUT/jmk-autoplay-hud-hud-capture-1.json
+    check "$SH: capture: the detail stays within 7000 characters plus the head and the newest line is kept" bash -c "test \$(wc -c < $f) -lt 7600 && grep -q 'm=119' $f && ! grep -q 'm=0 ' $f"
+    # no outbox (MAP is not there): the pending file goes, nothing breaks
+    car e; S=$T/data/nemesis/jmk-autoplay-hud; mkdir -p "$S"; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"; echo 1795000000 > "$T/epoch"; rm -rf "$OUT"
+    run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=frozen proj=cp age=1 seq=1 pid=7'"; echo 1795000046 > "$T/epoch"; run $SH "capture_flush"
+    check "$SH: capture: without the outbox the pending capture is dropped (the marker stays)" test ! -e "$S/capture.pending" -a -f "$S/capture"
+    # the clock not set: counted nowhere, no marker
+    car u; S=$T/data/nemesis/jmk-autoplay-hud; mkdir -p "$S"; echo "Thu Jan  1 18:30:11 +09:00 1970" > "$T/date"; echo 12 > "$T/epoch"
+    run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=frozen proj=cp age=1 seq=1 pid=7'"
+    check "$SH: trigger: an unset clock writes no marker" test ! -e "$S/capture"
 done
 echo "---- $PASS passed, $FAILN failed"
 [ $FAILN -eq 0 ]

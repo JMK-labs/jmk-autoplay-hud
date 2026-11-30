@@ -198,6 +198,31 @@ public final class SpeedWindow {
         }
     }
 
+    /**
+     * 0.3.8: the vehicle speed for the capture triggers (Trig): km/h, or a negative number without a reading. Asking keeps the sampler alive (it runs while something asked in the
+     * last 15 s), so a guidance that is live and asks every 5 s has the speed once a second.
+     */
+    public static int kmh() {
+        try {
+            long t = now();
+            synchronized (LOCK) { usedAt = t; }
+            startSampler(t);
+            return speed;
+        } catch (Throwable x) {
+            return -1;
+        }
+    }
+
+    /** 0.3.8: a system property through the same source (Trig's thresholds), "" when it is not set */
+    static String prop(String key) {
+        try {
+            String v = source().prop(key);
+            return v == null ? "" : v;
+        } catch (Throwable x) {
+            return "";
+        }
+    }
+
     private static Source source() {
         Source s = source;
         if (s == null) {
