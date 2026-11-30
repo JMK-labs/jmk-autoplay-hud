@@ -123,6 +123,16 @@ for SH in $SHELLS; do
     check "$SH: turn report: the exact msg, period and the type angle n lines" bash -c "grep -q '\"msg\":\"cp turn: types seen\"' $f && grep -q '\"period\":\"20261128\"' $f && grep -qF 'type=52 angle=none n=2' $f && grep -qF 'type=1 angle=-45 n=1' $f"
     f=$OUT/jmk-autoplay-hud-hud-20261128-resub.json
     check "$SH: resub report: the exact msg and the res / first lines" bash -c "grep -q '\"msg\":\"cp resub: route guidance\"' $f && grep -qF 'res=ok n=2' $f && grep -qF 'res=none n=1' $f && grep -qF 'first=lt250 n=1' $f && grep -qF 'first=lt5000 n=1' $f"
+    # 0.3.9: the class of the phone's maneuver description (words checked in the app, the text never kept): counted by kind, type and angle step, one report
+    car d9; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
+    run $SH "evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=underpass type=49 angle=-45 seq=1 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=underpass type=49 angle=-45 seq=2 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=none type=1 angle=none seq=3 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=none type=1 angle=none seq=3 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=overpass type=13 angle=-30 seq=4 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=road type=1 angle=0 seq=5 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=tunnel type=123 angle=0 seq=6 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=tunnel type=14 angle=x1 seq=7 pid=1700'"
+    check "$SH: cp-desc counts by kind, type and angle step (a replay, an unknown kind, a 3-digit type and a bad angle count nothing)" test "$(count 20261128 desc.underpass.49.-45)" = 2 -a "$(count 20261128 desc.none.1.none)" = 1 -a "$(count 20261128 desc.overpass.13.-30)" = 1 -a "$(ls "$EV/20261128" | grep -c '^desc\.')" = 3
+    echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
+    f=$OUT/jmk-autoplay-hud-hud-20261128-desc.json
+    check "$SH: desc report: the exact msg, period and the kind type angle n lines, nothing else in the outbox" bash -c "grep -q '\"msg\":\"cp desc: kinds\"' $f && grep -q '\"period\":\"20261128\"' $f && grep -qF 'kind=underpass type=49 angle=-45 n=2' $f && grep -qF 'kind=none type=1 angle=none n=1' $f && grep -qF 'kind=overpass type=13 angle=-30 n=1' $f && [ \"\$(ls $OUT | wc -l | tr -d ' ')\" = 1 ]"
+    S=$T/data/nemesis/jmk-autoplay-hud
+    run $SH "ring_open; ring_line '11-28 14:33:12.000 I/JMKHUD(  123): Word: proj=cp type=49 angle=-45 word=dir-left'; ring_line '11-28 14:33:12.100 I/JMKHUD(  123): EVT cp-desc kind=none type=49 angle=-45 seq=1 pid=123'"
+    check "$SH: the ring keeps the Word line and the cp-desc line (numbers and words of ours, no road text)" test "$(grep -c . "$S/ring.0")" = 2 && grep -qx '1795000000 11-28 14:33:12.000 123 Word: proj=cp type=49 angle=-45 word=dir-left' "$S/ring.0"
     rm -f "$OUT"/jmk-autoplay-hud-hud-20261128-*.json; run $SH "evt_flush"
     check "$SH: once MAP took both files all the counters (also the first-message ones) are gone" test ! -d "$EV/20261128"
     # 0.3.4: the speed reader of the near-turn window (ar-speed)

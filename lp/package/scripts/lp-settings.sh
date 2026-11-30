@@ -13,6 +13,7 @@ knob_props() {
         ar_low_m) echo persist.gen5w.hud.ar.low.m ;;
         ar_high_kmh) echo persist.gen5w.hud.ar.high.kmh ;;
         ar_high_m) echo persist.gen5w.hud.ar.high.m ;;
+        turn_word) echo persist.gen5w.hud.word.on ;;                   # 0.3.9: the maneuver word before the cluster road name (Word), 1 = on, default off
         *) return 1 ;;
     esac
 }
@@ -33,11 +34,12 @@ knob_value() {   # knob_value <key> <config value>: the switch value; anything b
         ar_low_m) knob_range "$2" 50 1000 10 300 ;;
         ar_high_kmh) knob_range "$2" 0 200 5 80 ;;
         ar_high_m) knob_range "$2" 50 1000 10 1000 ;;
+        turn_word) case "$2" in 1) echo 1 ;; *) echo 0 ;; esac ;;
         *) return 1 ;;
     esac
 }
 LEAFIA_OTHER_PROPS="persist.leafia.lane.src persist.leafia.lane.hl persist.leafia.lane.mode persist.leafia.lane.gauge persist.leafia.lane.dim persist.leafia.lane.gate persist.leafia.turn.split persist.leafia.tbt.standard persist.leafia.owner.r4bridge persist.leafia.delete.aa"
-LEAFIA_PROPS="persist.leafia.log persist.leafia.lane.log persist.leafia.lane.dist persist.leafia.cp.lanes persist.leafia.cp.keepbt persist.gen5w.hud.ar.dist persist.gen5w.hud.ar.speed persist.gen5w.hud.ar.low.kmh persist.gen5w.hud.ar.low.m persist.gen5w.hud.ar.high.kmh persist.gen5w.hud.ar.high.m $LEAFIA_OTHER_PROPS"
+LEAFIA_PROPS="persist.leafia.log persist.leafia.lane.log persist.leafia.lane.dist persist.leafia.cp.lanes persist.leafia.cp.keepbt persist.gen5w.hud.ar.dist persist.gen5w.hud.ar.speed persist.gen5w.hud.ar.low.kmh persist.gen5w.hud.ar.low.m persist.gen5w.hud.ar.high.kmh persist.gen5w.hud.ar.high.m persist.gen5w.hud.word.on $LEAFIA_OTHER_PROPS"
 conf_get() {
     local l
     [ -f "$CONF" ] || return 1
