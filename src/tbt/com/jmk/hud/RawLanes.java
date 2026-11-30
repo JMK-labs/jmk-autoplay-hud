@@ -24,7 +24,7 @@ public final class RawLanes {
     private static boolean la, lb;
     /** 0.3.8: the LaneGuidanceIndex of the message being decoded (-1 none) */
     private static int idx = -1;
-    private static int lastSig = Integer.MIN_VALUE, lastIdx = -2, lastCur = -2;
+    private static int lastSig = Integer.MIN_VALUE, lastIdx = -2, lastCur = -2, lastCnt = -2, lastShown = -2;
     private static long lastLogAt;
 
     private static final int[] STATUS = new int[MAX];
@@ -34,26 +34,42 @@ public final class RawLanes {
     private RawLanes() { }
 
     /**
-     * 0.3.8 hook (put in front of the DiPO route guidance update, kind 1, and maneuver update, kind 2, analyzers): the current maneuver's LaneGuidanceIndex when the phone's message carries it
-     * (0x5201 item 16, 0x5202 item 12). Nothing changes when the item is not there (then the index is simply unknown and the hold stays out of it).
+     * 0.3.8 hook (put in front of the DiPO route guidance update, kind 1, and maneuver update, kind 2, analyzers); 0.3.9: only the route guidance update (0x5201, kind 1) counts.
+     * It carries the phone's lane state of the CURRENT route: item 16 = LaneGuidanceIndex (the maneuver the lanes belong to), item 17 = the lane guidance count, item 18 = lane guidance
+     * shown (a bool). Each one is taken only when the message has it (an update carries the changed items only; Trig keeps the last value). Nothing changes when an item is not there.
+     * The maneuver update (0x5202, kind 2) is NOT used any more: its item 12 is the linked lane of that one maneuver (the current one and the ones listed after it send one each), not the
+     * current index, so it overwrote the current index with another maneuver's (0.3.8 data: lane-hold lines can be that overwrite). The call in the bridge stays, as a no-op.
+     * Which items mean what is from the AGPL-3.0 HMG_Phone_Projection_TBT (ch0iiih) CpTurns.java: 1195 (item 17), 1233 (item 18), 1368 (item 12 parsed and never used), 1194 (item 16);
+     * the rules, not their code (JMK's own code).
      */
     public static void cur(Object msg, int kind) {
         try {
-            if (!(msg instanceof Iap2NotiMsg)) return;
+            if (kind != 1 || !(msg instanceof Iap2NotiMsg)) return;
             Iap2NotiMsg.Iap2ObjGroup g = ((Iap2NotiMsg) msg).getItemGroup();
             if (g == null) return;
-            int want = kind == 1 ? 16 : 12, n = g.getItemCnt();
+            int n = g.getItemCnt();
             for (int i = 0; i < n; i++) {
                 Iap2NotiMsg.Iap2ObjItem it = g.getObjItem(i);
-                if (it == null || it.getItemId() != want) continue;
-                int[] a = it.getItemIntArray();
-                if (a != null && a.length > 0) { Evt.laneEvent(4, a[0], 0, false); return; }
-                byte[] b = it.getItemByteArray();
-                if (b != null && b.length == 2) { Evt.laneEvent(4, u16(b, 0), 0, false); return; }
+                if (it == null) continue;
+                int id = it.getItemId();
+                if (id != 16 && id != 17 && id != 18) continue;
+                int v = num(it);
+                if (v < 0) continue;
+                Evt.laneEvent(id == 16 ? 4 : id == 17 ? 5 : 6, v, 0, false);
             }
         } catch (Throwable t) {
             Evt.err("cur-hook", t);
         }
+    }
+
+    /** a small unsigned number of an item (an int array, or one or two bytes), -1 when it is not there */
+    private static int num(Iap2NotiMsg.Iap2ObjItem it) {
+        int[] a = it.getItemIntArray();
+        if (a != null && a.length > 0) return a[0];
+        byte[] b = it.getItemByteArray();
+        if (b != null && b.length == 2) return u16(b, 0);
+        if (b != null && b.length == 1) return b[0] & 255;
+        return -1;
     }
 
     /** The lanes of one 0x5204 message: their number (0 = none in it), or -1 when it must not be used. */
@@ -103,12 +119,12 @@ public final class RawLanes {
     }
 
     /**
-     * 0.3.8: the lane message as the capture triggers and the log see it. One line "cp lane: idx= cur= n= st=.. hl=.." (at most one per 5 s unless the lanes, the index or the
+     * 0.3.8: the lane message as the capture triggers and the log see it. One line "cp lane: idx= cur= n= st=.. hl=.. count= shown=" (0.3.9: count and shown are 0x5201 items 17 and 18, - when not seen) (at most one per 5 s unless the lanes, the index or the
      * maneuver's changed): no route text. The hold of the display (the index is not the current maneuver's) is OBSERVED unless persist.gen5w.hud.tr.lanehold.on = 1; true = hold it.
      */
     private static boolean observe(int lanes) {
         try {
-            int cur = Evt.curLane(), sig = 17;
+            int cur = Evt.curLane(), cnt = Evt.curInfo(1), shown = Evt.curInfo(2), sig = 17;
             boolean good = false, mismatch = idx >= 0 && cur >= 0 && idx != cur;
             StringBuilder st = new StringBuilder(), hl = new StringBuilder();
             for (int i = 0; i < lanes; i++) {
@@ -125,9 +141,9 @@ public final class RawLanes {
             }
             long t = System.nanoTime() / 1000000L;
             boolean hold = mismatch && Evt.holdOn();
-            if (sig != lastSig || idx != lastIdx || cur != lastCur || t - lastLogAt >= 5000L) {
-                lastSig = sig; lastIdx = idx; lastCur = cur; lastLogAt = t;
-                Log.i(TAG, "cp lane: idx=" + (idx < 0 ? "-" : String.valueOf(idx)) + " cur=" + (cur < 0 ? "-" : String.valueOf(cur)) + " n=" + lanes + " st=" + st + " hl=" + hl
+            if (sig != lastSig || idx != lastIdx || cur != lastCur || cnt != lastCnt || shown != lastShown || t - lastLogAt >= 5000L) {
+                lastSig = sig; lastIdx = idx; lastCur = cur; lastCnt = cnt; lastShown = shown; lastLogAt = t;
+                Log.i(TAG, "cp lane: idx=" + (idx < 0 ? "-" : String.valueOf(idx)) + " cur=" + (cur < 0 ? "-" : String.valueOf(cur)) + " n=" + lanes + " st=" + st + " hl=" + hl + " count=" + (cnt < 0 ? "-" : String.valueOf(cnt)) + " shown=" + (shown < 0 ? "-" : String.valueOf(shown))
                         + (hold ? " held" : mismatch ? " would-hold" : ""));
             }
             if (idx >= 0 && cur >= 0) Evt.laneEvent(mismatch ? 1 : 2, idx, cur, false);

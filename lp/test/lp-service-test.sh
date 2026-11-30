@@ -48,7 +48,7 @@ check "postinstall: state=reboot" test "$(st state)" = reboot
 check "postinstall: set=kr" test "$(st set)" = kr
 check "postinstall: installed mark" test -f "$T/data/nemesis/jmk-autoplay-hud/installed"
 check "postinstall: converter=native in the status" test "$(st converter)" = native
-check "postinstall: knobs of the profile" test "$(st knobs)" = "log,lane_dist,cp_lanes,cp_keepbt,ar_dist,ar_speed,ar_low_kmh,ar_low_m,ar_high_kmh,ar_high_m"
+check "postinstall: knobs of the profile" test "$(st knobs)" = "log,lane_dist,cp_lanes,cp_keepbt,ar_dist,ar_speed,ar_low_kmh,ar_low_m,ar_high_kmh,ar_high_m,turn_word"
 check "postinstall: settings applied (log=1)" grep -q "persist.leafia.log=1" "$T/setprop.log"
 check "postinstall: cp_keepbt on by default" grep -q "persist.leafia.cp.keepbt=1" "$T/setprop.log"
 # same boot, nothing mounted yet: reboot
@@ -126,4 +126,15 @@ check "ar config: 32 km/h (not a step of 5) and 2000 m (over 1000) become the de
 check "preuninstall: status gone" test ! -e "$T/data/nemesis/jmk-autoplay-hud/status"
 check "preuninstall: switches cleared" bash -c "grep -q 'persist.leafia.cp.keepbt=\$' '$T/props'"
 check "preuninstall: the window switches cleared too" bash -c "grep -q 'persist.gen5w.hud.ar.dist=\$' '$T/props'"
+# 0.3.9: the maneuver word switch (menu key turn_word -> persist.gen5w.hud.word.on): 1 is on, anything else off (the default), cleared at uninstall
+car w; post; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'turn_word=1\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
+echo boot-W > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "word config: turn_word=1 is written" grep -q "persist.gen5w.hud.word.on=1" "$T/setprop.log"
+car x; post; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'turn_word=abc\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
+echo boot-X > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "word config: a wrong value is the default (off)" grep -q "persist.gen5w.hud.word.on=0" "$T/props"
+car y; post; echo boot-Y > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "word config: no config line is off, written once" grep -q "persist.gen5w.hud.word.on=0" "$T/props"
+(cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
+check "preuninstall: the word switch cleared too" bash -c "grep -q 'persist.gen5w.hud.word.on=\$' '$T/props'"
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

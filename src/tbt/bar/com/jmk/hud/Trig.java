@@ -325,15 +325,20 @@ final class Trig {
         else if (what == 2) laneMatch();
         else if (what == 3) lanes(good, Near.window(), a);
         else if (what == 4) curSet(a);
+        else if (what == 5) curCount = a >= 0 && a < 65536 ? a : -1;
+        else if (what == 6) curShown = a == 0 ? 0 : a > 0 && a < 256 ? 1 : -1;
     }
 
     // ------------------------------------------------------------------------------------------------ the current lane index (CarPlay)
-    private static volatile int curLane = -1;
+    private static volatile int curLane = -1, curCount = -1, curShown = -1;
 
-    /** the LaneGuidanceIndex of the current maneuver as the phone's route messages gave it (0x5201 item 16, 0x5202 item 12), -1 when none came */
+    /** the LaneGuidanceIndex of the current maneuver as the phone's route guidance update gave it (0x5201 item 16; 0.3.9: the maneuver update's item 12 is not used any more), -1 when none came */
     static int curLane() { return curLane; }
 
-    static void curReset() { curLane = -1; }
+    /** 0.3.9: 1 = the lane guidance count (0x5201 item 17), 2 = lane guidance shown (item 18, 0 / 1); -1 when none came */
+    static int curInfo(int which) { return which == 1 ? curCount : which == 2 ? curShown : curLane; }
+
+    static void curReset() { curLane = -1; curCount = -1; curShown = -1; }
 
     /** RawLanes.cur (the hook in the DiPO route guidance and maneuver analyzers) found the item: the current maneuver's lane index */
     static void curSet(int v) { if (v >= 0 && v < 65536) curLane = v; }
@@ -381,6 +386,6 @@ final class Trig {
         lastLaneSig = Integer.MIN_VALUE;
         cache.clear();
         cacheAt = -100000L;
-        curLane = -1;
+        curLane = -1; curCount = -1; curShown = -1;
     }
 }

@@ -195,6 +195,17 @@ public final class Evt {
         }
     }
 
+    /** 0.3.9: the last lane state of the route (Trig): 1 = lane guidance count (0x5201 item 17), 2 = lane guidance shown (item 18); -1 when none came or no Trig */
+    static int curInfo(int which) {
+        try {
+            java.lang.reflect.Method m = Class.forName("com.jmk.hud.Trig").getDeclaredMethod("curInfo", int.class);
+            m.setAccessible(true);
+            return ((Integer) m.invoke(null, which)).intValue();
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
     /** the real lane hold is switched on (persist.gen5w.hud.tr.lanehold.on = 1; default off: only observed) */
     static boolean holdOn() {
         try {

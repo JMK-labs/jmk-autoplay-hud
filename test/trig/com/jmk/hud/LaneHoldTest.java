@@ -92,15 +92,31 @@ public final class LaneHoldTest {
         check("  the log line: idx=5 cur=- n=1 st=1 hl=90", log.contains("cp lane: idx=5 cur=- n=1 st=1 hl=90") && !log.contains("hold"));
         check("  no lane-hold line", count(sink.toString(), "code=lane-hold") == 0);
 
-        // the current index comes from 0x5201 item 16 (an int) and from 0x5202 item 12 (two bytes)
+        // the current index comes from 0x5201 item 16 (an int or two bytes); 0.3.9: not from 0x5202 item 12; items 17 / 18 give count / shown
         RawLanes.cur(cur(16, 3, true), 1);
         check("0x5201 item 16 = 3 is the current index", Evt.curLane() == 3);
         RawLanes.cur(cur(12, 4, false), 2);
-        check("0x5202 item 12 = 4 (two bytes) is the current index", Evt.curLane() == 4);
-        RawLanes.cur(cur(7, 9, true), 2);
+        check("0.3.9: 0x5202 item 12 (the linked lane of one maneuver) is NOT the current index", Evt.curLane() == 3);
+        RawLanes.cur(cur(12, 4, false), 1);
+        check("  an item 12 in a route update is not it either", Evt.curLane() == 3);
+        RawLanes.cur(cur(16, 4, false), 1);
+        check("0x5201 item 16 as two bytes = 4 is the current index", Evt.curLane() == 4);
+        RawLanes.cur(cur(7, 9, true), 1);
         check("another item id is not taken", Evt.curLane() == 4);
         RawLanes.cur(null, 1);
         check("a null message changes nothing", Evt.curLane() == 4);
+        check("count and shown: not seen yet (-1)", Evt.curInfo(1) == -1 && Evt.curInfo(2) == -1);
+        RawLanes.cur(cur(17, 3, true), 1);
+        RawLanes.cur(cur(18, 1, true), 1);
+        check("0x5201 items 17 and 18: count 3, shown 1", Evt.curInfo(1) == 3 && Evt.curInfo(2) == 1);
+        check("  the index is kept (an update with other items only)", Evt.curLane() == 4);
+        RawLanes.cur(cur(18, 0, true), 1);
+        check("item 18 = 0: shown 0, count kept", Evt.curInfo(2) == 0 && Evt.curInfo(1) == 3);
+        RawLanes.cur(cur(18, 1, false), 1);
+        check("item 18 as bytes also read", Evt.curInfo(2) == 1);
+        RawLanes.cur(cur(17, 3, true), 2);
+        RawLanes.cur(cur(18, 0, true), 2);
+        check("items 17 and 18 of a maneuver update are not taken", Evt.curInfo(2) == 1 && Evt.curInfo(1) == 3);
 
         // the index of the lane message is the current one: nothing to observe
         Trig.clock += 100000L;
@@ -109,7 +125,7 @@ public final class LaneHoldTest {
 
         // another index: observed (the display stays as it is today), one lane-hold line
         n = run(lanes(5, 0));
-        check("other index, switch off: still decoded (1), the line says would-hold", n == 1 && log.contains("cp lane: idx=5 cur=4 n=1 st=0 hl=90 would-hold"));
+        check("other index, switch off: still decoded (1), the line says would-hold", n == 1 && log.contains("cp lane: idx=5 cur=4 n=1 st=0 hl=90 count=3 shown=1 would-hold"));
         check("  one lane-hold line with idx and cur", count(sink.toString(), "code=lane-hold") == 1 && sink.toString().contains("idx=5 cur=4"));
         n = run(lanes(5, 0));
         check("  the same message again: no second lane-hold line in the episode", count(sink.toString(), "code=lane-hold") == 1);

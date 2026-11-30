@@ -7,7 +7,7 @@ ok() { echo "ok    $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL  $1${2:+: $2}"; FAILN=$((FAILN + 1)); }
 check() { local n=$1; shift; if "$@"; then ok "$n"; else fail "$n"; fi; }
 OUT=$(cd "$PROJECT" && JMK_BUILT_DATE=2026-11-28 python3 lp/build_lp_package.py 2>&1) || { echo "$OUT"; fail "build"; exit 1; }
-ZIP=$PROJECT/dist/test/jmk-autoplay-hud-0.3.8-lp.zip
+ZIP=$PROJECT/dist/test/jmk-autoplay-hud-0.3.9-lp.zip
 check "built and signed" test -f "$ZIP"
 OUT2=$(cd "$PROJECT" && JMK_BUILT_DATE=2026-11-28 python3 lp/build_lp_package.py 2>&1)
 check "deterministic (same sha twice)" test "$(echo "$OUT" | grep sha256)" = "$(echo "$OUT2" | grep sha256)"

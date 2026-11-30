@@ -5,6 +5,7 @@
 #   EVT cp-raw res=<ok|bad> layout=<a|b|ab|-> why=<code|-> seq=<n> pid=<p>      (the raw lane messages the decoder read or refused; counted into the lanes report)
 #   EVT cp-turn type=<0..99> angle=<none|-180..180 in steps of 45> seq=<n> pid=<p>          (0.3.4: CarPlay's maneuver; report "cp turn: types seen", lines "type= angle= n=")
 #   EVT cp-resub why=restart gen=<n> res=<ok|none|err> seq=<n> pid=<p>                      (0.3.4: the route guidance subscribed again at a wireless handover)
+#   EVT cp-desc kind=<underpass|overpass|tunnel|none> type=<0..99> angle=<none|-180..180 in steps of 15> seq=<n> pid=<p>   (0.3.9: the class of the phone's maneuver description, words checked in the app, text never kept; report "cp desc: kinds", lines "kind= type= angle= n=")
 #   EVT ar-speed res=<ok|fail> seq=<n> pid=<p>                                              (0.3.4: the speed reader of the near-turn window answered once per process; report "ar window: speed reader", lines "res= n=")
 #   EVT aa-end where=<status|release|stop> st=<0..99|-> had=<0|1> seq=<n> pid=<p>           (0.3.4: how an Android Auto guidance ends; report "aa end: events", lines "where= st= had= n=")
 #   EVT aa-conn what=<start|dpi|buf> ...  seq=<n> pid=<p>                                  (0.3.5: the Android Auto connection settings of the HKMC_GPM build; report "aa connection settings":
@@ -108,7 +109,7 @@ ring_line() {   # ring_line <one logcat line, -v time or -v brief>
     case "$line" in *"/JMKHUD"*"): "*) ;; *) return 0 ;; esac
     msg=${line#*"): "}
     [ "$msg" != "$line" ] || return 0
-    case "$msg" in "EVT "*|"cp lanes:"*|"Route:"*|"Guide end"*|"Text: "*|"Near: "*|"Bar: "*|"Turn: "*|"TBT_CLEAR"*) ;; *) return 0 ;; esac
+    case "$msg" in "EVT "*|"cp lanes:"*|"Route:"*|"Guide end"*|"Text: "*|"Near: "*|"Bar: "*|"Turn: "*|"Word: "*|"TBT_CLEAR"*) ;; *) return 0 ;; esac
     [ ${#msg} -le 200 ] || return 0
     pre=${line%%"/JMKHUD"*}
     case "$pre" in [0-9]*) set -- $pre; t="$1 $2" ;; *) t=- ;; esac
@@ -219,6 +220,7 @@ evt_line() {
         *"EVT aa-end "*) kind=aaend; rest=${1#*EVT aa-end } ;;
         *"EVT aa-conn "*) kind=aaconn; rest=${1#*EVT aa-conn } ;;
         *"EVT cp-turn "*) kind=turn; rest=${1#*EVT cp-turn } ;;
+        *"EVT cp-desc "*) kind=desc; rest=${1#*EVT cp-desc } ;;
         *"EVT cp-resub-first "*) kind=resubfirst; rest=${1#*EVT cp-resub-first } ;;
         *"EVT cp-resub "*) kind=resub; rest=${1#*EVT cp-resub } ;;
         *"EVT tbt-end "*) kind=end; rest=${1#*EVT tbt-end } ;;
@@ -232,7 +234,7 @@ evt_line() {
     case "$seq" in ''|*[!0-9]*) return 0 ;; esac
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
-    case "$kind" in raw|turn|resub|resubfirst|arspeed|aaend|aaconn|guide|trig) ;; *) evt_plain "$proj" || return 0 ;; esac
+    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig) ;; *) evt_plain "$proj" || return 0 ;; esac
     mkdir -p "$EVT_SEEN" 2>/dev/null
     f=$EVT_SEEN/$(boot_token)-$pid
     [ -f "$f" ] && read -r last < "$f"
@@ -253,6 +255,13 @@ evt_line() {
                     [ ${#gx} -le 2 ] || return 0
                     guide_write guiding "$proj" "$gk" "$gm" "$gx" ;;
             esac
+            return 0 ;;
+        desc)    # 0.3.9: the class of the phone's maneuver description (checked in the app, the text never leaves it), with the maneuver type and the angle step
+            case "$gk" in underpass|overpass|tunnel|none) ;; *) return 0 ;; esac
+            case "$ty" in ''|*[!0-9]*) return 0 ;; esac
+            [ ${#ty} -le 2 ] || return 0
+            case "$ang" in none) ;; *) case "${ang#-}" in ''|*[!0-9]*) return 0 ;; esac; [ ${#ang} -le 4 ] || return 0 ;; esac
+            evt_add "desc.$gk.$ty.$ang" 1
             return 0 ;;
         turn)
             case "$ty" in ''|*[!0-9]*) return 0 ;; esac
@@ -380,6 +389,9 @@ evt_lines() {
         if [ "$2" = turn ]; then
             t=${rest%%.*}; a=${rest#*.}
             echo "type=$t angle=$a n=$n"
+        elif [ "$2" = desc ]; then
+            t=${rest%%.*}; rest=${rest#*.}; a=${rest%%.*}; rest=${rest#*.}
+            echo "kind=$t type=$a angle=$rest n=$n"
         elif [ "$2" = end ]; then
             why=${rest%%.*}; rest=${rest#*.}; proj=${rest%%.*}; trig=; case "$rest" in *.*) trig=${rest#*.} ;; esac
             echo "why=$why proj=$proj${trig:+ trig=$trig} n=$n"
@@ -412,7 +424,7 @@ evt_send() {
     [ -d "$box" ] || return 1
     case "$VER" in ''|*[!0-9.]*) return 1 ;; esac
     y=${day%????}; mm=${day#????}; dd=${mm#??}; mm=${mm%??}; d=$y-$mm-$dd
-    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
+    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
     while IFS= read -r l; do [ -n "$l" ] && body="$body\\n$l"; done <<EOT
 $lines
 EOT
@@ -436,7 +448,7 @@ evt_flush() {
         day=${dd##*/}
         case "$day" in ''|*[!0-9]*|seen) continue ;; esac
         [ "$day" -lt "$today" ] || continue
-        for kind in end lanes turn resub arspeed aaend aaconn text trig; do
+        for kind in end lanes turn desc resub arspeed aaend aaconn text trig; do
             if [ -f "$dd/.sent-$kind" ]; then
                 [ -f "$box/$ID-hud-$day-$kind.json" ] && continue
                 for f in "$dd"/$kind.*; do [ -f "$f" ] && rm -f "$f"; done
