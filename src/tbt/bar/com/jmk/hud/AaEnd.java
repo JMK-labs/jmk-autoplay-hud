@@ -40,7 +40,7 @@ public final class AaEnd {
         try {
             Log.i(TAG, "EVT aa-end where=" + where + " st=" + st + " had=" + (had(mgr) ? 1 : 0) + " seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
         } catch (Throwable t) {
-            // never worth a failure
+            Trig.err("aaend", t);
         }
     }
 

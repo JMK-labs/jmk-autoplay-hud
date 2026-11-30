@@ -13,5 +13,6 @@ public class Iap2NotiMsg {
         public int getItemId() { return 0; }
         public int getItemParamType() { return 0; }
         public byte[] getItemByteArray() { return null; }
+        public int[] getItemIntArray() { return null; }
     }
 }

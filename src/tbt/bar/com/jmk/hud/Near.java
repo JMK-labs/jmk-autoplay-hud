@@ -117,9 +117,10 @@ public final class Near {
             aaLast = meters;
             int r = window(AA_ON, meters, d);
             Bar.note(r, d);   // 0.3.4: the trap-info bar is made from the metres shown (Bar.trapOf)
-            Guide.aa(event, side, r);   // 0.3.6: the next turn for the MAP menu's tile (a log line)
+            Guide.aa(event, side, r, meters);   // 0.3.6: the next turn for the MAP menu's tile (a log line); 0.3.8: the raw metres go to the capture triggers
             return r;
         } catch (Throwable t) {
+            Trig.err("near-aa", t);
             return meters;
         }
     }
@@ -199,15 +200,19 @@ public final class Near {
             }
             if (facts[5] != ROUTE_SET) {   // arrived, loading, locating, rerouting, proceed to route: a new start
                 s.forget();
+                Trig.curReset();   // 0.3.8: the current lane index belongs to the route that ended
                 Guide.end();
                 return meters;
             }
             if (meters < 0) return meters;   // no distance in this update: Leafia's far layout, nothing learnt
             int r = cpTake(s, index(c), facts[0], meters, now());
             Bar.note(r, curD);
-            Guide.cp(facts, r);   // 0.3.6: the next turn for the MAP menu's tile (a log line)
+            int idx = -1;
+            try { idx = index(c); } catch (Throwable x) { idx = -1; }
+            Guide.cp(facts, r, meters, idx);   // 0.3.6: the next turn for the MAP menu's tile (a log line); 0.3.8: the raw metres and the maneuver index go to the capture triggers
             return r;
         } catch (Throwable t) {
+            Trig.err("near-cp", t);
             return meters;
         }
     }
@@ -255,8 +260,9 @@ public final class Near {
         try {
             Cp s = CP.get(c);
             if (s != null) s.forget();
+            Trig.curReset();
         } catch (Throwable t) {
-            // nothing
+            Trig.err("near-forget", t);
         }
     }
 }

@@ -28,18 +28,41 @@ final class Guide {
 
     /** Android Auto: LeafiaTurn.standard's emitted turn (event, side) and the metres shown */
     static void aa(int event, int side, int meters) {
+        aa(event, side, meters, meters);
+    }
+
+    /** 0.3.8: the same with the metres as the phone gave them (before the near window): the capture triggers (Trig) look at those */
+    static void aa(int event, int side, int meters, int raw) {
         try {
-            note("aa", GuideKind.aa(event, side), 0, meters, Near.now());
+            String k = GuideKind.aa(event, side);
+            Trig.update("aa", k, raw, event * 16 + side, -1, event);
+            note("aa", k, 0, meters, Near.now());
         } catch (Throwable t) {
-            // never worth a failure
+            Trig.err("guide", t);
         }
     }
 
     /** CarPlay: LeafiaCpStandard.facts ({type, side, junction, angle, angle known, state, ...}) and the metres shown */
     static void cp(int[] facts, int meters) {
+        cp(facts, meters, meters, -1);
+    }
+
+    /** 0.3.8: with the metres as the phone gave them and the maneuver index (-1 none) */
+    static void cp(int[] facts, int meters, int raw, int idx) {
         try {
             if (facts == null || facts.length < 5) return;
-            note("cp", GuideKind.cp(facts[0], facts[1], facts[2], facts[3], facts[4] != 0), GuideKind.cpExit(facts[0]), meters, Near.now());
+            String k = GuideKind.cp(facts[0], facts[1], facts[2], facts[3], facts[4] != 0);
+            Trig.update("cp", k, raw, facts[0], idx, facts[0]);
+            note("cp", k, GuideKind.cpExit(facts[0]), meters, Near.now());
+        } catch (Throwable t) {
+            Trig.err("guide", t);
+        }
+    }
+
+    /** 0.3.8: the projection session ended (called before the end of the guidance that goes with it) */
+    static void sessionEnd() {
+        try {
+            Trig.sessionEnd();
         } catch (Throwable t) {
             // never worth a failure
         }
@@ -53,8 +76,9 @@ final class Guide {
                 on = false;
                 emit("EVT guide state=ended proj=" + proj);
             }
+            Trig.ended();
         } catch (Throwable t) {
-            // never worth a failure
+            Trig.err("guide", t);
         }
     }
 
@@ -77,7 +101,9 @@ final class Guide {
 
     private static void line(long t) {
         lastLog = t;
-        emit("EVT guide state=guiding proj=" + proj + " kind=" + kind + " m=" + lastM + " exit=" + exit);
+        int v = -1;
+        try { v = SpeedWindow.kmh(); } catch (Throwable x) { v = -1; }
+        emit("EVT guide state=guiding proj=" + proj + " kind=" + kind + " m=" + lastM + " exit=" + exit + (v >= 0 ? " kmh=" + v : ""));
     }
 
     private static void emit(String s) {
@@ -92,6 +118,7 @@ final class Guide {
                 try {
                     while (true) {
                         Thread.sleep(BEAT_MS);
+                        Trig.tick();   // 0.3.8: the capture triggers that need time (frozen, stuck-near)
                         synchronized (Guide.class) {
                             long t = Near.now();
                             if (!on || t - lastUpdate >= SILENT_MS) { beat = null; return; }

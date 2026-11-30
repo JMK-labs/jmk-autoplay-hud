@@ -93,11 +93,127 @@ guide_expire() {
     case "$t" in ''|*[!0-9]*) guide_write ended; return 0 ;; esac
     [ $(( $(date +%s) - t )) -lt 20 ] || { guide_write ended; log "guide: expired"; }
 }
+# The ring (0.3.8): the last lines of our own JMKHUD log tag, kept in two files so a 제보 pressed after the drive still has the drive (the logcat buffer holds 1-2 minutes). Format of a line:
+#   <epoch s> <MM-DD HH:MM:SS.mmm> <pid> <message>      only our own messages (the allow-list below: kinds, metres, counts, reason codes; no route text), at most 200 bytes, others are dropped
+# ring.0 is the newer file, ring.1 the older: at 3000 lines ring.0 becomes ring.1 (and at every service start). Both 0644 root. JMK MAP menu 3.0.2 sends them with the 제보.
+RING0=$STORE/ring.0; RING1=$STORE/ring.1; RING_N=0; RING_MAX=3000
+ring_open() {   # at the service start: the run before is the older file
+    mkdir -p "$STORE" 2>/dev/null
+    [ -f "$RING0" ] && mv -f "$RING0" "$RING1" 2>/dev/null
+    : > "$RING0" 2>/dev/null && chmod 0644 "$RING0" 2>/dev/null
+    RING_N=0
+}
+ring_line() {   # ring_line <one logcat line, -v time or -v brief>
+    local line=$1 msg pre pid t now
+    case "$line" in *"/JMKHUD"*"): "*) ;; *) return 0 ;; esac
+    msg=${line#*"): "}
+    [ "$msg" != "$line" ] || return 0
+    case "$msg" in "EVT "*|"cp lanes:"*|"Route:"*|"Guide end"*|"Text: "*|"Near: "*|"Bar: "*|"Turn: "*|"TBT_CLEAR"*) ;; *) return 0 ;; esac
+    [ ${#msg} -le 200 ] || return 0
+    pre=${line%%"/JMKHUD"*}
+    case "$pre" in [0-9]*) set -- $pre; t="$1 $2" ;; *) t=- ;; esac
+    pid=${line#*"/JMKHUD"}; pid=${pid#*"("}; pid=${pid%%")"*}
+    set -- $pid; pid=$1
+    case "$pid" in ''|*[!0-9]*) pid=0 ;; esac
+    now=$(date +%s)
+    [ -f "$RING0" ] || { : > "$RING0" 2>/dev/null && chmod 0644 "$RING0" 2>/dev/null; }
+    echo "$now $t $pid $msg" >> "$RING0" 2>/dev/null
+    RING_N=$((RING_N + 1))
+    if [ $RING_N -ge $RING_MAX ]; then
+        mv -f "$RING0" "$RING1" 2>/dev/null
+        : > "$RING0" 2>/dev/null && chmod 0644 "$RING0" 2>/dev/null
+        RING_N=0
+    fi
+    return 0
+}
+# The capture marker for the JMK MAP menu (PROCESS-FLOWS 6j): the patched apps log "EVT trigger code=<reason> proj=<cp|aa> age=<s>" once per episode; the service counts them (all kinds), and writes
+# $STORE/capture (v=1 n= reason= t= proj= age=; atomic, 0644, never deleted) when the caps allow it: per reason a day (trig_cap), 6 a day in all, 10 minutes apart. MAP decides about the upload (오류 보고).
+trig_cap() {
+    case "$1" in
+        frozen|stuck-near|type-unknown|hook-error) echo 3 ;;
+        jump|end-moving|flicker|lane-hold|lane-grey|lane-flip|drop-moving) echo 2 ;;
+    esac
+}
+trig_num() { case "$1" in ''|*[!0-9]*) echo 0 ;; *) [ ${#1} -le 10 ] && echo "$1" || echo 0 ;; esac; }
+trig_handle() {   # trig_handle <reason> <proj> <age>
+    local code=$1 proj=$2 age=$3 cap day cdir d cnt=0 tot=0 now last=0 n=0 tmp
+    cap=$(trig_cap "$code")
+    [ -n "$cap" ] || return 0
+    case "$proj" in cp|aa) ;; *) proj=- ;; esac
+    age=$(trig_num "$age")
+    evt_add "trig.$code.$proj" 1
+    day=$(evt_day) || return 0
+    cdir=$STORE/cap/$day
+    for d in "$STORE"/cap/*; do [ -d "$d" ] && [ "$d" != "$cdir" ] && rm -rf "$d"; done
+    mkdir -p "$cdir" 2>/dev/null || return 0
+    [ -f "$cdir/$code" ] && read -r cnt < "$cdir/$code"
+    [ -f "$cdir/total" ] && read -r tot < "$cdir/total"
+    cnt=$(trig_num "$cnt"); tot=$(trig_num "$tot")
+    [ $cnt -lt $cap ] || return 0
+    [ $tot -lt 6 ] || return 0
+    now=$(date +%s)
+    [ -f "$STORE/capture.last" ] && read -r last < "$STORE/capture.last"
+    last=$(trig_num "$last")
+    [ $last -le $now ] || last=0
+    [ $((now - last)) -ge 600 ] || return 0
+    [ -f "$STORE/capture.n" ] && read -r n < "$STORE/capture.n"
+    n=$(trig_num "$n"); n=$((n + 1))
+    tmp=$STORE/capture.tmp
+    { echo "v=1"; echo "n=$n"; echo "reason=$code"; echo "t=$now"; echo "proj=$proj"; echo "age=$age"; } > "$tmp" 2>/dev/null || return 0
+    chmod 0644 "$tmp" 2>/dev/null
+    echo "$n" > "$STORE/capture.n"
+    mv -f "$tmp" "$STORE/capture"
+    { echo "n=$n"; echo "t=$now"; echo "reason=$code"; echo "proj=$proj"; echo "age=$age"; echo "due=$((now + 45))"; } > "$STORE/capture.pending" 2>/dev/null
+    echo $((cnt + 1)) > "$cdir/$code"; echo $((tot + 1)) > "$cdir/total"; echo "$now" > "$STORE/capture.last"
+    log "capture: marker n=$n reason=$code proj=$proj age=$age"
+    return 0
+}
+# The capture report (0.3.8): 45 s after a marker the service writes ONE report into the MAP menu's outbox (MAP 3.0.1 sends it under 오류 보고, on the phone link, with its own caps): msg "hud capture <reason> n=<n>",
+# detail = the marker's fields and our ring lines from 90 s before to 45 s after the trigger, the newest ones within 7000 characters (MAP cuts a detail at 8000); a line with a quote or a backslash is left out.
+CAP_BEFORE=90; CAP_AFTER=45; CAP_MAX=7000
+capture_flush() {
+    local PEND=$STORE/capture.pending n= t= reason= proj= age= due= k v now box f l ep body= first=1 sep tmp name d
+    [ -f "$PEND" ] || return 0
+    while IFS== read -r k v || [ -n "$k" ]; do
+        case "$k" in n) n=$v ;; t) t=$v ;; reason) reason=$v ;; proj) proj=$v ;; age) age=$v ;; due) due=$v ;; esac
+    done < "$PEND"
+    case "$n$t$due" in ''|*[!0-9]*) rm -f "$PEND"; return 0 ;; esac
+    [ -n "$t" ] && [ -n "$due" ] && [ -n "$n" ] || { rm -f "$PEND"; return 0; }
+    case "$reason" in ''|*[!a-z-]*) rm -f "$PEND"; return 0 ;; esac
+    now=$(date +%s)
+    [ "$now" -ge "$due" ] || return 0
+    box=$R/data/local/tmp/jmk-map-menu/outbox
+    case "$VER" in ''|*[!0-9.]*) rm -f "$PEND"; return 0 ;; esac
+    sep='\n'
+    for f in "$RING1" "$RING0"; do
+        [ -f "$f" ] || continue
+        while IFS= read -r l || [ -n "$l" ]; do
+            ep=${l%% *}
+            case "$ep" in ''|*[!0-9]*) continue ;; esac
+            [ "$ep" -ge $((t - CAP_BEFORE)) ] && [ "$ep" -le $((t + CAP_AFTER)) ] || continue
+            case "$l" in *'"'*|*'\'*) continue ;; esac
+            body="$body$sep$l"
+        done < "$f"
+    done
+    while [ ${#body} -gt $CAP_MAX ]; do
+        case "$body" in *"$sep"*"$sep"*) body=${body#*"$sep"}; body=$sep${body#*"$sep"} ;; *) body=; break ;; esac
+    done
+    if [ -d "$box" ]; then
+        tmp=$box/.$ID-hud-cap-$$.tmp; name=$box/$ID-hud-capture-$n.json
+        cat > "$tmp" 2>/dev/null <<EOT && { chmod 0644 "$tmp"; mv "$tmp" "$name"; } || rm -f "$tmp"
+{"kind":"jmk-report","type":"hud","app":"$ID","ver":"$VER","msg":"hud capture $reason n=$n","detail":"reason=$reason n=$n t=$t proj=$proj age=$age ver=$VER$body","at":$(date +%s)000}
+EOT
+        log "capture: report n=$n reason=$reason lines=${#body}"
+    fi
+    rm -f "$PEND"
+    return 0
+}
 # evt_line <one logcat line>: counts it when it is an EVT line not seen before
 evt_line() {
     case "$1" in *JMKHUD*"Text: "*) evt_text "${1#*Text: }"; return 0 ;; esac
-    local kind rest w why= proj= trig= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode=
+    local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode=
     case "$1" in
+        *"EVT trigger "*) kind=trig; rest=${1#*EVT trigger } ;;
         *"EVT guide "*) kind=guide; rest=${1#*EVT guide } ;;
         *"EVT ar-speed "*) kind=arspeed; rest=${1#*EVT ar-speed } ;;
         *"EVT aa-end "*) kind=aaend; rest=${1#*EVT aa-end } ;;
@@ -111,12 +227,12 @@ evt_line() {
         *) return 0 ;;
     esac
     for w in $rest; do
-        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; state=*) gst=${w#state=} ;; kind=*) gk=${w#kind=} ;; m=*) gm=${w#m=} ;; exit=*) gx=${w#exit=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
+        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; state=*) gst=${w#state=} ;; kind=*) gk=${w#kind=} ;; m=*) gm=${w#m=} ;; exit=*) gx=${w#exit=} ;; code=*) tcode=${w#code=} ;; age=*) tage=${w#age=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
     done
     case "$seq" in ''|*[!0-9]*) return 0 ;; esac
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
-    case "$kind" in raw|turn|resub|resubfirst|arspeed|aaend|aaconn|guide) ;; *) evt_plain "$proj" || return 0 ;; esac
+    case "$kind" in raw|turn|resub|resubfirst|arspeed|aaend|aaconn|guide|trig) ;; *) evt_plain "$proj" || return 0 ;; esac
     mkdir -p "$EVT_SEEN" 2>/dev/null
     f=$EVT_SEEN/$(boot_token)-$pid
     [ -f "$f" ] && read -r last < "$f"
@@ -124,6 +240,7 @@ evt_line() {
     [ "$seq" -gt "$last" ] || return 0
     echo "$seq" > "$f"
     case "$kind" in
+        trig) trig_handle "$tcode" "$proj" "$tage"; return 0 ;;
         guide)   # not a count: the file the MAP menu reads (PROCESS-FLOWS 6o)
             case "$gst" in
                 ended) guide_write ended ;;
@@ -295,7 +412,7 @@ evt_send() {
     [ -d "$box" ] || return 1
     case "$VER" in ''|*[!0-9.]*) return 1 ;; esac
     y=${day%????}; mm=${day#????}; dd=${mm#??}; mm=${mm%??}; d=$y-$mm-$dd
-    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; *) return 1 ;; esac
+    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
     while IFS= read -r l; do [ -n "$l" ] && body="$body\\n$l"; done <<EOT
 $lines
 EOT
@@ -319,7 +436,7 @@ evt_flush() {
         day=${dd##*/}
         case "$day" in ''|*[!0-9]*|seen) continue ;; esac
         [ "$day" -lt "$today" ] || continue
-        for kind in end lanes turn resub arspeed aaend aaconn text; do
+        for kind in end lanes turn resub arspeed aaend aaconn text trig; do
             if [ -f "$dd/.sent-$kind" ]; then
                 [ -f "$box/$ID-hud-$day-$kind.json" ] && continue
                 for f in "$dd"/$kind.*; do [ -f "$f" ] && rm -f "$f"; done
@@ -350,7 +467,7 @@ evt_reader_alive() {
 evt_reader_start() {
     evt_reader_alive && return 0          # never a second reader (an update that did not stop the old one, a double start)
     rm -f "$EVT_LPID"
-    ( ( ${JMK_HUD_EVT_CMD:-logcat -v brief -s JMKHUD:I} 2>/dev/null & echo $! > "$EVT_LPID"; wait ) | while IFS= read -r l || [ -n "$l" ]; do evt_line "$l"; done ) &
+    ( ( ${JMK_HUD_EVT_CMD:-logcat -v time -s JMKHUD:I} 2>/dev/null & echo $! > "$EVT_LPID"; wait ) | while IFS= read -r l || [ -n "$l" ]; do ring_line "$l"; evt_line "$l"; done ) &
     echo $! > "$EVT_PID"
 }
 # stop: logcat itself first (the read loop then ends on EOF), then the outer subshell; on the car a pid is only killed when its command line is ours
