@@ -18,6 +18,11 @@ import java.lang.reflect.Method;
  *     words 지하차도 / 고가 / 터널; one line "EVT cp-desc kind=<underpass|overpass|tunnel|none> type=<n> angle=<none|n> seq pid" per change of (kind, type, angle step) goes to the
  *     counting service. The text is not logged, not stored, not sent: only the class of it.
  *
+ * 0.3.11 (the same two hooks, no new smali): the phone's own words. When the maneuver description or the road name says 지하차도 / 고가차도 (rules ported from the AGPL-3.0
+ * HMG_Phone_Projection_TBT, see Facility), an ENTRY gets the word "지하차도 진입" / "고가차도 진입" instead of the turn word, and the cluster's own overpass / underpass picture
+ * (entry 87 88 90 91, beside-road 81 82 84 85) replaces the far icon through TurnsOut.cpFar (Word.facilityIcon). Both are under the one word switch (persist.gen5w.hud.word.on): no switch of
+ * its own. The text is matched in memory and never logged, stored or sent; only the class goes to the counter.
+ *
  * Called from the patched apps (smali, src/tbt/word.py): the DiPO bridge build's cluster road-name site (Word.cp, with the stock arguments of the update, so the facts are
  * those of the same message the picture is made from) and its description parser (Word.desc); the HKMC_GPM build's updateTPCrossroadName (Word.aa, with the manager's own event and side).
  * Every call is inside try / catch Throwable and returns the name as it came on a failure: a failure here never touches the display.
@@ -25,6 +30,7 @@ import java.lang.reflect.Method;
 public final class Word {
     private static final String TAG = "JMKHUD";
     static final String PROP_ON = "persist.gen5w.hud.word.on";
+    static final String UNDER_ENTRY = "지하차도 진입", OVER_ENTRY = "고가차도 진입";
     static final int MAX_CHARS = 39;
 
     /** the facts of a CarPlay maneuver: {type, driving side, junction, exit angle, angle known (0 / 1), route state, metres} (LeafiaCpStandard.facts), null when not readable */
@@ -35,18 +41,24 @@ public final class Word {
     /** the JVM tests put their own */
     static Facts facts = new Facts() {
         private Method m;
+        private Class<?> k;
         private boolean tried;
 
         public int[] get(Object u, Object a, Object b) {
             try {
                 if (!tried) {
                     tried = true;
-                    Method x = Class.forName("com.leafia.kr.LeafiaCpStandard").getDeclaredMethod("facts", Object.class, Object.class, Object.class);
+                    Class<?> c = Class.forName("com.leafia.kr.LeafiaCpStandard");
+                    Method x = c.getDeclaredMethod("facts", Object.class, Object.class, Object.class);
                     x.setAccessible(true);
+                    k = c;
                     m = x;
                 }
                 if (m == null) return null;
-                Object r = m.invoke(null, u, a, b);
+                Object r;
+                synchronized (k) {   // 0.3.10: under the class lock of LeafiaCpStandard like TurnsOut.facts: its static WeakHashMaps are changed under that lock (a read during a write could loop while the DiPO update holds its monitor)
+                    r = m.invoke(null, u, a, b);
+                }
                 return r instanceof int[] ? (int[]) r : null;
             } catch (Throwable t) {
                 Trig.err("word-facts", t);
@@ -61,6 +73,8 @@ public final class Word {
     private static boolean onSeen;
     private static String lastLine = "";
     private static String lastDesc;      // the class of the description of the message being handled (null: none read)
+    private static String lastDescText;  // 0.3.11: its text, in memory for this one message only (cleared by the next Word.cp)
+    private static volatile int facIcon;  // 0.3.11: the facility picture of the maneuver being handled (0: none)
     private static String lastCount = "";
 
     private Word() { }
@@ -82,6 +96,16 @@ public final class Word {
             return on;
         } catch (Throwable x) {
             return false;
+        }
+    }
+
+    /** TurnsOut.cpFar: the facility picture for the maneuver Word.cp has just seen (0: none, or the word switch is off) */
+    public static int facilityIcon() {
+        try {
+            int f = facIcon;
+            return f != 0 && on() ? f : 0;
+        } catch (Throwable t) {
+            return 0;
         }
     }
 
@@ -132,6 +156,8 @@ public final class Word {
 
     private static String slug(String w) {
         if (w == null) return "none";
+        if (w == UNDER_ENTRY) return "under-entry";
+        if (w == OVER_ENTRY) return "over-entry";
         return w == DIR_LEFT ? "dir-left" : w == DIR_RIGHT ? "dir-right" : w == TURN_LEFT ? "turn-left" : "turn-right";
     }
 
@@ -147,17 +173,24 @@ public final class Word {
     /** DiPO bridge build: the road name of the cluster interface, with the stock update's own arguments (u, key, message). */
     public static String cp(Object u, Object a, Object b, String name) {
         try {
+            LaneStale.seen(u);   // 0.3.10: the DiPO update instance (its cluster object, for the stale lane clear)
             int[] f = facts.get(u, a, b);
+            String text = lastDescText;
+            lastDescText = null;
+            facIcon = 0;
             if (f == null || f.length < 6) {
                 lastDesc = null;
                 return name;
             }
-            countDesc(f);
+            countDesc(f, name);
             if (!on()) return name;
             if (f[5] != Near.ROUTE_SET) return name;
-            String w = cpWord(f[0], f[2], f[3], f[4] != 0);
+            int[] info = new int[2];
+            int fi = Facility.icon(f[0], f[2], f[4] != 0 ? f[3] : 0, text, name, info);
+            facIcon = fi;
+            String w = fi != 0 && info[1] == 1 ? (info[0] == 1 ? UNDER_ENTRY : OVER_ENTRY) : cpWord(f[0], f[2], f[3], f[4] != 0);
             String out = join(w, name);
-            String line = "Word: proj=cp type=" + f[0] + " angle=" + (f[4] != 0 ? String.valueOf(f[3]) : "none") + " word=" + slug(w) + (out == name && w != null ? " fit=no" : "");
+            String line = "Word: proj=cp type=" + f[0] + " angle=" + (f[4] != 0 ? String.valueOf(f[3]) : "none") + " word=" + slug(w) + (fi != 0 ? " fac=" + fi : "") + (out == name && w != null ? " fit=no" : "");
             if (!line.equals(lastLine)) {
                 lastLine = line;
                 log(line);
@@ -201,15 +234,21 @@ public final class Word {
     public static synchronized void desc(Object v, String text) {
         try {
             lastDesc = descKind(text);
+            lastDescText = text;
         } catch (Throwable t) {
             lastDesc = null;
+            lastDescText = null;
         }
     }
 
-    private static void countDesc(int[] f) {
+    private static void countDesc(int[] f, String name) {
         String k = lastDesc;
         lastDesc = null;
-        if (k == null) return;
+        if (k == null) {
+            // no description in this message: the road name alone can still carry the words
+            if (descKind(name) == null || "none".equals(descKind(name))) return;
+            k = "none";
+        }
         int a = 0;
         boolean known = f[4] != 0;
         if (known) {
@@ -218,16 +257,40 @@ public final class Word {
             if (a < -180) a += 360;
             a = Math.round(a / 15f) * 15;
         }
-        String line = "EVT cp-desc kind=" + k + " type=" + f[0] + " angle=" + (known ? String.valueOf(a) : "none");
+        String road = descKind(name);   // 0.3.10: the class of the road name as well (the other project's matcher reads description and road name), and the app token
+        String line = "EVT cp-desc kind=" + k + " road=" + (road == null ? "none" : road) + " app=" + appToken() + " type=" + f[0] + " angle=" + (known ? String.valueOf(a) : "none");
         if (line.equals(lastCount)) return;
         lastCount = line;
         log(line + " seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
+    }
+
+    private static java.lang.reflect.Method appM;
+    private static boolean appTried;
+
+    /** the app token of the route (Evt keeps it; the HKMC_GPM build has no Evt: "unknown") */
+    private static String appToken() {
+        try {
+            if (!appTried) {
+                appTried = true;
+                appM = Class.forName("com.jmk.hud.Evt").getDeclaredMethod("appToken");
+                appM.setAccessible(true);
+            }
+            if (appM == null) return "unknown";
+            Object o = appM.invoke(null);
+            String t = o == null ? "" : o.toString();
+            return t.length() > 0 && t.length() <= 24 && t.matches("[a-z0-9-]+") ? t : "unknown";
+        } catch (Throwable x) {
+            appM = null;
+            return "unknown";
+        }
     }
 
     /** a new guidance: forget what was seen */
     static synchronized void reset() {
         lastLine = "";
         lastDesc = null;
+        lastDescText = null;
+        facIcon = 0;
         lastCount = "";
         onAt = -100000L;
         onSeen = false;

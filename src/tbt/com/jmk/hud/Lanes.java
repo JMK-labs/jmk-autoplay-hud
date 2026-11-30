@@ -135,6 +135,13 @@ public final class Lanes {
      * (degrees, 0 straight, negative left, positive right; one outside -180..180 is skipped) and the highlight angles (an
      * arrow is on the route when its angle equals one; none valid, or none matching, means all match).
      *
+     * <p>0.3.10, the highlight angle is its own value: TMAP and Kakao (CarPlay) leave the straight arrow out of LaneAngle and mark it
+     * only in LaneAngleHighlight (a lane that only goes straight has no LaneAngle at all; "straight + right" has angles [90] and highlight
+     * [0]; CARCODE23 / CARCODE24 / CARCODE25 / CARCODE26 / CARCODE27 real messages, 2026-11-30). A valid highlight angle whose direction class is not among the
+     * lane's arrows is therefore an arrow of the lane too, and it is on the route. It is put FIRST, so that the arrow the phone marked is
+     * never the one cut at the 8-arrow array limit or at the 3-slot limit of a lane. A highlight whose class is already among the arrows
+     * (Naver: the highlight is one of the angles) changes nothing: the output for such input is byte for byte the 0.3.9 output.
+     *
      * @return {status byte, image id of slot 0, 1, 2}, or null when it cannot be computed
      */
     public static int[] laneValues(int status, int[] angles, int[] highlights) {
@@ -161,6 +168,47 @@ public final class Lanes {
                             }
                         }
                     }
+                }
+            }
+            if (highlights != null) {
+                // the highlight angles that name a direction the lane's angles do not have: their own arrows, on the route, first
+                int[] own = new int[8];
+                int m = 0;
+                for (int h : highlights) {
+                    if (h < -180 || h > 180) {
+                        continue;
+                    }
+                    int c = laneIcon(h), i = 0;
+                    while (i < n && cls[i] != c) {
+                        i++;
+                    }
+                    if (i < n) {
+                        continue;
+                    }
+                    int j = 0;
+                    while (j < m && own[j] != c) {
+                        j++;
+                    }
+                    if (j == m && m < 8) {
+                        own[m++] = c;
+                    }
+                }
+                if (m > 0) {
+                    int[] merged = new int[8];
+                    int mn = 0, mr = 0;
+                    for (int j = 0; j < m; j++) {
+                        mr |= 1 << mn;
+                        merged[mn++] = own[j];
+                    }
+                    for (int i = 0; i < n && mn < 8; i++) {
+                        if ((onRoute >> i & 1) != 0) {
+                            mr |= 1 << mn;
+                        }
+                        merged[mn++] = cls[i];
+                    }
+                    cls = merged;
+                    n = mn;
+                    onRoute = mr;
                 }
             }
             return lane(Arrays.copyOf(cls, n), onRoute, status);

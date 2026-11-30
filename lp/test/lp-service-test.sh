@@ -50,7 +50,7 @@ check "postinstall: installed mark" test -f "$T/data/nemesis/jmk-autoplay-hud/in
 check "postinstall: converter=native in the status" test "$(st converter)" = native
 check "postinstall: knobs of the profile" test "$(st knobs)" = "log,lane_dist,cp_lanes,cp_keepbt,ar_dist,ar_speed,ar_low_kmh,ar_low_m,ar_high_kmh,ar_high_m,turn_word"
 check "postinstall: settings applied (log=1)" grep -q "persist.leafia.log=1" "$T/setprop.log"
-check "postinstall: cp_keepbt on by default" grep -q "persist.leafia.cp.keepbt=1" "$T/setprop.log"
+check "postinstall: cp_keepbt OFF by default (0.3.10: no config key = 0, the stock behaviour)" grep -q "persist.leafia.cp.keepbt=0" "$T/setprop.log"
 # same boot, nothing mounted yet: reboot
 export LPS=$'wrapper=1 safe=0'; svc
 check "service same boot, nothing mounted: reboot" test "$(st state)" = reboot
@@ -111,9 +111,9 @@ export LPSTATE=PATCHABLE LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex mount
 check "converter=needed in the status" test "$(st converter)" = needed
 export LPSTATE=NATIVE
 # the config
-car b; post; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'cp_keepbt=0\nlog=0\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
+car b; post; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'cp_keepbt=1\nlog=0\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
 echo boot-B > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
-check "config: cp_keepbt=0 written" grep -q "persist.leafia.cp.keepbt=0" "$T/setprop.log"
+check "config: cp_keepbt=1 (the menu switch on) is written as 1" grep -q "persist.leafia.cp.keepbt=1" "$T/setprop.log"
 check "config: log=0 written" grep -q "persist.leafia.log=0" "$T/setprop.log"
 # 0.3.4: the near-turn window settings (the menu's keys -> persist.gen5w.hud.ar.*), valid values only, anything else the default
 car c; post; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'ar_dist=500\nar_speed=1\nar_low_kmh=40\nar_low_m=200\nar_high_kmh=32\nar_high_m=2000\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"

@@ -125,11 +125,11 @@ for SH in $SHELLS; do
     check "$SH: resub report: the exact msg and the res / first lines" bash -c "grep -q '\"msg\":\"cp resub: route guidance\"' $f && grep -qF 'res=ok n=2' $f && grep -qF 'res=none n=1' $f && grep -qF 'first=lt250 n=1' $f && grep -qF 'first=lt5000 n=1' $f"
     # 0.3.9: the class of the phone's maneuver description (words checked in the app, the text never kept): counted by kind, type and angle step, one report
     car d9; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
-    run $SH "evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=underpass type=49 angle=-45 seq=1 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=underpass type=49 angle=-45 seq=2 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=none type=1 angle=none seq=3 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=none type=1 angle=none seq=3 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=overpass type=13 angle=-30 seq=4 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=road type=1 angle=0 seq=5 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=tunnel type=123 angle=0 seq=6 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=tunnel type=14 angle=x1 seq=7 pid=1700'"
-    check "$SH: cp-desc counts by kind, type and angle step (a replay, an unknown kind, a 3-digit type and a bad angle count nothing)" test "$(count 20261128 desc.underpass.49.-45)" = 2 -a "$(count 20261128 desc.none.1.none)" = 1 -a "$(count 20261128 desc.overpass.13.-30)" = 1 -a "$(ls "$EV/20261128" | grep -c '^desc\.')" = 3
+    run $SH "evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=underpass road=none app=x51ada357 type=49 angle=-45 seq=1 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=underpass road=none app=x51ada357 type=49 angle=-45 seq=2 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=none road=overpass app=tmap type=1 angle=none seq=3 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=none road=overpass app=tmap type=1 angle=none seq=3 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=overpass road=none app=unknown type=13 angle=-30 seq=4 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=road road=none app=tmap type=1 angle=0 seq=5 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=tunnel road=none app=tmap type=123 angle=0 seq=6 pid=1700'; evt_line 'I/JMKHUD  ( 1700): EVT cp-desc kind=tunnel road=none app=tmap type=14 angle=x1 seq=7 pid=1700'"
+    check "$SH: cp-desc counts by kind, type and angle step (a replay, an unknown kind, a 3-digit type and a bad angle count nothing)" test "$(count 20261128 desc.underpass.none.x51ada357.49.-45)" = 2 -a "$(count 20261128 desc.none.overpass.tmap.1.none)" = 1 -a "$(count 20261128 desc.overpass.none.unknown.13.-30)" = 1 -a "$(ls "$EV/20261128" | grep -c '^desc\.')" = 3
     echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
     f=$OUT/jmk-autoplay-hud-hud-20261128-desc.json
-    check "$SH: desc report: the exact msg, period and the kind type angle n lines, nothing else in the outbox" bash -c "grep -q '\"msg\":\"cp desc: kinds\"' $f && grep -q '\"period\":\"20261128\"' $f && grep -qF 'kind=underpass type=49 angle=-45 n=2' $f && grep -qF 'kind=none type=1 angle=none n=1' $f && grep -qF 'kind=overpass type=13 angle=-30 n=1' $f && [ \"\$(ls $OUT | wc -l | tr -d ' ')\" = 1 ]"
+    check "$SH: desc report: the exact msg, period and the kind type angle n lines, nothing else in the outbox" bash -c "grep -q '\"msg\":\"cp desc: kinds\"' $f && grep -q '\"period\":\"20261128\"' $f && grep -qF 'kind=underpass road=none app=x51ada357 type=49 angle=-45 n=2' $f && grep -qF 'kind=none road=overpass app=tmap type=1 angle=none n=1' $f && grep -qF 'kind=overpass road=none app=unknown type=13 angle=-30 n=1' $f && [ \"\$(ls $OUT | wc -l | tr -d ' ')\" = 1 ]"
     S=$T/data/nemesis/jmk-autoplay-hud
     run $SH "ring_open; ring_line '11-28 14:33:12.000 I/JMKHUD(  123): Word: proj=cp type=49 angle=-45 word=dir-left'; ring_line '11-28 14:33:12.100 I/JMKHUD(  123): EVT cp-desc kind=none type=49 angle=-45 seq=1 pid=123'"
     check "$SH: the ring keeps the Word line and the cp-desc line (numbers and words of ours, no road text)" test "$(grep -c . "$S/ring.0")" = 2 && grep -qx '1795000000 11-28 14:33:12.000 123 Word: proj=cp type=49 angle=-45 word=dir-left' "$S/ring.0"
@@ -245,6 +245,8 @@ F
     run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=frozen proj=cp age=bad seq=5000 pid=7'"
     check "$SH: trigger: the next day the caps start over (n=7), a bad age is 0" test "$(sed -n 2p "$S/capture")" = "n=7" -a "$(sed -n 6p "$S/capture")" = "age=0"
     check "$SH: trigger: capture.n survives (the counter only goes up)" test "$(cat "$S/capture.n")" = 7
+    run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=reuse proj=cp age=1 kmh=40 m=1600 last=9 idx=15 was=15 seq=5001 pid=7'"
+    check "$SH: trigger: 0.3.10 'reuse' is a known code (counted by reason and projection; the daily caps are the same as the other reasons)" test "$(cat "$EV"/*/trig.reuse.cp 2>/dev/null | tr -d "\n")" = 1
     # the capture report: 45 s after the marker one small report goes into MAP's outbox (the ring lines around the trigger, <= 7000 characters)
     car c; S=$T/data/nemesis/jmk-autoplay-hud; mkdir -p "$S"; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"; echo 1795000000 > "$T/epoch"; printf 'id=jmk-autoplay-hud\npackage-version=0.3.8\n' > "$P/NEMESIS.data"
     : > "$S/ring.0"; for ep in 1794999800 1794999950 1795000000 1795000020 1795000030 1795000060; do echo "$ep 11-28 14:33:12.000 7 EVT guide state=guiding proj=cp kind=right m=$ep exit=0 seq=1 pid=7" >> "$S/ring.0"; done
@@ -260,11 +262,25 @@ F
     check "$SH: capture: the file is one JSON line with escaped newlines only (no raw newline in the detail)" test "$(grep -c . "$f")" = 1
     # the size: 60 lines of 150 bytes in the window, the newest ones within 7000 characters
     car d; S=$T/data/nemesis/jmk-autoplay-hud; mkdir -p "$S"; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"; echo 1795000000 > "$T/epoch"; printf 'id=jmk-autoplay-hud\npackage-version=0.3.8\n' > "$P/NEMESIS.data"
-    : > "$S/ring.1"; i=0; while [ $i -lt 120 ]; do echo "$((1795000000 - 80 + i)) 11-28 14:33:12.000 7 EVT guide state=guiding proj=cp kind=right m=$i exit=0 padding=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa seq=$i pid=7" >> "$S/ring.1"; i=$((i + 1)); done
+    : > "$S/ring.1"; i=0; while [ $i -lt 120 ]; do echo "$((1795000000 - 80 + i)) 11-28 14:33:12.000 7 EVT guide state=guiding proj=cp kind=k$i m=$i exit=0 padding=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa seq=$i pid=7" >> "$S/ring.1"; i=$((i + 1)); done
     run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=jump proj=aa age=0 seq=1 pid=7'"; echo 1795000046 > "$T/epoch"; run $SH "capture_flush"
     f=$OUT/jmk-autoplay-hud-hud-capture-1.json
-    check "$SH: capture: the detail stays within 7000 characters plus the head and the newest line is kept" bash -c "test \$(wc -c < $f) -lt 7600 && grep -q 'm=119' $f && ! grep -q 'm=0 ' $f"
-    # no outbox (MAP is not there): the pending file goes, nothing breaks
+    check "$SH: capture: the detail stays within 7000 characters plus the head; the NEWEST lines before the trigger (m=79) and the OLDEST after it (m=81) are kept, not the oldest before (m=0) nor the newest after (m=119)" bash -c "test \$(wc -c < $f) -lt 7600 && grep -q ' m=79 ' $f && grep -q ' m=81 ' $f && ! grep -q ' m=0 ' $f && ! grep -q ' m=119 ' $f"
+    check "$SH: capture: lines are '<seconds from the trigger> <pid> <message>' and the header says fmt=2" bash -c "grep -q 'ver=0.3.8 fmt=2' $f && grep -q '\\\\n-1 7 EVT guide' $f && grep -q '\\\\n+1 7 EVT guide' $f && ! grep -q '11-28 14:33' $f"
+    # 0.3.10: the ring of 0.3.8's capture n=3 (the lane-hold of 2026-11-30 on one car), made of REAL lines: what the 0.3.8 report kept of it (test/fixtures/capture-n3-real.ring: +20 .. +42 s, about 3 lines a
+    # second near a junction) and, for the quiet stretch before, the real ring of the same car's capture n=2 15 minutes earlier on the same road (capture-n2-real.ring: -90 .. +45 s at highway speed), moved to
+    # fit -90 .. +19 s: the whole window must be in the report within 7000 characters
+    car f; S=$T/data/nemesis/jmk-autoplay-hud; mkdir -p "$S"; echo "Sun Nov 30 12:38:40 +09:00 2026" > "$T/date"; echo 1796009920 > "$T/epoch"; printf 'id=jmk-autoplay-hud\npackage-version=0.3.9\n' > "$P/NEMESIS.data"
+    awk -v d=879 '{ $1 = $1 + d; if ($1 < 1796009940) print }' "$here/fixtures/capture-n2-real.ring" > "$S/ring.1"
+    cp "$here/fixtures/capture-n3-real.ring" "$S/ring.0"
+    printf 'v=1\nn=3\nreason=lane-hold\nt=1796009920\nproj=cp\nage=0\ndue=1796009965\n' > "$S/capture.pending"
+    echo 1796009966 > "$T/epoch"; run $SH "capture_flush"
+    f=$OUT/jmk-autoplay-hud-hud-capture-3.json
+    check "$SH: capture n=3 real ring: the report is written and the detail (head included) is within 7000 + head characters" bash -c "test -f $f && test \$(wc -c < $f) -lt 7600"
+    check "$SH: capture n=3 real ring: the time BEFORE the trigger is in it, from -90 s to the trigger (the oldest line is at -85 s or earlier, the newest before it within 10 s)" bash -c "grep -Eq '[^0-9]-(8[5-9]|90) ' $f && grep -Eq '\\\\n-([0-9]|10) ' $f"
+    check "$SH: capture n=3 real ring: the time AFTER it is in it, to +45 s (a line within 10 s after, and one at +40 s or later)" bash -c "grep -Eq '\\\\n[+]([0-9]|10) ' $f && grep -Eq '\\\\n[+](4[0-5]) ' $f"
+    check "$SH: capture n=3 real ring: the trigger's own line is in it" bash -c "grep -q 'EVT trigger code=jump' $f || grep -q 'lane-hold' $f"
+    # no outbox (MAP is not there): the pending file goes, nothing breaks    # no outbox (MAP is not there): the pending file goes, nothing breaks
     car e; S=$T/data/nemesis/jmk-autoplay-hud; mkdir -p "$S"; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"; echo 1795000000 > "$T/epoch"; rm -rf "$OUT"
     run $SH "evt_line 'I/JMKHUD  ( 7): EVT trigger code=frozen proj=cp age=1 seq=1 pid=7'"; echo 1795000046 > "$T/epoch"; run $SH "capture_flush"
     check "$SH: capture: without the outbox the pending capture is dropped (the marker stays)" test ! -e "$S/capture.pending" -a -f "$S/capture"

@@ -171,6 +171,9 @@ patch data is data; the binaries are listed below with their sources).
   adapted. The hook that feeds it (`src/tbt/rawlanes.py`, run by `src/tbt/rawlanes.sh`) and the recipe that lets the message through (`package/recipes/carplay-lanes-iap2.recipe`: the message
   id of the lane row of libiap2session's handler table, found in the stock file, and raw parameter types) are JMK's own, AGPL-3.0; the compile-only stub
   `src/tbt/stubs/com/tcc/iap2/Iap2NotiMsg.java` stands for the head unit's message class and is never built into a dex.
+- **HMG_Phone_Projection_TBT** (https://github.com/ch0iiih/HMG_Phone_Projection_TBT, 1.0.5, commit daeaf32, ch0iiih), AGPL-3.0: the meaning of items 16 / 17 / 18 of the CarPlay route guidance update (LaneGuidanceIndex, lane guidance count,
+  lane guidance shown) and that item 12 of a maneuver update is not the current index (`CpTurns.java` 1194, 1195, 1233, 1368), read in `src/tbt/com/jmk/hud/RawLanes.java` (`cur`; the rules, no code), since HUD 0.3.9. For 0.3.11 the facility rule of `FacilityGlyphs.road` (the 지하차도 / 고가차도 keywords, the cancel and action words, the left / right choice and the overpass / underpass
+  picture ids 81 82 84 85 87 88 90 91 of the stock RGIconIDToClusterDispType), ported and adapted into `src/tbt/bar/com/jmk/hud/Facility.java`; the hooks that feed it (`src/tbt/word.py`, `TurnsOut.cpFar`) are JMK's own, AGPL-3.0.
 - Thanks, as upstream: W-Floyd.
 - **Danpung 0.8.0-r6c** (a Korean fork of HMG Leafia Plus, AGPL-3.0, `LICENSES/AGPL-3.0.txt` in its package): the rule of its
   `cp_keepbt` setting ("do not drop the phone's Bluetooth during wireless CarPlay"): in the DiPO bridge build the stock `setDipoConnectStatus`

@@ -27,7 +27,7 @@ knob_value() {   # knob_value <key> <config value>: the switch value; anything b
         log) case "$2" in 0) echo 0 ;; *) echo 1 ;; esac ;;
         lane_dist) case "$2" in 0) echo off ;; *) echo label ;; esac ;;
         cp_lanes) case "$2" in 0) echo 0 ;; *) echo 1 ;; esac ;;
-        cp_keepbt) case "$2" in 0) echo 0 ;; *) echo 1 ;; esac ;;
+        cp_keepbt) case "$2" in 1) echo 1 ;; *) echo 0 ;; esac ;;   # 0.3.10: off unless the menu wrote 1 (a missing key is off: the stock behaviour)
         ar_dist) knob_range "$2" 50 1000 10 350 ;;
         ar_speed) case "$2" in 1) echo 1 ;; *) echo 0 ;; esac ;;
         ar_low_kmh) knob_range "$2" 0 200 5 30 ;;
