@@ -6,9 +6,9 @@
 #   hud-step unknown                                         (preinstall) does a HUD odex of this unit carry a code no profile knows? prints "app=<App> code=<8 hex>" and exits 11 for the first odex whose code is neither a stock code nor a result of ours in any profile; 0 = none foreign (an unreadable code is not foreign)
 #   hud-step profile                                         (the settings service) which profile this unit's stock code fits: "profile=<p> parts=<..> apps=<a,b> libs=<l>" (exit 0) or "profile=none" (exit 10)
 #   hud-step stale                                           (the settings service, at boot) is a mounted part still the STOCK file? "stale=none" (exit 0), or "stale=<name>" (exit 12): LivePatch mounted a pass-through copy
-# NEMESIS runs it as `cd <staged pkg>/tools && hud-step <args> <in> <out>` ([ASSUMED], 09-LivePatch 3.4 and livepatch.c): data is found from $0, not from the cwd.
+# NEMESIS runs it as `cd <staged pkg>/tools && hud-step <args> <in> <out>` ([ASSUMED], NEMESIS LivePatch and livepatch.c): data is found from $0, not from the cwd.
 # Exit 0 = <out> written; 10 = pass through (this firmware gets nothing here; the log line says why); 1 = refused (the last line printed is the reason NEMESIS shows).
-# The head unit's tool shell has no printf, awk, sed, head, tail, cut, tr, find or basename (09-LivePatch 3.4): only builtins, read, case, grep, cmp, md5, cp, dd.
+# The head unit's tool shell has no printf, awk, sed, head, tail, cut, tr, find or basename: only builtins, read, case, grep, cmp, md5, cp, dd.
 # The output depends on <in>, on the unit's own stock files (read through stock_of, the one place that asks NEMESIS) and, read live and NOT part of NEMESIS's cache key
 # (stock md5 + this tool's md5 + package version, livepatch.c chain_key), on three firmware constants: /system/framework/<file> md5s and ro.build.product (bridge_fw_seen, part_fits)
 # and the boot jars dexopt builds against. They change only with a firmware update, which changes the stock odex too. Nothing from /data, no setting, no time: a re-port gives the

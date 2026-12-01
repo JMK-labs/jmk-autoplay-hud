@@ -2,7 +2,7 @@
 # HUD 0.3.3: the HOOKED u.applyLanes of the DiPO bridge result, run for real (ART on the Mac emulator, dalvikvm) with doubles for the iAP2 message and the cluster service.
 #   bash apps/jmk-autoplay-hud/test/hooked/run-hooked.sh [<hooked result dex> <0.3.2 result dex without the hook>]
 # The two dex files come as arguments or from JMK_HOOK_DEX and JMK_BASE_DEX (the 0.3.3 bridge result and the 0.3.2 one, as the delta maker built them). Needs adb with an
-# emulator (tools/mac-sim) and the Android SDK (platforms/android-19, build-tools 35 d8); without them or without the two files: "skip", exit 0.
+# emulator and the Android SDK (platforms/android-19, build-tools 35 d8); without them or without the two files: "skip", exit 0.
 #   structured groups   the old path: the hooked dex gives the same frames as the 0.3.2 dex
 #   raw blobs           the same frame as the structured path for the same lanes (also with the param's own header in front)
 #   a bad blob          nothing sent, nothing thrown;  an empty message: as before;  cpLane giving null or throwing: nothing thrown, the lanes are still sent

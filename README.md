@@ -46,6 +46,7 @@ history say which build was driven. A car whose files are not exactly a known st
 
 ## Releases (results)
 
+- **0.3.12**: 길안내 기록을 정리했습니다. 화면은 달라지지 않습니다.
 - **0.3.11**: TMAP · 카카오내비에서 카플레이 중 추천 차선이 보이지 않던 문제를 고쳤습니다. 길안내 앱이 현재 구간의 차선을 주지 않는데 먼 갈림길의 차선이 뜨던 문제와, 교차로를 지난 뒤에도 차선이 남아 있던 문제를 줄였습니다. 회전 안내 단어를 켜면 카플레이 길안내에서 지하차도 · 고가차도 진입과 옆길을 계기판과 HUD에 전용 그림으로, 계기판에는 '지하차도 진입' · '고가차도 진입' 글자로도 알려 줍니다. 무선 카플레이 중에는 이제 순정처럼 폰 블루투스 연결을 끊습니다. 유지하려면 런처 메뉴 3.0.5부터 설정 › HUD의 '블루투스 연결 끄기'를 끄면 됩니다.
 - **0.3.9**: 계기판 길안내의 도로명 앞에 '좌측 방향' · '좌회전' 같은 말을 붙일 수 있습니다. 런처 메뉴 › 설정 › HUD의 **회전 안내 단어**로 켭니다(런처 메뉴 3.0.3부터, 기본 꺼짐). 예전 HUD가 깔려 있어 새 버전을 받지 못하던 일부 차종(셀토스 부분변경 등)도 옮길 수 있게 했습니다. 길안내 문구에 지하차도 · 고가 · 터널이 나오는지 종류만 집계해 보냅니다. 문구 자체는 보내지 않습니다.
 - **0.3.8**: 길안내가 멈추거나 차선이 다른 지점 것으로 보이는 문제를 찾기 위해, 오류 보고가 켜져 있으면 이상이 감지된 순간의 앞뒤 기록을 자동으로 보냅니다. 길 이름 · 주소는 보내지 않습니다.
@@ -84,8 +85,7 @@ history say which build was driven. A car whose files are not exactly a known st
 - **0.1.31 / 0.1.27 / 0.1.26 / 0.1.25 / 0.1.24 / 0.1.23**: installs and updates finish on every car, also after a full
   remove and reinstall or an interrupted install; every stock copy is archived by md5 and restored byte for byte.
 - **0.1.30**: CarPlay lane guidance is drawn as on the phone, on the cluster and the HUD.
-- **0.1.22 / 0.1.21**: wireless CarPlay starts for an iPhone whose Bluetooth data has not arrived yet; the CarPlay screen
-  stabiliser of Wireless AutoPlay applies on the Ioniq 5 and the Korean profiles.
+- **0.1.22 / 0.1.21**: wireless CarPlay starts for an iPhone whose Bluetooth data has not arrived yet.
 - **0.1.19**: guidance disappears at once when Android Auto or CarPlay drops or ends.
 - **0.1.18 / 0.1.13**: wireless CarPlay now playing and call state keep updating.
 - **0.1.16 / 0.1.14**: turn-by-turn on the older Korean firmware (V035 / V037).

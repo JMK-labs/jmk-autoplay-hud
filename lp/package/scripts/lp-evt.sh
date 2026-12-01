@@ -6,6 +6,7 @@
 #   EVT cp-turn type=<0..99> angle=<none|-180..180 in steps of 45> seq=<n> pid=<p>          (0.3.4: CarPlay's maneuver; report "cp turn: types seen", lines "type= angle= n=")
 #   EVT cp-resub why=restart gen=<n> res=<ok|none|err> seq=<n> pid=<p>                      (0.3.4: the route guidance subscribed again at a wireless handover)
 #   EVT cp-desc kind=<underpass|overpass|tunnel|none> [road=<same> app=<token>] type=<0..99> angle=<none|-180..180 in steps of 15> seq=<n> pid=<p>   (0.3.9: the class of the phone's maneuver description, words checked in the app, text never kept; 0.3.10: and of the road name, and the app token; report "cp desc: kinds", lines "kind= road= app= type= angle= n=")
+#   EVT release rel=<would|done> proj=<cp|aa> m=<0..30> kmh=<n> seq=<n> pid=<p>              (0.3.12: the passed-maneuver rule fired: would = switch off, only counted; done = the cluster and HUD were cleared; report "hud release: passed maneuver" with what= proj= n=)
 #   EVT ar-speed res=<ok|fail> seq=<n> pid=<p>                                              (0.3.4: the speed reader of the near-turn window answered once per process; report "ar window: speed reader", lines "res= n=")
 #   EVT aa-end where=<status|release|stop> st=<0..99|-> had=<0|1> seq=<n> pid=<p>           (0.3.4: how an Android Auto guidance ends; report "aa end: events", lines "where= st= had= n=")
 #   EVT aa-conn what=<start|dpi|buf> ...  seq=<n> pid=<p>                                  (0.3.5: the Android Auto connection settings of the HKMC_GPM build; report "aa connection settings":
@@ -68,7 +69,7 @@ evt_text() {
     echo "$(date) text: $site chars=$ch utf16=$u16 utf8=$u8" >> "$LOG" 2>/dev/null
     return 0
 }
-# The guidance-step file the JMK MAP menu reads: /data/nemesis/jmk-autoplay-hud/guide (v=1 state proj kind m exit t; PROCESS-FLOWS 6o). Written whole through a temp file, read-only for the menu.
+# The guidance-step file the JMK MAP menu reads: /data/nemesis/jmk-autoplay-hud/guide (v=1 state proj kind m exit t). Written whole through a temp file, read-only for the menu.
 GUIDE=$STORE/guide
 GUIDE_KINDS="left right straight uturn slight_left slight_right sharp_left sharp_right roundabout off_left off_right on_ramp keep_left keep_right change_hwy fork_left fork_right merge arrive ferry none"
 guide_write() {   # guide_write ended | guide_write guiding <cp|aa> <kind> <metres> <exit>
@@ -127,7 +128,7 @@ ring_line() {   # ring_line <one logcat line, -v time or -v brief>
     fi
     return 0
 }
-# The capture marker for the JMK MAP menu (PROCESS-FLOWS 6j): the patched apps log "EVT trigger code=<reason> proj=<cp|aa> age=<s>" once per episode; the service counts them (all kinds), and writes
+# The capture marker for the JMK MAP menu: the patched apps log "EVT trigger code=<reason> proj=<cp|aa> age=<s>" once per episode; the service counts them (all kinds), and writes
 # $STORE/capture (v=1 n= reason= t= proj= age=; atomic, 0644, never deleted) when the caps allow it: per reason a day (trig_cap), 6 a day in all, 10 minutes apart. MAP decides about the upload (오류 보고).
 trig_cap() {
     case "$1" in
@@ -251,7 +252,7 @@ EOT
 # evt_line <one logcat line>: counts it when it is an EVT line not seen before
 evt_line() {
     case "$1" in *JMKHUD*"Text: "*) evt_text "${1#*Text: }"; return 0 ;; esac
-    local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode= crd=
+    local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode= crd= rel=
     case "$1" in
         *"EVT trigger "*) kind=trig; rest=${1#*EVT trigger } ;;
         *"EVT guide "*) kind=guide; rest=${1#*EVT guide } ;;
@@ -264,16 +265,17 @@ evt_line() {
         *"EVT cp-resub "*) kind=resub; rest=${1#*EVT cp-resub } ;;
         *"EVT tbt-end "*) kind=end; rest=${1#*EVT tbt-end } ;;
         *"EVT cp-lanes "*) kind=lanes; rest=${1#*EVT cp-lanes } ;;
+        *"EVT release "*) kind=release; rest=${1#*EVT release } ;;   # 0.3.12: the passed-maneuver release (would = the rule fired with the switch off, done = the cluster and HUD were cleared)
         *"EVT cp-raw "*) kind=raw; rest=${1#*EVT cp-raw } ;;
         *) return 0 ;;
     esac
     for w in $rest; do
-        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; state=*) gst=${w#state=} ;; kind=*) gk=${w#kind=} ;; m=*) gm=${w#m=} ;; exit=*) gx=${w#exit=} ;; road=*) crd=${w#road=} ;; code=*) tcode=${w#code=} ;; age=*) tage=${w#age=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
+        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; state=*) gst=${w#state=} ;; kind=*) gk=${w#kind=} ;; m=*) gm=${w#m=} ;; rel=*) rel=${w#rel=} ;; exit=*) gx=${w#exit=} ;; road=*) crd=${w#road=} ;; code=*) tcode=${w#code=} ;; age=*) tage=${w#age=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
     done
     case "$seq" in ''|*[!0-9]*) return 0 ;; esac
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
-    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig) ;; *) evt_plain "$proj" || return 0 ;; esac
+    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig|release) ;; *) evt_plain "$proj" || return 0 ;; esac
     mkdir -p "$EVT_SEEN" 2>/dev/null
     f=$EVT_SEEN/$(boot_token)-$pid
     [ -f "$f" ] && read -r last < "$f"
@@ -282,7 +284,7 @@ evt_line() {
     echo "$seq" > "$f"
     case "$kind" in
         trig) trig_handle "$tcode" "$proj" "$tage"; return 0 ;;
-        guide)   # not a count: the file the MAP menu reads (PROCESS-FLOWS 6o)
+        guide)   # not a count: the file the MAP menu reads
             case "$gst" in
                 ended) guide_write ended ;;
                 guiding)
@@ -327,6 +329,11 @@ evt_line() {
             case "$st" in -) ;; ''|*[!0-9]*) return 0 ;; *) [ ${#st} -le 2 ] || return 0 ;; esac
             case "$had" in 0|1) ;; *) return 0 ;; esac
             evt_add "aaend.$wh.$st.$had" 1
+            return 0 ;;
+        release)   # 0.3.12: how often the passed-maneuver rule fires (would: switch off, done: switch on), per phone
+            case "$rel" in would|done) ;; *) return 0 ;; esac
+            case "$proj" in cp|aa) ;; *) return 0 ;; esac
+            evt_add "release.$rel.$proj" 1
             return 0 ;;
         arspeed)
             case "$res" in ok|fail) evt_add "arspeed.$res" 1 ;; esac
@@ -436,6 +443,8 @@ evt_lines() {
                 *.*.*.*) a=${rest%%.*}; rest=${rest#*.}; road_app=${rest%%.*}; rest=${rest#*.}; ty_=${rest%%.*}; echo "kind=$t road=$a app=$road_app type=$ty_ angle=${rest#*.} n=$n" ;;   # 0.3.10: kind.road.app.type.angle
                 *) echo "kind=$t type=${rest%%.*} angle=${rest#*.} n=$n" ;;   # 0.3.9: kind.type.angle
             esac
+        elif [ "$2" = release ]; then
+            echo "what=${rest%%.*} proj=${rest#*.} n=$n"
         elif [ "$2" = end ]; then
             why=${rest%%.*}; rest=${rest#*.}; proj=${rest%%.*}; trig=; case "$rest" in *.*) trig=${rest#*.} ;; esac
             echo "why=$why proj=$proj${trig:+ trig=$trig} n=$n"
@@ -468,7 +477,7 @@ evt_send() {
     [ -d "$box" ] || return 1
     case "$VER" in ''|*[!0-9.]*) return 1 ;; esac
     y=${day%????}; mm=${day#????}; dd=${mm#??}; mm=${mm%??}; d=$y-$mm-$dd
-    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
+    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
     while IFS= read -r l; do [ -n "$l" ] && body="$body\\n$l"; done <<EOT
 $lines
 EOT
@@ -492,7 +501,7 @@ evt_flush() {
         day=${dd##*/}
         case "$day" in ''|*[!0-9]*|seen) continue ;; esac
         [ "$day" -lt "$today" ] || continue
-        for kind in end lanes turn desc resub arspeed aaend aaconn text trig; do
+        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release; do
             if [ -f "$dd/.sent-$kind" ]; then
                 [ -f "$box/$ID-hud-$day-$kind.json" ] && continue
                 for f in "$dd"/$kind.*; do [ -f "$f" ] && rm -f "$f"; done

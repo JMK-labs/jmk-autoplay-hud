@@ -29,7 +29,7 @@ if [ "$(status_get state)" = installing ]; then
     ( cd "$PKG" && sh scripts/postinstall.sh ) >> "$LOG" 2>&1
 fi
 boot_check
-# 0.1.9 (the owner 2026-11-19): the tamper lock (the JMK MAP menu's daemon). While it says lock=1 every stock file goes
+# 0.1.9 (2026-11-19): the tamper lock (the JMK MAP menu's daemon). While it says lock=1 every stock file goes
 # back (ownership-checked, as an uninstall) and the state says its text; once it no longer does, the add-on is applied
 # again (as a fresh install: its postinstall).
 # 0.1.17: the hold is common.sh lock_hold, the same one postinstall runs first; held is the mark with nothing of ours

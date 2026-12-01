@@ -688,7 +688,7 @@ bycode_part_fits() {
     return 0
 }
 
-# 0.1.28 (the owner, 2026-11-23: every car of a seen framework, not only its products): "bridge_framework <file>=<md5>
+# 0.1.28 (2026-11-23: every car of a seen framework, not only its products): "bridge_framework <file>=<md5>
 # ..." in a profile's manifest (files under /system/framework): a car whose files are all these runs the framework
 # that was seen (the bridge's android:id numbers and outside refs), whatever its product. Logged either way.
 # 0.1.32: one line is one seen framework; several lines are alternatives (a car of any one of them gets the bridge).
@@ -1616,7 +1616,7 @@ svc_stop() {
     rm -f "$STORE/svc.pid"
 }
 
-# 0.3.5 / 0.1.9 (the owner 2026-11-19): the tamper lock the JMK MAP menu's daemon decides (its Integrity:
+# 0.3.5 / 0.1.9 (2026-11-19): the tamper lock the JMK MAP menu's daemon decides (its Integrity:
 # /data/nemesis/jmk-updates/integrity, lock=0|1, text=). Sets ILOCK (1 or "") and ITEXT. Never this package's own call.
 integrity_read() {
     ILOCK=; ITEXT=

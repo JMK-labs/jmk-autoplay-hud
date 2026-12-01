@@ -12,7 +12,7 @@ HKMC_GPM build:
   GpmNaviTBTManager.updateTPCrossroadName(String): first thing in the method
       name = Word.aa(this.mEvent, this.mTurnSide, name)
 Each place is found exactly once and must not be edited yet; otherwise nothing is written and the exit status is 1. Word itself changes nothing unless the switch
-persist.gen5w.hud.word.on is 1 (PROCESS-FLOWS 6d); the description counter is numbers only.
+persist.gen5w.hud.word.on is 1; the description counter is numbers only.
 """
 import os
 import re

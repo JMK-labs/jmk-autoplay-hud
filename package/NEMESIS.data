@@ -12,7 +12,7 @@ depends="jmk-autoplay,!danpung,!enhanced.projection,!wireless.carplay.aa"
 preinstall=scripts/preinstall.sh
 postinstall=scripts/postinstall.sh
 preuninstall=scripts/preuninstall.sh
-# licence: AGPL-3.0 (LICENSE); lpatch: GPL-3.0 (LICENSES/GPL-3.0.txt); source: https://github.com/JongMinKim-93/jmk-autoplay-hud
+# licence: AGPL-3.0 (LICENSE); lpatch: GPL-3.0 (LICENSES/GPL-3.0.txt); source: https://github.com/JMK-labs/jmk-autoplay-hud
 
 [app.0]
 kind=sh
