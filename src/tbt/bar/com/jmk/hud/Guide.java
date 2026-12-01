@@ -5,7 +5,7 @@ import android.util.Log;
 /**
  * jmk-autoplay-hud 0.3.6 (AGPL-3.0, as this package; JMK's own code). What the phone's navigation says is next (the kind of turn and the metres to it), as one plain
  * "EVT guide ..." log line, for the JMK MAP menu's home tile: this add-on's settings service reads the line and writes the small file /data/nemesis/jmk-autoplay-hud/guide
- * (PROCESS-FLOWS 6o). No route text, no road name: only a word from {@link GuideKind}, metres and an exit number. Nothing is sent anywhere.
+ * No route text, no road name: only a word from {@link GuideKind}, metres and an exit number. Nothing is sent anywhere.
  *
  * A line is written at once when the turn (kind, exit number, phone) changes, else when the metres moved by 10 or more and a second went by, else every 5 s while the turn
  * stands (the file's time must stay fresh); the 5 s beat goes on for up to 2 minutes without an update from the phone. The end of the guidance writes "state=ended" once.

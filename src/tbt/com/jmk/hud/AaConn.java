@@ -74,7 +74,7 @@ public final class AaConn {
         if ("240".equals(s)) return 240;
         if ("216".equals(s)) return 216;
         if ("200".equals(s)) return 200;
-        if ("195".equals(s)) return 195;   // 0.3.7: the owner's choice replaces 200 in AutoPlay 0.6.4; 200 stays accepted (an older AutoPlay writes it)
+        if ("195".equals(s)) return 195;   // 0.3.7: the choice replaces 200 in AutoPlay 0.6.4; 200 stays accepted (an older AutoPlay writes it)
         if ("180".equals(s)) return 180;
         return -1;
     }

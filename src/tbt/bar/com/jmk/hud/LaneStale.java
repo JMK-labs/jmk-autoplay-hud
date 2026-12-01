@@ -170,6 +170,22 @@ public final class LaneStale {
         }
     }
 
+    /** 0.3.12 (Release): the cluster object of the DiPO update instance, null when it cannot be reached */
+    static Object cluster() {
+        try {
+            Object u;
+            synchronized (LaneStale.class) {
+                u = uRef == null ? null : uRef.get();
+            }
+            if (u == null) return null;
+            Field f = u.getClass().getDeclaredField("Ak");
+            f.setAccessible(true);
+            return f.get(u);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     /** tests: forget everything */
     static synchronized void forget() {
         uRef = null;

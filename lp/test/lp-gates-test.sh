@@ -67,7 +67,7 @@ car t NATIVE; stub 'echo "could not read"' 1; pre; check "preinstall: a code tha
 car u NATIVE; rm "$PK/tools/hud-step"; pre; check "preinstall: no hud-step in the package is not judged (passes)" test $RC = 0
 car v NATIVE; stub 'echo "app=HKMC_GPM code=97012354"' 11; mkdir "$T/data/nemesis/apps/danpung"; pre; check "preinstall: another port's package is still refused first (other projection text)" has "another phone-projection package"
 cp "$WORK/hud-step.real" "$PK/tools/hud-step"
-# the head unit's tool shell has no printf, sed, awk, head, tail, cut, tr, find, basename, busybox (09-LivePatch 3.4): none in the LP scripts and the tool
+# the head unit's tool shell has no printf, sed, awk, head, tail, cut, tr, find, basename, busybox: none in the LP scripts and the tool
 bad=$(grep -nE '(^|[ |;(`$])(printf|sed|awk|head|tail|cut|tr|find|basename|busybox)( |$)' "$here/../package/tools/hud-step" "$here/../package/scripts/"*.sh "$here/../package/svc/"*.sh "$here/../package/bin/"*.sh | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#' | grep -v 'no printf')
 check "no command the head unit's tool shell lacks" test -z "$bad"; [ -z "$bad" ] || echo "$bad"
 # the ARM lpatch the car runs: its own usage text (strings of the shipped binary) lists its commands; the scripts may call only those (the Mac host build also has odexdex,

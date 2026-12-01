@@ -8,7 +8,7 @@ import java.util.HashSet;
 /**
  * jmk-autoplay-hud 0.3.8 (AGPL-3.0, as this package; JMK's own code). The capture triggers: when the guidance on the cluster looks wrong, ONE plain log line
  * "EVT trigger code=<reason> proj=<cp|aa|-> age=<s> ..." per episode. This add-on's settings service counts the lines, applies the daily caps and writes the
- * capture report (PROCESS-FLOWS 6j). The line has no route text: a reason code, seconds, km/h, metres, an index or a type number.
+ * capture report. The line has no route text: a reason code, seconds, km/h, metres, an index or a type number.
  *
  * Reasons (default thresholds; each is tunable through the system property persist.gen5w.hud.tr.<reason without "-">.<name>, written by the settings service,
  * and each can be switched off with persist.gen5w.hud.tr.<reason>.off=1):
@@ -179,11 +179,13 @@ final class Trig {
             proj = p;
             kind = k;
             lastUpd = t;
-            if (first || raw != lastRaw || key != lastKey || idx != lastIdx) {
+            boolean newDist = first || raw != lastRaw || key != lastKey || idx != lastIdx;
+            if (newDist) {
                 changeAt = t;
                 frozenFired = false;
                 stuckFired = false;
             }
+            try { Release.update(p, raw, newDist); } catch (Throwable x) { /* no Release in this build */ }
             lastRaw = raw;
             lastKey = key;
             lastIdx = idx;
@@ -240,6 +242,7 @@ final class Trig {
             if (!live) return;
             long t = now();
             live = false;
+            try { Release.end(); } catch (Throwable x) { /* no Release in this build */ }
             endAt = t;
             endRaw = lastRaw;
             endKind = kind;
@@ -384,6 +387,7 @@ final class Trig {
     static synchronized void reset() {
         live = false;
         proj = "-";
+        try { Release.forget(); } catch (Throwable x) { /* no Release in this build */ }
         kind = "none";
         lastRaw = -1;
         lastKey = -1;

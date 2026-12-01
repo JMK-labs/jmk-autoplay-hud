@@ -12,7 +12,7 @@ depends="jmk-autoplay@>=0.5.0,usb-handler@>=1.17.1,!danpung,!enhanced.projection
 preinstall=scripts/preinstall.sh
 postinstall=scripts/postinstall.sh
 preuninstall=scripts/preuninstall.sh
-# licence: AGPL-3.0 (LICENSE); lpatch: GPL-3.0 (LICENSES/GPL-3.0.txt); source: https://github.com/JongMinKim-93/jmk-autoplay-hud
+# licence: AGPL-3.0 (LICENSE); lpatch: GPL-3.0 (LICENSES/GPL-3.0.txt); source: https://github.com/JMK-labs/jmk-autoplay-hud
 
 [app.0]
 kind=sh

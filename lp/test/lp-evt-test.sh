@@ -149,6 +149,13 @@ for SH in $SHELLS; do
     echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
     f=$OUT/jmk-autoplay-hud-hud-20261128-aaend.json
     check "$SH: aa end report: the exact msg and the where st had n lines" bash -c "grep -q '\"msg\":\"aa end: events\"' $f && grep -qF 'where=release st=- had=1 n=2' $f && grep -qF 'where=status st=2 had=1 n=1' $f"
+    # 0.3.12: the passed-maneuver rule (EVT release): counted per day, would (switch off) / done (switch on), per phone
+    car t6r; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
+    run $SH "evt_line 'I/JMKHUD  ( 1950): EVT release rel=would proj=aa m=3 kmh=84 seq=1 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT release rel=would proj=aa m=28 kmh=97 seq=2 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT release rel=would proj=cp m=5 kmh=30 seq=3 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT release rel=done proj=aa m=4 kmh=40 seq=4 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT release rel=other proj=aa m=4 kmh=40 seq=5 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT release rel=would proj=xx m=4 kmh=40 seq=6 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT release rel=would proj=aa m=3 kmh=84 seq=2 pid=1950'"
+    check "$SH: release counts by rel and proj (another rel or proj, a repeated seq: nothing)" test "$(count 20261128 release.would.aa)" = 2 -a "$(count 20261128 release.would.cp)" = 1 -a "$(count 20261128 release.done.aa)" = 1 -a "$(ls "$EV/20261128" | wc -l | tr -d ' ')" = 3
+    echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
+    f=$OUT/jmk-autoplay-hud-hud-20261128-release.json
+    check "$SH: release report: the exact msg and the what proj n lines" bash -c "grep -q '\"msg\":\"hud release: passed maneuver\"' $f && grep -qF 'what=would proj=aa n=2' $f && grep -qF 'what=would proj=cp n=1' $f && grep -qF 'what=done proj=aa n=1' $f"
     # 0.3.4: the lengths of the texts handed to the cluster (the lines TextLog writes since 0.2.2): which lengths were seen per day
     car t7; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
     run $SH "evt_line 'I/JMKHUD  ( 2000): Text: turn chars=3 utf16=6 utf8=9'; evt_line 'I/JMKHUD  ( 2000): Text: turn chars=3 utf16=6 utf8=9'; evt_line 'I/JMKHUD  ( 2000): Text: dest chars=5 utf16=10 utf8=13'; evt_line 'I/JMKHUD  ( 2000): Text: other chars=5 utf16=10 utf8=13'; evt_line 'I/Other  ( 2000): Text: turn chars=9 utf16=18 utf8=27'; evt_line 'I/JMKHUD  ( 2000): Text: cross chars=x utf16=1 utf8=1'; evt_line 'I/JMKHUD  ( 2000): Text: hud chars=7 utf16=14 utf8=-1'"
@@ -166,7 +173,7 @@ for SH in $SHELLS; do
     echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
     f=$OUT/jmk-autoplay-hud-hud-20261128-aaconn.json
     check "$SH: aa connection settings report: the exact msg and the lines" bash -c "grep -q '\"msg\":\"aa connection settings\"' $f && grep -qF 'what=start dpi=216 buf=1 n=1' $f && grep -qF 'what=dpi val=216 asked=216 w=1920 n=1' $f && grep -qF 'what=buf val=36 asked=1 ch=4 mode=2 n=2' $f && grep -qF 'what=start dpi=- buf=0 n=1' $f"
-    # the guidance-step file (0.3.6, PROCESS-FLOWS 6o): the MAP menu's source of "now: 300 m right"
+    # the guidance-step file (0.3.6): the MAP menu's source of "now: 300 m right"
     car g; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"; G=$T/data/nemesis/jmk-autoplay-hud/guide
     gl() { run $SH "evt_line 'I/JMKHUD  ( 1697): EVT guide $1 pid=1697'"; }
     gl "state=guiding proj=cp kind=right m=300 exit=0 seq=1"

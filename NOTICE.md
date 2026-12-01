@@ -3,7 +3,7 @@
 This package is free software under the **GNU Affero General Public License version 3** (`LICENSE`). It is a fork of
 the parts named below; their licence notices are kept (`LICENSES/`). It comes with no warranty.
 
-Source: https://github.com/JongMinKim-93/jmk-autoplay-hud (the zip itself is the complete source of the scripts; the
+Source: https://github.com/JMK-labs/jmk-autoplay-hud (the zip itself is the complete source of the scripts; the
 patch data is data; the binaries are listed below with their sources).
 
 ## Upstream
@@ -248,5 +248,5 @@ and every patch checks the stock md5 (or the stock bytes, for a recipe) first.
 ## Binaries and their sources (GPL-3.0 section 6)
 
 `package/tools/lpatch` and `package/files/libev6aac.so` are HMG Leafia Plus 1.0.5's own GPL-3.0 builds, shipped
-unmodified. Their Corresponding Source is the HMG Leafia Plus project's published source; the link must be added
-here before this package is published (TODO before publishing).
+unmodified. Their Corresponding Source is the HMG Leafia Plus project's published source:
+https://github.com/VysseCodes/HMG-Leafia-Plus (archived; community fork https://github.com/zpoon/HMG-Leafia-Plus).

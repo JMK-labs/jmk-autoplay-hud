@@ -187,7 +187,7 @@ check "by code krg: the knobs are kr's" cmp -s "$PKG/patches/bycode/krg/knobs" "
 KRV=$PKG/patches/bycode/krv/manifest
 check "by code krv: turn-by-turn only, the four apps and the library" [ "$(grep -v '^#' "$KRV" | awk '{print $1":"$3}' | tr '\n' ' ')" = "2_tbt:HKMC_GPM 2_tbt:HKMC_DiPO 2_tbt:Iap2ServerApp 2_tbt:HKMC_Navi_ExSL 2_tbt:libautoreceiver_infobank.so " ]
 check "by code krv: no 3_bridge part" eval '! grep -q "^3_bridge " "$KRV"'
-for ac in HKMC_GPM:1f29a226774d61a2b4ef899182af28cf:8b8f90b78a2565963634aedeb92684ca HKMC_DiPO:8d0867878b78347358f136aba85a1287:2c35d0474a684ce64c8de1344d902726 \
+for ac in HKMC_GPM:1f29a226774d61a2b4ef899182af28cf:b688ed1ca2f7ba41e6aaea1f551a98a3 HKMC_DiPO:8d0867878b78347358f136aba85a1287:2c35d0474a684ce64c8de1344d902726 \
           Iap2ServerApp:661dc714e30802d505c333e33bb7f089:cc198983ce4e3c647eda36e23b292143 HKMC_Navi_ExSL:12a34cb11c9325f9a4050a86a9699469:51e653a71d6070e83efd0a4328739771; do
     a=${ac%%:*}; c=${ac#*:}; w=${c#*:}; c=${c%%:*}
     check "by code krv: $a is V037's code ($c) -> its own build ($w)" [ "$(awk -v n=$a '$1=="2_tbt" && $3==n {print $4" "$5" "$6}' "$KRV")" = "$c bycode/krv/$a.tbt.lpd $w" ]
@@ -242,9 +242,9 @@ for pv in krc:"$KRC" krd:"$KRD"; do
     check "by code $p: no 3_bridge part" eval '! grep -q "^3_bridge " "$M"'
     check "by code $p: the knobs are kr's without the Bluetooth key (only the bridge builds read it)" eval '[ "$(grep -v "persist.leafia.cp.keepbt" "$PKG/patches/bycode/kr/knobs" | sed "s/ cp_keepbt//")" = "$(cat "$PKG/patches/bycode/$p/knobs")" ]'
 done
-for ac in krc:HKMC_GPM:4cf385316c37ddc4d5c28ba69d99caee:55b50a809982f4fa25d325d9be67acd2 krc:HKMC_DiPO:84f17a7a755b5a3022a139526ba452bd:392ad678754574bc66a7a14bd015899b \
+for ac in krc:HKMC_GPM:4cf385316c37ddc4d5c28ba69d99caee:a3e79d5e61b0fe1f248911170381e4b8 krc:HKMC_DiPO:84f17a7a755b5a3022a139526ba452bd:392ad678754574bc66a7a14bd015899b \
           krc:HKMC_Navi_ExSL:ea6e2da50080b288f908962a6c8d5794:7da9d888a8dd08f144e6a55a18c68dcc \
-          krd:HKMC_GPM:d244aba596a361c850311bb0603d1eab:55b50a809982f4fa25d325d9be67acd2 krd:HKMC_DiPO:072ba128b4daf9669dc329cfa168a3ee:9cc12db862ce060cee97b946727d7db5 \
+          krd:HKMC_GPM:d244aba596a361c850311bb0603d1eab:a3e79d5e61b0fe1f248911170381e4b8 krd:HKMC_DiPO:072ba128b4daf9669dc329cfa168a3ee:9cc12db862ce060cee97b946727d7db5 \
           krd:Iap2ServerApp:9f32383bbf425173727ce6365971fa28:cc198983ce4e3c647eda36e23b292143 krd:HKMC_Navi_ExSL:d43adb26a20f55e5bdfd5e313bb66c9d:6cffd75ea00631b85852aaa7517baff9; do
     p=${ac%%:*}; r=${ac#*:}; a=${r%%:*}; r=${r#*:}; c=${r%%:*}; w=${r#*:}
     check "by code $p: $a is V035's code ($c) -> its own delta, result $w" [ "$(awk -v n=$a '$1=="2_tbt" && $3==n {print $4" "$5" "$6}' "$PKG/patches/bycode/$p/manifest")" = "$c bycode/$p/$a.tbt.lpd $w" ]
@@ -278,7 +278,7 @@ check "by code choice (0.1.16): the LX2 V034 car (CARCODE16: krd's Iap2ServerApp
 KRM=$PKG/patches/bycode/krm/manifest
 check "by code krm: turn-by-turn only, the four apps and the library" [ "$(grep -v '^#' "$KRM" | awk '{print $1":"$3}' | tr '\n' ' ')" = "2_tbt:HKMC_GPM 2_tbt:HKMC_DiPO 2_tbt:Iap2ServerApp 2_tbt:HKMC_Navi_ExSL 2_tbt:libautoreceiver_infobank.so " ]
 check "by code krm: no 3_bridge part" eval '! grep -q "^3_bridge " "$KRM"'
-for ac in HKMC_GPM:a79f26f3689641f9274c01cdafab52d1:8b8f90b78a2565963634aedeb92684ca HKMC_DiPO:803a1a0e58d0bc5fed3d0e1fa4ee13bd:2c35d0474a684ce64c8de1344d902726 \
+for ac in HKMC_GPM:a79f26f3689641f9274c01cdafab52d1:b688ed1ca2f7ba41e6aaea1f551a98a3 HKMC_DiPO:803a1a0e58d0bc5fed3d0e1fa4ee13bd:2c35d0474a684ce64c8de1344d902726 \
           HKMC_Navi_ExSL:93bca3a2125a1b33c572b20ce6b3a5e1:f9683e0a148482f2f6394be2daa170fd; do
     a=${ac%%:*}; c=${ac#*:}; w=${c#*:}; c=${c%%:*}
     check "by code krm: $a is MQ4 V037's code ($c) -> its own delta, result $w" [ "$(awk -v n=$a '$1=="2_tbt" && $3==n {print $4" "$5" "$6}' "$KRM")" = "$c bycode/krm/$a.tbt.lpd $w" ]
@@ -376,10 +376,10 @@ GPM_018=b02ada70f0de90a9e09d364a64559074; DIPO_018=56d9ff800ddc5a750fa2be6d247de
 NEW_DIPOT=6dfde547549483ca65e822f5e992e275; NEW_GPM_APK=00613075311c59881d379f384ed77327; NEW_DIPOT_APK=956eefb7194ab7c3f3294c14a6150d38
 # 0.1.34: the final results (turns.sh from 0.1.33's B_ results, which bar.sh makes from the 0.1.32 ones above; both stay the
 # intermediate steps of the chain checks below). Navi stays 0.1.33's.
-FIN_GPM=5941c1897322e453afe8639b4c486f39; P22_DIPO=c2165b59d16d4b3c3bb2303e0b2920df; T25_CO=68e07332eda0890665e8f046d4c60f8c; T25_TL=3a680d026039df0986ff675e4a1fcdca; P24_DIPO=9f7589c6a36e0ca76c79b368f554d5ad; P25_DIPO=bf4ca0e4cf5e8becff7dc98fbb955539; P26_DIPO=61169fae782dc684f4915a956065a4de; FIN_DIPO=4585631e3bafda1f61a8e8cccb079528; T34_DIPO=7aa7e00904e10e28815e591ef76d0f31   # 0.2.2: textlog.sh (and for GPM guide.sh) on top of the 0.2.1 results
+FIN_GPM=81cae6ccb2d82074695de9c0daec6179; P22_DIPO=c2165b59d16d4b3c3bb2303e0b2920df; T25_CO=68e07332eda0890665e8f046d4c60f8c; T25_TL=3a680d026039df0986ff675e4a1fcdca; P24_DIPO=9f7589c6a36e0ca76c79b368f554d5ad; P25_DIPO=bf4ca0e4cf5e8becff7dc98fbb955539; P26_DIPO=61169fae782dc684f4915a956065a4de; FIN_DIPO=698b53a97f592cb5096f7777124f1945; T34_DIPO=7aa7e00904e10e28815e591ef76d0f31   # 0.2.2: textlog.sh (and for GPM guide.sh) on top of the 0.2.1 results
 T34_GPM=b4019f5da7fd492fe2d83999c984745e; T21_DIPO=1f999e7152bc9d61044dfaab6974007a   # 0.1.34's GPM (kr family) and 0.2.1's bridge result: the inputs of the 0.2.2 steps
-FIN_GPM_APK=48206bf3ac3271665550f9b71a896eda; P22_DIPO_APK=1cc900093cf3be3700cc0b5c804121de; P24_DIPO_APK=0588991b38a64a805a76f0e409ede488; P25_DIPO_APK=32036c71adb6d59fc1600090b6cc35b0; FIN_DIPO_APK=84ddba49750d02b4e18b6a16bbfb072e; T21_DIPO_APK=abe4c375fa8165086a33e310c0c9ca41; T21_GPM_APK=cd92507988f67c943a73de9626d6772e; T34_DIPO_APK=6706798fbac2d2a0073cd204990aeee2; FIN_NAVI_APK=1bd17f25a02c24e194df37511cf60d8f
-T_GPM=$FIN_GPM; T_DIPO=$FIN_DIPO; T_GPM_C=55b50a809982f4fa25d325d9be67acd2; T_GPM_M=8b8f90b78a2565963634aedeb92684ca; T34_GPM_C=2ac1823b45cc72b30353f0e15e800df4; T34_GPM_M=223b8e11c4123e969bb50d792c6851c0
+FIN_GPM_APK=76c82a6b1ddef79b42d64c20ad9a8934; P22_DIPO_APK=1cc900093cf3be3700cc0b5c804121de; P24_DIPO_APK=0588991b38a64a805a76f0e409ede488; P25_DIPO_APK=32036c71adb6d59fc1600090b6cc35b0; FIN_DIPO_APK=35fa1c720b7551f87e10bec9f27beb7c; T21_DIPO_APK=abe4c375fa8165086a33e310c0c9ca41; T21_GPM_APK=cd92507988f67c943a73de9626d6772e; T34_DIPO_APK=6706798fbac2d2a0073cd204990aeee2; FIN_NAVI_APK=1bd17f25a02c24e194df37511cf60d8f
+T_GPM=$FIN_GPM; T_DIPO=$FIN_DIPO; T_GPM_C=a3e79d5e61b0fe1f248911170381e4b8; T_GPM_M=b688ed1ca2f7ba41e6aaea1f551a98a3; T34_GPM_C=2ac1823b45cc72b30353f0e15e800df4; T34_GPM_M=223b8e11c4123e969bb50d792c6851c0
 B_GPM=3acf3d096ee019acc1632e83a01feab2; B_DIPO=c9754d6f6dc75d4029ef6c9fdf88389c; B_GPM_C=e7c9a53305a4744327f9184026848d5f; B_GPM_M=8dd363e34a1a34d439b20e5a885700d0
 B_NAVI=071a313d804619a790906cf08dee773f; B_NAVI_B=ff549328b8d45b4c70d65490c9b9ae1c; B_NAVI_C=7da9d888a8dd08f144e6a55a18c68dcc
 B_NAVI_D=6cffd75ea00631b85852aaa7517baff9; B_NAVI_M=f9683e0a148482f2f6394be2daa170fd; B_NAVI_V=51e653a71d6070e83efd0a4328739771
@@ -548,7 +548,7 @@ check "0.1.33 bar.sh: javac + d8 build only our classes (no stub), smali one thr
     eval 'grep -q "smali-2.5.2.jar\" a -a 19 -j 1" "$P/src/tbt/bar.sh" && grep -q "gpm|dipo) srcs=\"Bar BarOut Near\"" "$P/src/tbt/bar.sh" && grep -q "navi) srcs=\"Bar BarOut NaviBar\"" "$P/src/tbt/bar.sh" && grep -q "d2538947dcd6a8af532e0fb2baf7be81" "$P/src/tbt/bar.sh" && grep -q "e1d75f6d58f337d8dfe5e32d937225c9" "$P/src/tbt/bar.sh"'
 if command -v javac >/dev/null 2>&1; then
     BJ=$(mktemp -d "${TMPDIR:-/tmp}/jmk-hud-bar.XXXXXX")
-    if javac -source 7 -target 7 -Xlint:-options -d "$BJ" $(find "$here/keep/stub/android" -name '*.java') "$BD/Bar.java" "$BD/Near.java" "$BD/SpeedWindow.java" "$BD/EvtLine.java" "$BD/Guide.java" "$BD/GuideKind.java" "$BD/Trig.java" "$BD/LaneStale.java" "$here/bar/com/jmk/hud/BarTest.java" "$here/bar/com/jmk/hud/SpeedWindowTest.java" 2>/dev/null; then
+    if javac -source 7 -target 7 -Xlint:-options -d "$BJ" $(find "$here/keep/stub/android" -name '*.java') "$BD/Bar.java" "$BD/Near.java" "$BD/SpeedWindow.java" "$BD/EvtLine.java" "$BD/Guide.java" "$BD/GuideKind.java" "$BD/Trig.java" "$BD/LaneStale.java" "$BD/Release.java" "$here/bar/com/jmk/hud/BarTest.java" "$here/bar/com/jmk/hud/SpeedWindowTest.java" 2>/dev/null; then
         out=$(java -cp "$BJ" com.jmk.hud.BarTest 2>&1 | tail -1)
         check "0.1.33 Bar + Near (D) on the JVM: $out" [ $? -eq 0 ]
         check "0.1.33 Bar + Near (D) on the JVM: every case passed" eval 'case "$out" in "bar: all "*) true ;; *) false ;; esac'
@@ -559,7 +559,7 @@ if command -v javac >/dev/null 2>&1; then
     fi
     rm -rf "$BJ"
     GJ=$(mktemp -d "${TMPDIR:-/tmp}/jmk-hud-guide.XXXXXX")
-    if javac -source 7 -target 7 -Xlint:-options -d "$GJ" $(find "$here/keep/stub/android" -name '*.java') "$BD/Bar.java" "$BD/Near.java" "$BD/SpeedWindow.java" "$BD/EvtLine.java" "$BD/Guide.java" "$BD/GuideKind.java" "$BD/Trig.java" "$BD/LaneStale.java" "$here/guide/com/jmk/hud/GuideTest.java" 2>/dev/null; then
+    if javac -source 7 -target 7 -Xlint:-options -d "$GJ" $(find "$here/keep/stub/android" -name '*.java') "$BD/Bar.java" "$BD/Near.java" "$BD/SpeedWindow.java" "$BD/EvtLine.java" "$BD/Guide.java" "$BD/GuideKind.java" "$BD/Trig.java" "$BD/LaneStale.java" "$BD/Release.java" "$here/guide/com/jmk/hud/GuideTest.java" 2>/dev/null; then
         out=$(java -cp "$GJ" com.jmk.hud.GuideTest 2>&1 | tail -1)
         check "0.3.6 GuideKind (every row of the kind table) and Guide (when a line is written) on the JVM: $out" eval 'case "$out" in *" ok, 0 bad") true ;; *) false ;; esac'
     else
@@ -567,7 +567,7 @@ if command -v javac >/dev/null 2>&1; then
     fi
     rm -rf "$GJ"
     TJ=$(mktemp -d "${TMPDIR:-/tmp}/jmk-hud-trig.XXXXXX")
-    if javac -source 7 -target 7 -Xlint:-options -encoding UTF-8 -d "$TJ" "$here/rawlanes/stub/android/util/Log.java" "$here/rawlanes/stub/android/os/Process.java" "$here/rawlanes/stub/com/tcc/iap2/Iap2NotiMsg.java" "$here/keep/stub/android/os/Handler.java" "$here/keep/stub/android/os/SystemClock.java" "$here/keep/stub/android/os/Looper.java" "$BD/Bar.java" "$BD/Near.java" "$BD/SpeedWindow.java" "$BD/EvtLine.java" "$BD/Guide.java" "$BD/GuideKind.java" "$BD/Trig.java" "$BD/LaneStale.java" "$P/src/tbt/com/jmk/hud/RawLanes.java" "$P/src/tbt/com/jmk/hud/Evt.java" "$here/trig/com/jmk/hud/TrigTest.java" "$here/trig/com/jmk/hud/LaneHoldTest.java" "$BD/Word.java" "$BD/Facility.java" "$here/word/com/jmk/hud/WordTest.java" "$here/trig/com/jmk/hud/LaneFarTest.java" "$P/src/tbt/com/jmk/hud/Lanes.java" "$here/lanes/com/leafia/kr/LeafiaLane.java" "$here/lanes/com/jmk/hud/LanesTest.java" "$here/lanes/com/jmk/hud/LanesRealTest.java" 2>/dev/null; then
+    if javac -source 7 -target 7 -Xlint:-options -encoding UTF-8 -d "$TJ" "$here/rawlanes/stub/android/util/Log.java" "$here/rawlanes/stub/android/os/Process.java" "$here/rawlanes/stub/com/tcc/iap2/Iap2NotiMsg.java" "$here/keep/stub/android/os/Handler.java" "$here/keep/stub/android/os/SystemClock.java" "$here/keep/stub/android/os/Looper.java" "$BD/Bar.java" "$BD/Near.java" "$BD/SpeedWindow.java" "$BD/EvtLine.java" "$BD/Guide.java" "$BD/GuideKind.java" "$BD/Trig.java" "$BD/LaneStale.java" "$P/src/tbt/com/jmk/hud/RawLanes.java" "$P/src/tbt/com/jmk/hud/Evt.java" "$here/trig/com/jmk/hud/TrigTest.java" "$here/trig/com/jmk/hud/LaneHoldTest.java" "$BD/Word.java" "$BD/Facility.java" "$BD/Release.java" "$here/release/com/jmk/hud/ReleaseTest.java" "$here/word/com/jmk/hud/WordTest.java" "$here/trig/com/jmk/hud/LaneFarTest.java" "$P/src/tbt/com/jmk/hud/Lanes.java" "$here/lanes/com/leafia/kr/LeafiaLane.java" "$here/lanes/com/jmk/hud/LanesTest.java" "$here/lanes/com/jmk/hud/LanesRealTest.java" 2>/dev/null; then
         out=$(java -cp "$TJ" com.jmk.hud.TrigTest 2>&1 | tail -1)
         check "0.3.8 Trig on the JVM (one case per capture reason with a fake clock and speed, the caps' inputs, the lane-hold switch): $out" eval 'case "$out" in *" ok, 0 bad") true ;; *) false ;; esac'
         out=$(java -cp "$TJ" com.jmk.hud.LaneHoldTest 2>&1 | tail -1)
@@ -576,6 +576,8 @@ if command -v javac >/dev/null 2>&1; then
         check "0.3.10 the far-maneuver lane hold (the real 22:19:24 sequence, the CARCODE29 shape, a Naver-style sequence, an app with no lane index, the switch) and the stale lane clear on the JVM: $out" eval 'case "$out" in *" ok, 0 bad") true ;; *) false ;; esac'
         out=$(java -cp "$TJ" com.jmk.hud.LanesRealTest "$here/fixtures" 2>&1 | tail -1)
         check "0.3.10 the lane highlight rule on the real CarPlay messages and the real blank frames of a TMAP car and a Kakao car: $out" eval 'case "$out" in lanesreal:*" 0 bad "*) true ;; *) false ;; esac'
+        out=$(java -Dfile.encoding=UTF-8 -cp "$TJ" com.jmk.hud.ReleaseTest "$here/fixtures" 2>&1 | tail -1)
+        check "0.3.12 the passed-maneuver release on the JVM (the 8 real stuck-near captures, switch off = would, on = done, speed, new distance, end, failing call): $out" eval 'case "$out" in release:*" 0 bad") true ;; *) false ;; esac'
         out=$(java -Dfile.encoding=UTF-8 -cp "$TJ" com.jmk.hud.WordTest 2>&1 | tail -1)
         check "0.3.11 Word on the JVM (every row of the word tables, the 39-character fit, the switch, the facts, the description counter, the facility rule and its words and pictures): $out" eval 'case "$out" in *" ok, 0 bad") true ;; *) false ;; esac'
     else
@@ -1033,6 +1035,18 @@ leak=$(grep -rlE 'tools/lpatch|LEAFIA_OTHER_PROPS|prefill_dalvik|wipe_dalvik|\.j
 check "no code of this package in the other apps/ packages" [ -z "$leak" ]
 [ -n "$leak" ] && echo "$leak" | while IFS= read -r l; do echo "      $l"; done
 
+# 0.3.12: the car-code gate refuses a 4-character car id in a comment (0.3.11 shipped five in Lanes.java); it lives in the main tree, so the check needs it
+CCG=${JMK_MAIN_TREE:-/Users/jmk/dev/ioniq5-dev}/tools/jmk-autoplay-hud/car-code-gate.sh
+if [ -f "$CCG" ] && [ -f "$(dirname "$CCG")/car-code-known4.txt" ]; then
+    G4=$(mktemp -d); printf '// real messages of %s and %s\n' "4FH"B "IYX"I > "$G4/a.java"; mkdir "$G4/ok"; printf '// real messages of CARCODE23 and CARCODE24\n' > "$G4/ok/b.java"
+    check "0.3.12 car-code gate: a 4-character car id in a comment fails" eval '! bash "$CCG" "$G4" >/dev/null 2>&1'
+    check "0.3.12 car-code gate: the masked comment passes" bash "$CCG" "$G4/ok"
+    check "0.3.12 car-code gate: this tree's source has no 4-character car id" bash "$CCG" "$P/src"
+    check "0.3.12 car-code gate: this tree's tests have no 4-character car id" bash "$CCG" "$P/test"
+    rm -rf "$G4"
+else
+    echo "skip  0.3.12 car-code gate checks (the gate is in the main tree: set JMK_MAIN_TREE)"
+fi
 echo
 if [ $n_fail -eq 0 ]; then echo "all $n_ok passed"; exit 0; fi
 echo "$n_fail FAILED, $n_ok passed"; exit 1

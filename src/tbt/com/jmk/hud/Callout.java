@@ -10,7 +10,7 @@ import jmkhud.link.android.LocalSockets;
 /**
  * jmk-autoplay-hud (AGPL-3.0, as this package; JMK's own code). HUD DiPO bridge: at the point where Leafia starts the car hotspot it
  * asks a local JMK service (`jmk.core`) first and skips its own start when the service answers that it should (the hotspot is already
- * on or being started, or the car's settings keep it off) — readable in the public HUD source.
+ * on or being started, or the car's settings keep it off).
  */
 public final class Callout {
     private static final String TAG = "JMKHUD";
