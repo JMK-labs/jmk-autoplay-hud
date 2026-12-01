@@ -49,76 +49,7 @@ patch data is data; the binaries are listed below with their sources).
   HMG Leafia Plus: the `nq5` (Kia Sportage / Sportage Hybrid, US 260507) and `neev23_260903` (Hyundai Ioniq 5 US
   260903) patch sets and their `patches/cars` lines, unmodified (0.1.2). Its notice is kept as
   `LICENSES/UPSTREAM_NOTICE-gen5w-evergreen.md`; combined here under section 13 as above.
-  0.1.4: its universal patches (`patches/universal/`, unmodified) as the by-code profile `patches/bycode/us`.
-- **By-code profile `kr`** (`patches/bycode/kr`, 0.1.4): the `neev_kr` set's builds (Leafia Plus NEEV.KOR.03-r8.2,
-  above) keyed to the code inside each stock .odex instead of the .odex file, made by `src/mkbycode.py` (JMK's own,
-  AGPL-3.0) from that set and the Ioniq 5 Korea stock files: the same result code, for Korean head units whose apps
-  run the same code (K8 Hybrid Korea, first seen 2026-11-17). Only deltas and md5s; no stock file ships.
-- **By-code profile `krb`** (`patches/bycode/krb`, 2026-11-19): the `kr` profile's turn-by-turn builds keyed to the
-  code of Korean head units (Santa Fe TM facelift TMFL, Sonata DN8 / DN8 Hybrid, Avante Hybrid CN7HEV22, one Palisade LX2 firmware) whose
-  apps are Ioniq 5 Korea's app code dexopted against a framework with one `Message` / `WifiManager` method fewer (so
-  only quick-call vtable indices differ in the .odex); HKMC_Navi_ExSL's build also carries that framework's two string
-  IDs. 2026-11-20, the CarPlay bridge part: their PhoneProjection is the Tucson's stock code (`krt`) with other
-  ProGuard names and the Tucson's resources, so its bridge build is `krt`'s (Leafia's `neev_kr` bridge build with eight
-  drawable IDs changed), and HKMC_DiPO / Iap2ServerApp end at the `kr` profile's bridge builds. Only deltas and md5s;
-  no stock file ships. 0.1.17: also the turn-by-turn part of the cars of Leafia's `dl3hev` set (Kia K5, K5 Hybrid,
-  Sorento Hybrid, K7, Stinger, Niro Hybrid Korea V039): the same app code.
-- **By-code profile `krk`** (`patches/bycode/krk`, 0.1.20): `krb`'s lines word for word for the Kia Niro Hybrid Korea
-  (DEPEHEV V039), whose PhoneProjection is group B's code with K8's `android:id/topPanel` number; its PhoneProjection
-  bridge is `kra`'s build (Leafia's `neev_kr` bridge build with eight drawable IDs and topPanel changed). Compared with
-  JMK's own tools (AGPL-3.0). Only one delta and md5s; no stock file ships.
-- **By-code profile `kra`** (`patches/bycode/kra`, 2026-11-19): the `kr` profile for Korean K8, K8 Hybrid and Seltos
-  head units (GL3, GL3HEV, SP2PE V039.001.260902), whose apps run Ioniq 5 Korea's app code. Their PhoneProjection is
-  Ioniq 5 Korea's stock code as well, built with their own resource table, so its CarPlay bridge build is Leafia's
-  `neev_kr` bridge build with the same 12 constants changed: eight drawable IDs of their apk and the
-  `android:id/topPanel` of their framework. Only deltas and md5s; no stock file ships. `scripts/common.sh` uses the
-  by-code profile that fits the most parts.
-- **By-code profile `krt`** (`patches/bycode/krt`, 2026-11-19): the `kr` profile for Korean Tucson and Tucson Hybrid
-  (NX4, NX4HEV V039.001.260902). Their PhoneProjection is Ioniq 5 Korea's stock code built with the K8's resource
-  table (their framework keeps `android:id/topPanel` where the Ioniq 5 has it), so its CarPlay bridge build is Leafia's
-  `neev_kr` bridge build with eight drawable IDs (11 constants) changed. Only deltas and md5s; no stock file ships.
-- **By-code profile `krp`** (`patches/bycode/krp`, 2026-11-19): Korean Avante facelift and Avante N facelift (CN7PE,
-  CN7NPE V039.001.260902), whose apps are Ioniq 5 Korea's app code with other ProGuard names on the same framework
-  layout: every result is the `kr` profile's own build (PhoneProjection's the same bridge build as `krt`'s), reached
-  from their code. No receiver-library line: their libautoreceiver_infobank.so is another build. Only deltas and md5s.
-- **By-code profile `kre`** (`patches/bycode/kre`, 2026-11-19): Korean Kia EV6 (CVEV.KOR V039.001.260902), whose apps
-  are Ioniq 5 Korea's app code with other ProGuard names: GPM, DiPO, Navi and Iap2ServerApp end at the `kr` profile's
-  own builds; PhoneProjection's bridge build is `kr`'s with `android:id/topPanel` at their framework's number. Only
-  deltas and md5s; no stock file ships. No receiver-library line since 0.1.15 (2026-11-20): 0.1.7-0.1.14 carried `kr`'s
-  turn-by-turn hook moved to EV6's own library layout. That hook raises the Android Auto navigation protocol 1.4 -> 1.6
-  and parses messages 0x8006 / 0x8007, and an EV6 Korea owner had Android Auto dropping with Naver Map. EV6's library
-  now stays stock (turn-by-turn by the stock NextTurn path, as `krp` / `kri`), and an update puts a patched one back
-  to its stock copy.
-- **By-code profile `kri`** (`patches/bycode/kri`, 0.1.10, 2026-11-20): Korean Ioniq 6 (CEEV.KOR V039.001.260902).
-  Its HKMC_GPM, HKMC_DiPO and HKMC_Navi_ExSL run the Avante CN7 PE's code (`krp`), Iap2ServerApp the Ioniq 5's, and its
-  PhoneProjection is Ioniq 5 Korea's stock code with other ProGuard names, with the Ioniq 5's resources byte for byte:
-  every result is the `kr` profile's own build (PhoneProjection's Leafia's `neev_kr` bridge build itself). No
-  receiver-library line: its libautoreceiver_infobank.so is CN7 PE's build. Only deltas and md5s; no stock file ships.
-- **By-code profile `krg`** (`patches/bycode/krg`, 0.1.10, 2026-11-20): Korean Genesis G70 facelift (IKFL.KOR
-  V039.001.260902), whose apps and receiver library run Ioniq 5 Korea's code. Its PhoneProjection is Ioniq 5 Korea's
-  stock code built with its own resource table, so its CarPlay bridge build is Leafia's `neev_kr` bridge build with
-  eight drawable IDs (11 constants) set to its numbers. Only deltas and md5s; no stock file ships.
-- **By-code profile `krv`** (`patches/bycode/krv`, V037, 0.1.14): Hyundai Ioniq 5 Korea on the older firmware
-  NEEV.KOR.0000.V037.001.260319, whose apps are an older source revision of Ioniq 5 Korea's (another ProGuard run,
-  some methods changed or missing, dexopted against an older framework). Turn-by-turn only: each result is that car's
-  own stock code with the `kr` profile's turn-by-turn changes (Leafia's `neev_kr` build plus ours) ported onto it, made
-  by JMK's own tools (AGPL-3.0: deodex at the Dalvik field layout, the odex quick-call
-  slots checked against the Ioniq 5's code, the V037 classes put into the `kr` build under its names, per-member merge);
-  the receiver library is Ioniq 5 Korea's, so its line is `kr`'s. Only deltas and md5s; no stock file ships.
-- **By-code profiles `krc` and `krd`** (`patches/bycode/krc`, `patches/bycode/krd`, V035, 0.1.16): Kia Carnival KA4 and
-  Hyundai Tucson Hybrid NX4HEV Korea (`krc`, the same app code) and Kia K5 Hybrid DL3HEV Korea (`krd`) on the older
-  firmware .KOR.0000.V035.001.250507, whose apps are an older source revision still than V037's. Turn-by-turn only, made
-  as `krv`'s by the same JMK tools (AGPL-3.0): each result is that car's own stock
-  code with the `kr` profile's turn-by-turn changes (Leafia's `neev_kr` build plus ours) ported onto it. Iap2ServerApp
-  runs V037's code (`krc`: `krv`'s line; `krd`: its own delta to `krv`'s result). No receiver-library line (another build
-  of the library). Only deltas and md5s; no stock file ships.
-- **By-code profile `krm`** (`patches/bycode/krm`, V037, 0.1.18): Kia Sorento MQ4 Korea (and the Hyundai Grandeur IGPE
-  Korea, the same code) on the firmware .KOR.0000.V037.001.260319. Their apps are `krv`'s app code (the Ioniq 5 Korea
-  V037's) dexopted against another framework, with group B's core.odex and one `Message` / `UsbDevice` / `WifiManager`
-  method fewer, so only quick-call vtable indices differ in the .odex. Deodexed by the same JMK tools (AGPL-3.0), the plain code is `krv`'s byte for byte. Turn-by-turn only: HKMC_GPM and HKMC_DiPO
-  end at `krv`'s builds, Iap2ServerApp runs `krd`'s code (`krd`'s line), and HKMC_Navi_ExSL ends at `krv`'s build with
-  that framework's two string IDs. The receiver library is Ioniq 5 Korea's, so its line is `kr`'s. Only deltas and
-  md5s; no stock file ships.
+  0.1.4: its universal patches (`patches/universal/`, unmodified).
 - **An AGPL-3.0 Korean-firmware mod code base, near-turn fix (its 2.4.4 generation)**: the method of the
   0.1.11 near-turn fixes (put-off, jump-hold, the exit margin at the window edge and their constants: 50 m margin,
   100 m / 20 m jumps, 10 m rise within 500 ms), worked out from its car logs (Naver Map, KakaoNavi). Its code is not
@@ -209,17 +140,17 @@ and every patch checks the stock md5 (or the stock bytes, for a recipe) first.
   whose patches do not fit keeps (and reports) the earlier version's files. Free space is checked before the swap.
   The settings service checks the patched files at every boot (also when active). The log is capped; copies a
   cut-off swap left are removed.
-- 0.1.15: the by-code build reads its stock files only from verified stock copies: the copy in the backups when its
+- 0.1.15: the patched-file build reads its stock files only from verified stock copies: the copy in the backups when its
   md5 is the recorded stock one, the live file only when that is the stock one or when nothing of it was ever
   recorded. Before, a file an earlier version patched could be read as stock when the ownership record did not
   recognise it. The update then kept the earlier build for good, or kept our patched apk as the stock copy. The gate
   and the put-back now share one ownership rule.
-- 0.1.16: turn-by-turn on the Korean V035.001.250507 firmware (profiles `krc`, `krd`); no script change.
-- 0.1.17: `patches/known` (`src/mkknown.py`, JMK's own, AGPL-3.0) lists every result an earlier version wrote: ours()
+- 0.1.16: turn-by-turn on the Korean V035.001.250507 firmware; no script change.
+- 0.1.17: the list of known results (JMK's own, AGPL-3.0) lists every result an earlier version wrote: ours()
   counts those, so such a file is rebuilt from its verified stock copy (and is never read as a stock file). A fixed set
-  with a `superseded` file (`dl3hev`, Leafia's original K5 Hybrid build) is the fallback behind the by-code profiles,
-  so its cars get `krb`'s turn-by-turn builds.
-- 0.1.18: turn-by-turn on the Kia Sorento MQ4 Korea V037.001.260319 (profile `krm`, also the Grandeur IGPE V037); no
+  with a `superseded` file (`dl3hev`, Leafia's original K5 Hybrid build) is the fallback behind the patched-file builds,
+  so its cars get the turn-by-turn builds of the Korean Hyundai set.
+- 0.1.18: turn-by-turn on the Kia Sorento MQ4 Korea V037.001.260319 (also the Grandeur IGPE V037); no
   script change.
 - 0.1.11: the near-turn layout ("big picture") of the Korean GPM and DiPO bridge builds. A picture that went near
   stays near up to 50 m past Leafia's 457 m window (Android Auto and CarPlay: distance wobble at the edge flipped it).
@@ -235,8 +166,7 @@ and every patch checks the stock md5 (or the stock bytes, for a recipe) first.
 - 0.1.19: 안드로이드 오토·카플레이가 끊기거나 종료되면 계기판·HUD 길안내가 바로 사라집니다: the GPM and DiPO builds with
   our turn-by-turn code release the cluster / HUD guidance at the stock end of the projection session, and take
   `am broadcast -a com.jmk.hud.TBT_CLEAR` (root, system or shell) to release it by hand.
-- 0.1.20: 기아 니로 하이브리드에서 무선 카플레이 + 계기판 · HUD 길안내가 됩니다 (profile `krk`: `krb`'s builds and
-  `kra`'s PhoneProjection bridge build); no script change.
+- 0.1.20: 기아 니로 하이브리드에서 무선 카플레이 + 계기판 · HUD 길안내가 됩니다 ; no script change.
 - Only apps that are enabled are stopped for the file swap, and the same ones are started again (also by the
   settings service at boot, if a run died).
 - A status file for the JMK MAP menu (`/data/nemesis/jmk-autoplay-hud/status`) and a settings service that maps the

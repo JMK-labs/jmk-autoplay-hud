@@ -9,14 +9,15 @@ import java.lang.reflect.Method;
  * jmk-autoplay-hud 0.3.4 (AGPL-3.0, as this package; JMK's own code). The distance D from which a turn is drawn near (the "big picture" and the distance bar):
  * a fixed value the owner can set, or one that follows the speed. Near asks {@link #general()} for the window of an ordinary turn (the expressway rows keep their own).
  *
- * Settings (system properties, written by the settings service from the menu's config; nothing set = nothing changes):
- *   persist.gen5w.hud.ar.dist       fixed window, 50..1000 in steps of 10        default 350
- *   persist.gen5w.hud.ar.speed      1 = follow the speed, else fixed              default 0
- *   persist.gen5w.hud.ar.low.kmh    0..200 in steps of 5                          default 30     (at or below it: low.m)
- *   persist.gen5w.hud.ar.low.m      50..1000 in steps of 10                       default 300
- *   persist.gen5w.hud.ar.high.kmh   0..200 in steps of 5                          default 80     (at or above it: high.m)
- *   persist.gen5w.hud.ar.high.m     50..1000 in steps of 10                       default 1000
- * Between the two speeds the window grows in a straight line, rounded to 10 m. A value that is not valid is the default; low.kmh not under high.kmh = fixed.
+ * Settings (system properties, written by the settings service from the menu's config; nothing set = the defaults):
+ *   persist.gen5w.hud.ar.dist       the fixed window
+ *   persist.gen5w.hud.ar.speed      1 = follow the speed, else fixed
+ *   persist.gen5w.hud.ar.low.kmh    at or below this speed: low.m
+ *   persist.gen5w.hud.ar.low.m      the window at the low speed
+ *   persist.gen5w.hud.ar.high.kmh   at or above this speed: high.m
+ *   persist.gen5w.hud.ar.high.m     the window at the high speed
+ * The ranges, the steps and the defaults of these settings come from the local JMK service ({@link Vals}, slot s); without that slot the stock window of Near is used and the settings
+ * are not looked at. Between the two speeds the window grows in a straight line, rounded to the window step. A value that is not valid is the default; low.kmh not under high.kmh = fixed.
  *
  * The speed is read from the head unit's system service (com.hkmc.micom.ISystemService.getVehicleSpeed, km/h) by one thread of its own, once a second, only
  * while a window was asked for in the last 15 s; it ends by itself. No reading yet, or one that fails = the fixed window.
@@ -27,7 +28,6 @@ import java.lang.reflect.Method;
  */
 public final class SpeedWindow {
     private static final String TAG = "JMKHUD";
-    static final int D_FIXED = 350, MIN_M = 50, MAX_M = 1000, LOW_KMH = 30, LOW_M = 300, HIGH_KMH = 80, HIGH_M = 1000, MAX_KMH = 200;
     static final long PROP_TTL_MS = 3000L, SAMPLE_MS = 1000L, IDLE_MS = 15000L, LOG_GAP_MS = 2000L;
 
     /** where the settings and the speed come from (the JVM tests put their own) */
@@ -41,7 +41,7 @@ public final class SpeedWindow {
     private static volatile Source source;
     private static final Object LOCK = new Object();
     private static long propAt = -PROP_TTL_MS * 2;
-    private static int fixed = D_FIXED, lowKmh = LOW_KMH, lowM = LOW_M, highKmh = HIGH_KMH, highM = HIGH_M;
+    private static int fixed, lowKmh, lowM, highKmh, highM;
     private static boolean follow;
     private static volatile int speed = -1;
     private static long usedAt = -IDLE_MS * 2;
@@ -60,16 +60,16 @@ public final class SpeedWindow {
     }
 
     // ------------------------------------------------------------------------------------------------ the rules
-    /** 50..1000 in steps of 10, else the default */
-    static int parseMeters(String s, int def) {
+    /** within the slot's range of metres and on its step, else the default */
+    static int parseMeters(Vals.S sl, String s, int def) {
         int v = num(s);
-        return v >= MIN_M && v <= MAX_M && v % 10 == 0 ? v : def;
+        return v >= sl.min && v <= sl.max && v % sl.step == 0 ? v : def;
     }
 
-    /** 0..200 in steps of 5, else the default */
-    static int parseKmh(String s, int def) {
+    /** within the slot's range of km/h and on its step, else the default */
+    static int parseKmh(Vals.S sl, String s, int def) {
         int v = num(s);
-        return v >= 0 && v <= MAX_KMH && v % 5 == 0 ? v : def;
+        return v >= 0 && v <= sl.maxKmh && v % sl.kmhStep == 0 ? v : def;
     }
 
     private static int num(String s) {
@@ -80,26 +80,28 @@ public final class SpeedWindow {
         }
     }
 
-    /** the window for a speed: low.m up to low.kmh, high.m from high.kmh, a straight line between, rounded to 10 m, 50..1000 */
-    static int interpolate(int kmh, int lowKmh, int lowM, int highKmh, int highM) {
+    /** the window for a speed: low.m up to low.kmh, high.m from high.kmh, a straight line between, rounded to the window step, within the slot's range */
+    static int interpolate(Vals.S sl, int kmh, int lowKmh, int lowM, int highKmh, int highM) {
         if (kmh <= lowKmh) return lowM;
         if (kmh >= highKmh) return highM;
         long num = (long) lowM * (highKmh - lowKmh) + (long) (highM - lowM) * (kmh - lowKmh);
         long den = (long) (highKmh - lowKmh);
         int m = (int) ((num + den / 2) / den);          // rounded to the metre ...
-        m = (m + 5) / 10 * 10;                          // ... and to 10 m
-        return Math.max(MIN_M, Math.min(MAX_M, m));
+        m = (m + sl.step / 2) / sl.step * sl.step;     // ... and to the window step
+        return Math.max(sl.min, Math.min(sl.max, m));
     }
 
     // ------------------------------------------------------------------------------------------------ the one entry
     /** the window (m) of an ordinary turn: the fixed one, or the one for the speed now */
     public static int general() {
         try {
+            Vals.S sl = Vals.s();
+            if (sl == null) return Near.D_GENERAL;     // no slot: the stock window, the settings are not looked at
             long t = now();
             boolean sp;
             int f, lk, lm, hk, hm;
             synchronized (LOCK) {
-                if (t - propAt >= PROP_TTL_MS) load(t);
+                if (t - propAt >= PROP_TTL_MS) load(t, sl);
                 sp = follow;
                 f = fixed;
                 lk = lowKmh;
@@ -112,20 +114,20 @@ public final class SpeedWindow {
             startSampler(t);
             int v = speed;
             if (v < 0) return note(f, -1, t);
-            return note(interpolate(v, lk, lm, hk, hm), v, t);
+            return note(interpolate(sl, v, lk, lm, hk, hm), v, t);
         } catch (Throwable x) {
-            return D_FIXED;
+            return Near.D_GENERAL;
         }
     }
 
-    private static void load(long t) {
+    private static void load(long t, Vals.S sl) {
         propAt = t;
         Source s = source();
-        fixed = parseMeters(s.prop("persist.gen5w.hud.ar.dist"), D_FIXED);
-        int lk = parseKmh(s.prop("persist.gen5w.hud.ar.low.kmh"), LOW_KMH);
-        int hk = parseKmh(s.prop("persist.gen5w.hud.ar.high.kmh"), HIGH_KMH);
-        lowM = parseMeters(s.prop("persist.gen5w.hud.ar.low.m"), LOW_M);
-        highM = parseMeters(s.prop("persist.gen5w.hud.ar.high.m"), HIGH_M);
+        fixed = parseMeters(sl, s.prop("persist.gen5w.hud.ar.dist"), sl.fixed);
+        int lk = parseKmh(sl, s.prop("persist.gen5w.hud.ar.low.kmh"), sl.lowKmh);
+        int hk = parseKmh(sl, s.prop("persist.gen5w.hud.ar.high.kmh"), sl.highKmh);
+        lowM = parseMeters(sl, s.prop("persist.gen5w.hud.ar.low.m"), sl.lowM);
+        highM = parseMeters(sl, s.prop("persist.gen5w.hud.ar.high.m"), sl.highM);
         lowKmh = lk;
         highKmh = hk;
         follow = "1".equals(s.prop("persist.gen5w.hud.ar.speed")) && lk < hk;
@@ -283,11 +285,11 @@ public final class SpeedWindow {
         synchronized (LOCK) {
             source = s;
             propAt = -PROP_TTL_MS * 2;
-            fixed = D_FIXED;
-            lowKmh = LOW_KMH;
-            lowM = LOW_M;
-            highKmh = HIGH_KMH;
-            highM = HIGH_M;
+            fixed = 0;
+            lowKmh = 0;
+            lowM = 0;
+            highKmh = 0;
+            highM = 0;
             follow = false;
             speed = -1;
             usedAt = -IDLE_MS * 2;

@@ -27,50 +27,61 @@ public final class AaConnTest {
 
     static final Map<String, String> P = new HashMap<String, String>();
 
+    /** slot a with arbitrary values: width, the stock density of that configuration, the density to use (0 = leave), the wireless mode, two channels, the frame floor, the frames to use (0 = leave) */
+    static final String A_ON = "1;777;310;260;5;8,17;11;29", A_NONE = "1;777;310;0;5;8,17;11;0";
+    static final Vals.A A0 = Vals.parseA(A_ON);
+
+    static void setA(String v) { P.put(Vals.NAMES[0], v); Vals.forget(); }
+
     public static void main(String[] a) {
-        AaConn.prop = new AaConn.Prop() { public String get(String k) { String v = P.get(k); return v == null ? "" : v; } };
-        check("dpi: the five listed values (0.3.7: 195 added, 200 kept for an older AutoPlay)", AaConn.dpi("240") == 240 && AaConn.dpi("216") == 216 && AaConn.dpi("200") == 200 && AaConn.dpi("195") == 195 && AaConn.dpi("180") == 180);
-        check("dpi: anything else is none (-1)", AaConn.dpi("") == -1 && AaConn.dpi(null) == -1 && AaConn.dpi("160") == -1 && AaConn.dpi("2160") == -1 && AaConn.dpi("abc") == -1 && AaConn.dpi("0") == -1 && AaConn.dpi("-240") == -1 && AaConn.dpi("190") == -1 && AaConn.dpi("1950") == -1 && AaConn.dpi("19") == -1);
-        check("dpi: spaces around a listed value are fine", AaConn.dpi(" 216 ") == 216);
-        check("pickDpi: the 1920-wide stock-240 configuration takes a listed value", AaConn.pickDpi(1920, 240, 216) == 216 && AaConn.pickDpi(1920, 240, 195) == 195 && AaConn.pickDpi(1920, 240, 180) == 180);
-        check("pickDpi: asked 240 or nothing leaves 240", AaConn.pickDpi(1920, 240, 240) == 240 && AaConn.pickDpi(1920, 240, -1) == 240);
-        check("pickDpi: every other configuration stays (1240 x 720, 800 x 465 at 160, 1280 x 480 at 160, 1920 at 160)",
-                AaConn.pickDpi(1240, 240, 216) == 240 && AaConn.pickDpi(800, 160, 216) == 160 && AaConn.pickDpi(1280, 160, 200) == 160 && AaConn.pickDpi(1920, 160, 200) == 160);
-        check("pickFrames: off is stock; on = 36 for channel 4 / 20 of a wireless session", AaConn.pickFrames(2, 4, 24, false) == 24 && AaConn.pickFrames(2, 4, 24, true) == 36 && AaConn.pickFrames(2, 20, 24, true) == 36);
-        check("pickFrames: wired, other channels and a stock number under 24 stay", AaConn.pickFrames(0, 4, 24, true) == 24 && AaConn.pickFrames(2, 1, 24, true) == 24 && AaConn.pickFrames(2, 4, 12, true) == 12);
+        Vals.prop = new Vals.Prop() { public String get(String k) { String v = P.get(k); return v == null ? "" : v; } };
+        check("the slot a is read", A0 != null && A0.width == 777 && A0.stockDpi == 310 && A0.dpi == 260 && A0.mode == 5 && A0.ch0 == 8 && A0.ch1 == 17 && A0.floor == 11 && A0.frames == 29);
+        check("pickDpi: the wide stock-density configuration takes the density asked for", AaConn.pickDpi(A0, 777, 310, 260) == 260 && AaConn.pickDpi(A0, 777, 310, 200) == 200);
+        check("pickDpi: asked the stock density or nothing leaves it", AaConn.pickDpi(A0, 777, 310, -1) == 310 && AaConn.pickDpi(A0, 777, 310, 0) == 310);
+        check("pickDpi: every other configuration stays (other width, other density)", AaConn.pickDpi(A0, 640, 310, 260) == 310 && AaConn.pickDpi(A0, 777, 160, 260) == 160 && AaConn.pickDpi(A0, 400, 120, 260) == 120);
+        check("pickDpi: no slot: nothing changes", AaConn.pickDpi(null, 777, 310, 260) == 310);
+        check("pickFrames: off is stock; on = the slot's frames for its two channels of its wireless mode", AaConn.pickFrames(A0, 5, 8, 12, false) == 12 && AaConn.pickFrames(A0, 5, 8, 12, true) == 29 && AaConn.pickFrames(A0, 5, 17, 12, true) == 29);
+        check("pickFrames: another mode, another channel and a stock number under the floor stay", AaConn.pickFrames(A0, 0, 8, 12, true) == 12 && AaConn.pickFrames(A0, 5, 3, 12, true) == 12 && AaConn.pickFrames(A0, 5, 8, 10, true) == 10);
+        check("pickFrames: a slot with no frames, or none, stays", AaConn.pickFrames(Vals.parseA(A_NONE), 5, 8, 12, true) == 12 && AaConn.pickFrames(null, 5, 8, 12, true) == 12);
 
         AaConn.reset();
+        setA(A_NONE);
         String o = err(new Runnable() { public void run() { AaConn.connect(); } });
-        check("connect with nothing set: start dpi=- buf=0, seq and pid", o.contains("EVT aa-conn what=start dpi=- buf=0 seq=") && o.contains("pid=4242"));
-        o = err(new Runnable() { public void run() { check("density with nothing set: 240", AaConn.density(1920, 720, 240) == 240); } });
-        check("  the wide configuration is counted once: val=240 asked=- w=1920", o.contains("EVT aa-conn what=dpi val=240 asked=- w=1920"));
-        o = err(new Runnable() { public void run() { AaConn.density(1920, 720, 240); AaConn.density(800, 465, 160); AaConn.density(1240, 720, 240); } });
-        check("  not again in the same connection, and no line for the other configurations", !o.contains("EVT"));
+        check("connect with nothing asked: start dpi=- buf=0, seq and pid", o.contains("EVT aa-conn what=start dpi=- buf=0 seq=") && o.contains("pid=4242"));
+        o = err(new Runnable() { public void run() { check("density with nothing asked: as it was", AaConn.density(777, 720, 310) == 310); } });
+        check("  the wide configuration is counted once: val=310 asked=- w=777", o.contains("EVT aa-conn what=dpi val=310 asked=- w=777"));
+        o = err(new Runnable() { public void run() { AaConn.density(777, 720, 310); AaConn.density(640, 465, 160); AaConn.density(1000, 720, 310); } });
+        check("  not again in the same connection, and no line for the other configurations", !o.contains("EVT aa-conn"));
 
-        P.put("persist.gen5w.aa.dpi", "216"); P.put("persist.gen5w.aa.buf", "1");
+        setA(A_ON);
         o = err(new Runnable() { public void run() { AaConn.connect(); } });
-        check("connect with dpi 216 and buf 1: start dpi=216 buf=1", o.contains("what=start dpi=216 buf=1"));
+        check("connect with a density and frames asked: start dpi=260 buf=1", o.contains("what=start dpi=260 buf=1"));
         o = err(new Runnable() { public void run() {
-            check("density: 1920 x 240 -> 216", AaConn.density(1920, 720, 240) == 216);
-            check("density: 800 x 160 stays 160", AaConn.density(800, 465, 160) == 160);
-            check("density: 1240 x 240 stays 240 (no 1920-wide screen type)", AaConn.density(1240, 720, 240) == 240);
+            check("density: the wide configuration takes 260", AaConn.density(777, 720, 310) == 260);
+            check("density: another configuration stays", AaConn.density(640, 465, 160) == 160);
+            check("density: another width stays", AaConn.density(1000, 720, 310) == 310);
         } });
-        check("  one line for the wide configuration: val=216 asked=216", o.contains("what=dpi val=216 asked=216 w=1920") && o.indexOf("what=dpi") == o.lastIndexOf("what=dpi"));
-        final Sink wireless = new Sink(new Rx(2)), wired = new Sink(new Rx(0));
-        o = err(new Runnable() { public void run() { check("frames: wireless media 4 -> 36", AaConn.frames(wireless, 4, 24) == 36); AaConn.frames(wireless, 4, 24); check("frames: channel 20 -> 36", AaConn.frames(wireless, 20, 24) == 36); } });
-        check("  one line per channel and connection: val=36 asked=1 ch=4 mode=2, and ch=20", o.contains("what=buf val=36 asked=1 ch=4 mode=2") && o.contains("ch=20 mode=2") && o.indexOf("ch=4 ") == o.lastIndexOf("ch=4 "));
-        err(new Runnable() { public void run() { check("frames: wired stays 24", AaConn.frames(wired, 4, 24) == 24); check("frames: voice channel stays 24", AaConn.frames(wireless, 1, 24) == 24); } });
-        err(new Runnable() { public void run() { check("frames: a sink without the fields = mode 0 = stock", AaConn.frames(new Object(), 4, 24) == 24); check("frames: null sink = stock", AaConn.frames(null, 4, 24) == 24); } });
-        o = err(new Runnable() { public void run() { AaConn.connect(); AaConn.frames(wireless, 4, 24); AaConn.density(1920, 720, 240); } });
-        check("a new connection counts its channel and its wide configuration again", o.contains("what=buf val=36") && o.contains("what=dpi val=216"));
+        check("  one line for the wide configuration: val=260 asked=260", o.contains("what=dpi val=260 asked=260 w=777") && o.indexOf("what=dpi") == o.lastIndexOf("what=dpi"));
+        final Sink wireless = new Sink(new Rx(5)), wired = new Sink(new Rx(0));
+        o = err(new Runnable() { public void run() { check("frames: the slot's first channel", AaConn.frames(wireless, 8, 12) == 29); AaConn.frames(wireless, 8, 12); check("frames: the second channel", AaConn.frames(wireless, 17, 12) == 29); } });
+        check("  one line per channel and connection: val=29 asked=1 ch=8 mode=5, and ch=17", o.contains("what=buf val=29 asked=1 ch=8 mode=5") && o.contains("ch=17 mode=5") && o.indexOf("ch=8 ") == o.lastIndexOf("ch=8 "));
+        err(new Runnable() { public void run() { check("frames: another mode stays", AaConn.frames(wired, 8, 12) == 12); check("frames: another channel stays", AaConn.frames(wireless, 3, 12) == 12); } });
+        err(new Runnable() { public void run() { check("frames: a sink without the fields = mode 0 = stock", AaConn.frames(new Object(), 8, 12) == 12); check("frames: null sink = stock", AaConn.frames(null, 8, 12) == 12); } });
+        o = err(new Runnable() { public void run() { AaConn.connect(); AaConn.frames(wireless, 8, 12); AaConn.density(777, 720, 310); } });
+        check("a new connection counts its channel and its wide configuration again", o.contains("what=buf val=29") && o.contains("what=dpi val=260"));
 
-        P.put("persist.gen5w.aa.dpi", "999"); P.put("persist.gen5w.aa.buf", "yes");
-        err(new Runnable() { public void run() { AaConn.connect(); } });
-        err(new Runnable() { public void run() { check("odd values: density stock", AaConn.density(1920, 720, 240) == 240); check("odd values: frames stock", AaConn.frames(wireless, 4, 24) == 24); } });
-        AaConn.reset(); P.put("persist.gen5w.aa.dpi", "200"); P.put("persist.gen5w.aa.buf", "");
-        err(new Runnable() { public void run() { check("no connect() yet: the properties are read at the first use", AaConn.density(1920, 720, 240) == 200); } });
-        AaConn.reset(); P.put("persist.gen5w.aa.dpi", "195"); P.put("persist.gen5w.aa.buf", "");
-        err(new Runnable() { public void run() { check("the property 195 reaches the 1920-wide configuration (0.3.7)", AaConn.density(1920, 720, 240) == 195 && AaConn.density(1240, 720, 160) == 160); } });
+        // slots that are not usable: nothing changes, nothing is counted
+        String[] bad = { "", "2;777;310;260;5;8,17;11;29", "1;777;310;260;5;8,17;11", "1;777;310;260;5;8,17;11;29;1", "1;0;310;260;5;8,17;11;29", "1;777;0;260;5;8,17;11;29", "1;777;310;400;5;8,17;11;29", "1;777;310;260;5;8;11;29", "1;777;310;260;5;8,17;0;29", "1;777;310;260;5;8,17;11;5", "1;777;310;-1;5;8,17;11;29", "1;777;310;26a;5;8,17;11;29" };
+        boolean allOff = true;
+        for (int i = 0; i < bad.length; i++) { AaConn.reset(); setA(bad[i]); if (Vals.a() != null) { allOff = false; System.out.println("not off: " + bad[i]); } }
+        check("a slot a that is empty, of another format, with a wrong number of fields, a density over the stock one, one channel, no floor, frames under the floor or a field that is not a number: not there", allOff);
+        AaConn.reset(); setA("");
+        err(new Runnable() { public void run() { check("no slot: density stock", AaConn.density(777, 720, 310) == 310); check("no slot: frames stock", AaConn.frames(wireless, 8, 12) == 12); } });
+        AaConn.reset(); setA(A_ON);
+        err(new Runnable() { public void run() { check("no connect() yet: the slot is read at the first use", AaConn.density(777, 720, 310) == 260); } });
+        char[] longv = new char[92]; java.util.Arrays.fill(longv, '1');
+        AaConn.reset(); P.put(Vals.NAMES[0], new String(longv)); Vals.forget();
+        check("a value of more characters than a property holds is not there", Vals.a() == null);
         System.out.println(fails == 0 ? "aaconn: passed" : "aaconn: FAILED " + fails);
         System.exit(fails == 0 ? 0 : 1);
     }

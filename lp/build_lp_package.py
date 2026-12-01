@@ -1,80 +1,121 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud, NEMESIS 1.17 LivePatch build: a deterministic ZIP from lp/package/ plus the Korean by-code profiles of ../package/ (AGPL-3.0, see LICENSE).
+"""jmk-autoplay-hud, NEMESIS 1.17 LivePatch build: a deterministic ZIP from lp/package/ (AGPL-3.0, see LICENSE).
 
     python3 lp/build_lp_package.py            # dist/test/jmk-autoplay-hud-<v>-lp.zip   (a test build)
     python3 lp/build_lp_package.py --release  # dist/release/jmk-autoplay-hud-<v>.zip, the same bytes (release.sh)
 
 A test build never goes to dist/release and is never published from here; the release form is what release.sh makes. Same inputs and the same built date
 (JMK_BUILT_DATE=YYYY-MM-DD, default today) give the same bytes. Nothing is obfuscated: the zip is the source.
-Ships: the Korean profiles (kr*) with only the patches their manifests name, the four CarPlay library recipes (the lane recipe for libiap2session.so, gated on one md5; no converter recipe, no libev6aac.so),
+Ships: the patch data (tools/p/<name>, with the one-line set id tools/p/set), the four CarPlay library recipes (the lane recipe for libiap2session.so, gated on one md5; no converter recipe, no libev6aac.so),
 tools/hud-step + lpatch, the legacy restore, the sources the legacy zip carries. NEMESIS.data's [patch.N] sections and migrate.meta are written here.
 """
-import hashlib, os, re, sys, zipfile
+import datetime, hashlib, os, re, sys, zipfile
 from pathlib import Path
 
 LP = Path(__file__).resolve().parent
 PROJECT = LP.parent
-sys.path.insert(0, str(PROJECT))
-import build_nemesis_package as legacy      # TOP_FILES (the source files that ride along), built_stamp, field
 
 PKG = LP / 'package'
-OLD = PROJECT / 'package'
+RECIPES_DIR = LP / 'recipes'     # the four CarPlay library recipes (data; the zip carries them as tools/recipes/<id>.recipe)
+TOP_FILES = ('LICENSE', 'NOTICE.md', 'README.md', 'src/jmkhud/CodeSum.java', 'src/build-codesum.sh',   # 0.1.3: tools/codesum.jar's source rides along
+             # 0.1.11: the source of the GPM / DiPO near-turn change (our class and the hooks on Leafia's code)
+             'src/tbt/com/jmk/hud/Near.java', 'src/tbt/near-hooks.diff', 'src/tbt/build.sh',
+             # 0.1.13: the DiPO wireless iAP2 fix (applied by src/tbt/build.sh)
+             'src/tbt/wireless-iap2.diff',
+             # 0.1.18: the DiPO bridge CarPlay-channel iAP2 resume (applied by src/tbt/build.sh)
+             'src/tbt/cp-iap-resume.diff',
+             # 0.1.19: the turn-by-turn release at the session's end + the com.jmk.hud.TBT_CLEAR receiver
+             'src/tbt/com/jmk/hud/TbtClear.java', 'src/tbt/stubs/com/hkmc/cluster/NavigationCluster.java',
+             'src/tbt/tbt-clear.py', 'src/tbt/clear.sh',
+             # 0.1.22: the CarPlay bridge's iPhone check (applied by src/tbt/apple.sh)
+             'src/tbt/com/jmk/hud/Apple.java', 'src/tbt/apple.py', 'src/tbt/apple.sh',
+             # 0.1.29: the CarPlay lane values (applied by src/tbt/lanes.sh)
+             'src/tbt/com/jmk/hud/Lanes.java', 'src/tbt/lanes.py', 'src/tbt/lanes.sh', 'src/tbt/stubs/com/leafia/kr/LeafiaLane.java',
+             # 0.3.3: the CarPlay lane message arrives raw; its decoder (applied by src/tbt/rawlanes.sh)
+             'src/tbt/com/jmk/hud/RawLanes.java', 'src/tbt/rawlanes.py', 'src/tbt/rawlanes.sh', 'src/tbt/stubs/com/tcc/iap2/Iap2NotiMsg.java',
+             # 0.1.33: the cluster near-turn distance bar from the phone's guidance (applied by src/tbt/bar.sh; Near.java
+             # here replaces the 0.1.11 class of src/tbt/com/jmk/hud)
+             'src/tbt/bar/com/jmk/hud/Near.java', 'src/tbt/bar/com/jmk/hud/Bar.java',
+             'src/tbt/bar/com/jmk/hud/BarOut.java', 'src/tbt/bar/com/jmk/hud/NaviBar.java', 'src/tbt/bar.py', 'src/tbt/bar.sh',
+             # 0.1.34: the turn pictures as the stock Korean navigation draws them (applied by src/tbt/turns.sh)
+             'src/tbt/turns/com/jmk/hud/Turns.java', 'src/tbt/turns/com/jmk/hud/TurnsOut.java', 'src/tbt/turns.py', 'src/tbt/turns.sh',
+             # 0.1.36: the stock CarPlay table numbers back in the turn-by-turn-only DiPO builds (src/tbt/cpstock.sh)
+             'src/tbt/cpstock.py', 'src/tbt/cpstock.sh',
+             # 0.2.0: the DiPO bridge asks the local JMK service before it starts the car hotspot (applied by src/tbt/callout.sh);
+             # src/callout/ is the client library copy (JMK's own, AGPL-3.0 compatible)
+             'src/tbt/com/jmk/hud/Callout.java', 'src/tbt/callout.py', 'src/tbt/callout.sh',
+             # 0.2.2: Android Auto guidance is not switched off by silence (guide.sh), the length of the texts handed to the cluster goes into
+             # the log (textlog.sh)
+             'src/tbt/guide.py', 'src/tbt/guide.sh', 'src/tbt/textlog.py', 'src/tbt/textlog.sh', 'src/tbt/com/jmk/hud/TextLog.java',
+             # 0.2.4: CarPlay guidance not ended by silence, each blank of the cluster's turn-by-turn named in the log (cpend.sh)
+             'src/tbt/cpend.py', 'src/tbt/cpend.sh', 'src/tbt/evt.py', 'src/tbt/evt.sh', 'src/tbt/com/jmk/hud/EndLog.java', 'src/tbt/com/jmk/hud/Evt.java', 'src/tbt/com/jmk/hud/Keep.java',
+             # 0.2.6: wireless CarPlay keeps the phone's Bluetooth connected (btkeep.sh)
+             'src/tbt/btkeep.py', 'src/tbt/btkeep.sh', 'src/tbt/com/jmk/hud/BtKeep.java',
+             'src/callout/jmkhud/link/Gate.java', 'src/callout/jmkhud/link/Lex.java', 'src/callout/jmkhud/link/Clock.java',
+             'src/callout/jmkhud/link/Frame.java', 'src/callout/jmkhud/link/Helper.java',
+             'src/callout/jmkhud/link/HookClient.java', 'src/callout/jmkhud/link/Log.java',
+             'src/callout/jmkhud/link/Transport.java', 'src/callout/jmkhud/link/Wire.java',
+             'src/callout/jmkhud/link/ReadTimeout.java', 'src/callout/jmkhud/link/android/LocalSockets.java')
+
+def field(text, key):
+    m = re.search(r'^%s=(.*)$' % re.escape(key), text, re.M)
+    return m.group(1).strip().strip('"') if m else ''
+
+
+def built_stamp(data):
+    """NEMESIS.data plus a '# built=YYYY-MM-DD' comment: the MAP menu's ABOUT screen shows it."""
+    text = data.decode('utf-8')
+    if '\n# built=' in text:
+        return data
+    day = os.environ.get('JMK_BUILT_DATE') or datetime.date.today().isoformat()
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day):
+        raise SystemExit('JMK_BUILT_DATE must be YYYY-MM-DD')
+    return (text.rstrip('\n') + '\n# built=' + day + '\n').encode('utf-8')
+
 FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '0.3.16'    # this build's version
+LP_VERSION = '0.3.18'    # this build's version
 LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
 
 
-def profiles():
-    """Every Korean by-code profile (kr*): name -> list of manifest rows [part, kind, name, code md5, patch, result md5]."""
-    out = {}
-    for d in sorted((OLD / 'patches' / 'bycode').iterdir()):
-        if d.is_dir() and d.name.startswith('kr') and (d / 'manifest').is_file():
-            rows = []
-            for line in (d / 'manifest').read_text().splitlines():
-                w = line.split()
-                if len(w) == 6 and w[0] in ('2_tbt', '3_bridge') and w[1] in ('app', 'file'):
-                    rows.append(w)
-            out[d.name] = rows
-    return out
-
-
 def recipe_lib(rid):
-    for line in (OLD / 'recipes' / (rid + '.recipe')).read_text().splitlines():
+    for line in (RECIPES_DIR / (rid + '.recipe')).read_text().splitlines():
         w = line.split()
         if w and w[0] == 'file':
             return w[1].rsplit('/', 1)[1]
     raise SystemExit('recipe %s names no file' % rid)
 
 
-def sections(profs):
-    apps, libs = [], []
-    for rows in profs.values():
-        for w in rows:
-            lst = apps if w[1] == 'app' else libs
-            if w[2] not in lst:
-                lst.append(w[2])
-    rlibs = []
-    for rid in RECIPES:
-        lib = recipe_lib(rid)
-        if lib not in rlibs:
-            rlibs.append(lib)
+def targets():
+    """lp/package/targets: the LivePatch steps' targets in the order of the [patch.N] sections: [kind, name, stop package or None]."""
+    out = []
+    for line in (PKG / 'targets').read_text(encoding='utf-8').splitlines():
+        w = line.split()
+        if w and not w[0].startswith('#'):
+            out.append([w[0], w[1], w[2] if len(w) > 2 else None])
+    return out
+
+
+def sections(tg):
     text, n = [], 0
 
     def add(target, args, stop=None):
         nonlocal n
         n += 1
         text.append('[patch.%d]\ntarget=%s\nengine=exec\ntool=tools/hud-step\nargs=%s\n%soptional=1\n' % (n, target, args, ('stop=%s\n' % stop) if stop else ''))
-    for a in apps:
-        add('/system/app/%s.odex' % a, 'odex %s' % a, STOP.get(a))
-    for l in libs:
-        add('/system/lib/%s' % l, 'lib %s' % l)
-    for l in rlibs:
-        add('/system/lib/%s' % l, 'recipes %s' % l)
-    return '\n'.join(text), apps, libs, rlibs
+    for kind, name, stop in tg:
+        if kind == 'app':
+            add('/system/app/%s.odex' % name, 'odex %s' % name, stop)
+        elif kind == 'lib':
+            add('/system/lib/%s' % name, 'lib %s' % name)
+        elif kind == 'recipes':
+            add('/system/lib/%s' % name, 'recipes %s' % name)
+        else:
+            raise SystemExit('lp/package/targets: %r' % kind)
+    return '\n'.join(text)
 
 
 def car_code_gate(entries):
@@ -105,44 +146,21 @@ def main():
     ver = os.environ.get('JMK_LP_VERSION', LP_VERSION)
     if not VERSION_RE.match(ver):
         raise SystemExit('version %r' % ver)
-    profs = profiles()
-    if not profs:
-        raise SystemExit('no Korean by-code profile')
-    sect, apps, libs, rlibs = sections(profs)
+    tg = targets()
+    sect = sections(tg)
     entries = {}
     for path in sorted(PKG.rglob('*')):
-        if not path.is_file() or path.name.startswith('.') or '__pycache__' in path.parts or path.name.endswith('.in'):
+        if not path.is_file() or path.name.startswith('.') or '__pycache__' in path.parts or path.name.endswith('.in') or path.relative_to(PKG).as_posix() == 'targets':   # targets: the builder's own input (NEMESIS.data carries it)
             continue
         entries[path.relative_to(PKG).as_posix()] = path.read_bytes()
     nem = data.replace('@VERSION@', ver).rstrip('\n') + '\n\n' + sect
-    if len(legacy.field(nem, 'short-desc')) > 64 or len(legacy.field(nem, 'detailed-desc')) > 256:
+    if len(field(nem, 'short-desc')) > 64 or len(field(nem, 'detailed-desc')) > 256:
         raise SystemExit('short-desc must be <= 64 and detailed-desc <= 256 characters')
-    entries['NEMESIS.data'] = legacy.built_stamp(nem.encode('utf-8'))
+    entries['NEMESIS.data'] = built_stamp(nem.encode('utf-8'))
     entries['migrate.meta'] = (PKG / 'migrate.meta.in').read_text().replace('@VERSION@', ver).replace('@LEGACY_BELOW@', LEGACY_BELOW).encode('utf-8')
-    # the Korean profiles: manifest + knobs, and only the patches the manifests name (paths are relative to patches/)
-    need = set()
-    for name, rows in profs.items():
-        for f in ('manifest', 'knobs'):
-            p = OLD / 'patches' / 'bycode' / name / f
-            if p.is_file():
-                entries['tools/patches/bycode/%s/%s' % (name, f)] = p.read_bytes()
-        for w in rows:
-            need.update(w[4].split('+'))   # 0.3.16: a line's patch may be a chain of pieces joined by +
-    for rel in sorted(need):
-        p = OLD / 'patches' / rel
-        if not p.is_file():
-            raise SystemExit('a manifest names a missing patch: %s' % rel)
-        entries['tools/patches/' + rel] = p.read_bytes()
-    jar = OLD / 'tools' / 'codesum.jar'     # the legacy HUD's code reader (src/build-codesum.sh builds it); the ARM lpatch has no odexdex
-    if not jar.is_file():
-        raise SystemExit('package/tools/codesum.jar is missing: run src/build-codesum.sh')
-    entries['tools/codesum.jar'] = jar.read_bytes()
-    entries['tools/patches/stock-untouched'] = (OLD / 'patches' / 'stock-untouched').read_bytes()   # 0.3.7: stock codes of an app no profile patches (hud-step unknown)
     for rid in RECIPES:
-        entries['tools/recipes/%s.recipe' % rid] = (OLD / 'recipes' / (rid + '.recipe')).read_bytes()
-    gates = [l for l in (OLD / 'recipes' / 'gates').read_text().splitlines() if l.startswith('#') or l.split()[:1] and l.split()[0] in RECIPES]
-    entries['tools/recipes/gates'] = ('\n'.join(gates) + '\n').encode('utf-8')
-    for name in legacy.TOP_FILES:
+        entries['tools/recipes/%s.recipe' % rid] = (RECIPES_DIR / (rid + '.recipe')).read_bytes()
+    for name in TOP_FILES:
         if not (PROJECT / name).is_file():
             raise SystemExit('missing ' + name)
         entries[name] = (PROJECT / name).read_bytes()
@@ -162,7 +180,7 @@ def main():
             info.create_system = 3
             z.writestr(info, entries[name])
     blob = out.read_bytes()
-    print('%s  %d bytes  %d files  profiles=%s  targets=%d' % (out, len(blob), len(entries), ','.join(profs), len(apps) + len(libs) + len(rlibs)))
+    print('%s  %d bytes  %d files  targets=%d' % (out, len(blob), len(entries), len(tg)))
     print('md5    ' + hashlib.md5(blob).hexdigest())
     print('sha256 ' + hashlib.sha256(blob).hexdigest())
 

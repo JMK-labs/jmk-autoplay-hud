@@ -1,8 +1,0 @@
-# by-code profile krx (2026-12-01): Hyundai Ioniq 5 Korea (NEEV.KOR.0000.V040.001.261103), the firmware V040 (build 2026-11-03), turn-by-turn only. Its HKMC_GPM, HKMC_DiPO and HKMC_Navi_ExSL are the car's own stock code with the kr profile's
-# turn-by-turn patch ported onto it (the kr build, V039 code + patch, with every class V040's stock code has differently put in, in the kr build's names; one GPM member merged by hand, see
-# PROCESS-FLOWS). Iap2ServerApp and PhoneProjection are left as they are (no 2_tbt Iap2 part: CarPlay guidance and the bridge are a later step); their stock codes are in stock-untouched.
-# <part> app <App> <md5 of the dex inside the stock .odex> <patch> <md5 of the result dex>
-# <part> file <library> <md5 of the stock library> <patch> <md5 of the result>
-2_tbt app HKMC_GPM 4c1561c95ca35e6121c2a4e2db1d1f85 bycode/krx/HKMC_GPM.2_tbt.pre.lpd+bycode/krw/HKMC_GPM.tbt.lpd+bycode/krx/HKMC_GPM.2_tbt.post.lpd 44e4ca517c04530866ece20781a599c7
-2_tbt app HKMC_DiPO 139229c5fc654499bef886f73385d9fe bycode/krx/HKMC_DiPO.tbt.lpd 4dba52810fe3704828b37fbe545fb6af
-2_tbt app HKMC_Navi_ExSL 57a24cbae3913b4b77f7a084158620dd bycode/krx/HKMC_Navi_ExSL.2_tbt.pre.lpd+bycode/krw/HKMC_Navi_ExSL.tbt.lpd 2be0a8fb89e58e328c4eacb1b7675150

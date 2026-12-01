@@ -1,4 +1,4 @@
-# results of this add-on (src/mkknown.py, apps/jmk-autoplay-hud): "<file> <md5>" of every rebuilt .apk of a fixed set and every
+# results of this add-on (apps/jmk-autoplay-hud): "<file> <md5>" of every rebuilt .apk of a fixed set and every
 # rebuilt library any version wrote; ours() counts a live file with one of these md5s as this package's.
 HKMC_DiPO.apk 0042851ef96244d6125f8f60c9d0b88b
 HKMC_DiPO.apk 00447fe4ec7b0f6c3cab38c0d7a944bf

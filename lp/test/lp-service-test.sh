@@ -16,7 +16,7 @@ printf '#!/bin/sh\n[ "$1" = check ] && echo "status=$LPSTATE"; exit 0\n' > "$WOR
 car() {   # car <name>: a fresh root and a package copy; $T $P
     T=$WORK/car.$1; P=$T/data/nemesis/apps/jmk-autoplay-hud; rm -rf "$T"
     mkdir -p "$P" "$T/system/xbin" "$T/system/lib" "$T/proc/sys/kernel/random" "$T/data/nemesis/apps/jmk-autoplay" "$T/data/local/tmp/jmk-autoplay-hud"
-    cp -R "$here/../package/." "$P/"; mkdir -p "$P/tools/patches/bycode/kr"; cp "$here/../../package/patches/bycode/kr/knobs" "$P/tools/patches/bycode/kr/"
+    cp -R "$here/../package/." "$P/"
     printf 'id=jmk-autoplay-hud\npackage-version=0.3.0\n' > "$P/NEMESIS.data"
     echo boot-A > "$T/proc/sys/kernel/random/boot_id"; : > "$T/props"; : > "$T/setprop.log"
     cat > "$P/tools/hud-step" <<'S'
@@ -33,7 +33,7 @@ S
 exit 0
 N
     chmod +x "$T/system/xbin/nemesis" "$P/tools/hud-step"; echo lib > "$T/system/lib/libCarPlayUtils.so"
-    export PROFILE_LINE="profile=kr parts=2_tbt 3_bridge apps=HKMC_GPM,HKMC_DiPO libs=libautoreceiver_infobank.so" LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex mounted\n/system/app/HKMC_DiPO.odex mounted\n/system/lib/libautoreceiver_infobank.so mounted' LPSTATE=NATIVE
+    export PROFILE_LINE="profile=p1 parts=a b apps=HKMC_GPM,HKMC_DiPO libs=libautoreceiver_infobank.so knobs=log lane_dist cp_lanes cp_keepbt ar_dist ar_speed ar_low_kmh ar_low_m ar_high_kmh ar_high_m turn_word via=stock" LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex mounted\n/system/app/HKMC_DiPO.odex mounted\n/system/lib/libautoreceiver_infobank.so mounted' LPSTATE=NATIVE
 }
 env_run() { env JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims JMK_LPATCH=$WORK/lpatch JMK_HUD_PKG=$P JMK_HUD_ONCE=1 "$@"; }
 post() { (cd "$P" && env_run sh ./scripts/postinstall.sh) > "$WORK/out" 2>&1; RC=$?; }
@@ -45,9 +45,10 @@ reason_has() { case "$(st reason)" in *"$1"*) return 0 ;; esac; return 1; }
 car a; post
 check "postinstall: exit 0" test $RC = 0
 check "postinstall: state=reboot" test "$(st state)" = reboot
-check "postinstall: set=kr" test "$(st set)" = kr
+check "postinstall: set=p1" test "$(st set)" = p1
 check "postinstall: installed mark" test -f "$T/data/nemesis/jmk-autoplay-hud/installed"
 check "postinstall: converter=native in the status" test "$(st converter)" = native
+check "postinstall: the status says which format of values this add-on reads (vals=1), the only trigger for the local JMK service" test "$(st vals)" = 1
 check "postinstall: knobs of the profile" test "$(st knobs)" = "log,lane_dist,cp_lanes,cp_keepbt,ar_dist,ar_speed,ar_low_kmh,ar_low_m,ar_high_kmh,ar_high_m,turn_word"
 check "postinstall: settings applied (log=1)" grep -q "persist.leafia.log=1" "$T/setprop.log"
 check "postinstall: cp_keepbt OFF by default (0.3.10: no config key = 0, the stock behaviour)" grep -q "persist.leafia.cp.keepbt=0" "$T/setprop.log"
@@ -74,7 +75,7 @@ check "stale=none: active again" test "$(st state)" = active
 export PROFILE_LINE="profile=none (the code could not be read)"; svc
 check "profile=none (the code could not be read): failed, not locked" test "$(st state)" = failed
 check "  the reason says the code could not be read" reason_has "stock apps could not be read (no answer, even after a retry)"
-export PROFILE_LINE="profile=kr parts=2_tbt 3_bridge apps=HKMC_GPM,HKMC_DiPO libs=libautoreceiver_infobank.so"; svc
+export PROFILE_LINE="profile=p1 parts=a b apps=HKMC_GPM,HKMC_DiPO libs=libautoreceiver_infobank.so knobs=log lane_dist cp_lanes cp_keepbt ar_dist ar_speed ar_low_kmh ar_low_m ar_high_kmh ar_high_m turn_word via=stock"; svc
 check "profile back: active" test "$(st state)" = active
 check "  a guide file of the old boot is ended when the service starts (0.3.6)" grep -qx "state=ended" "$T/data/nemesis/jmk-autoplay-hud/guide"
 check "  patched tags" test "$(st patched)" = "gpm,dipo,lib,core"
@@ -103,7 +104,7 @@ export PROFILE_LINE="profile=none (the stock could not be read)"; svc
 check "stock unreadable: failed, not locked" test "$(st state)" = failed
 check "  reason says the stock could not be read" bash -c "grep -q 'could not be read' <<< \"$(st reason)\""
 # safe mode
-export PROFILE_LINE="profile=kr parts=2_tbt apps=HKMC_GPM libs=" LPS=$'wrapper=1 safe=1'; : > "$T/setprop.log"; svc
+export PROFILE_LINE="profile=p1 parts=a apps=HKMC_GPM libs=" LPS=$'wrapper=1 safe=1'; : > "$T/setprop.log"; svc
 check "safe mode: failed with its reason" test "$(st state)" = failed
 check "  no settings written in safe mode" test ! -s "$T/setprop.log"
 # converter needed shows in the status
@@ -115,12 +116,12 @@ car b; post; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'cp_keepbt=1\
 echo boot-B > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "config: cp_keepbt=1 (the menu switch on) is written as 1" grep -q "persist.leafia.cp.keepbt=1" "$T/setprop.log"
 check "config: log=0 written" grep -q "persist.leafia.log=0" "$T/setprop.log"
-# 0.3.4: the near-turn window settings (the menu's keys -> persist.gen5w.hud.ar.*), valid values only, anything else the default
-car c; post; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'ar_dist=500\nar_speed=1\nar_low_kmh=40\nar_low_m=200\nar_high_kmh=32\nar_high_m=2000\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
+# 0.3.4: the near-turn window settings (the menu's keys -> persist.gen5w.hud.ar.*); 0.3.17: a whole number of up to four digits goes on as it is (the add-on judges the range with the values of the local JMK service), anything else is written as nothing
+car c; post; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'ar_dist=500\nar_speed=1\nar_low_kmh=40\nar_low_m=200\nar_high_kmh=32\nar_high_m=abc\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
 echo boot-C > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "ar config: a fixed 500 and the speed switch are written" grep -q "persist.gen5w.hud.ar.dist=500" "$T/setprop.log" && grep -q "persist.gen5w.hud.ar.speed=1" "$T/setprop.log"
 check "ar config: low 40 km/h and 200 m are written" grep -q "persist.gen5w.hud.ar.low.kmh=40" "$T/setprop.log" && grep -q "persist.gen5w.hud.ar.low.m=200" "$T/setprop.log"
-check "ar config: 32 km/h (not a step of 5) and 2000 m (over 1000) become the defaults 80 and 1000" grep -q "persist.gen5w.hud.ar.high.kmh=80" "$T/props" && grep -q "persist.gen5w.hud.ar.high.m=1000" "$T/props"
+check "ar config: a whole number of up to four digits is written as it is (32), a word is written as nothing" grep -q "persist.gen5w.hud.ar.high.kmh=32" "$T/props" && ! grep -q "persist.gen5w.hud.ar.high.m=[0-9a-z]" "$T/props"
 # uninstall
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1; check "preuninstall: exit 0" test $? = 0
 check "preuninstall: status gone" test ! -e "$T/data/nemesis/jmk-autoplay-hud/status"

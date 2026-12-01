@@ -7,22 +7,23 @@ ok() { echo "ok    $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL  $1${2:+: $2}"; FAILN=$((FAILN + 1)); }
 check() { local n=$1; shift; if "$@"; then ok "$n"; else fail "$n"; fi; }
 OUT=$(cd "$PROJECT" && JMK_BUILT_DATE=2026-11-28 python3 lp/build_lp_package.py 2>&1) || { echo "$OUT"; fail "build"; exit 1; }
-ZIP=$PROJECT/dist/test/jmk-autoplay-hud-0.3.16-lp.zip
+ZIP=$PROJECT/dist/test/jmk-autoplay-hud-0.3.18-lp.zip
 check "built and signed" test -f "$ZIP"
 OUT2=$(cd "$PROJECT" && JMK_BUILT_DATE=2026-11-28 python3 lp/build_lp_package.py 2>&1)
 check "deterministic (same sha twice)" test "$(echo "$OUT" | grep sha256)" = "$(echo "$OUT2" | grep sha256)"
 U=$WORK/u; mkdir -p "$U"; (cd "$U" && unzip -q "$ZIP")
 f() { [ -f "$U/$1" ]; }
-for x in NEMESIS.data migrate.meta scripts/legacy-restore.sh scripts/legacy-verify.sh scripts/converter-check.sh scripts/preflight.sh scripts/preinstall.sh scripts/postinstall.sh scripts/preuninstall.sh svc/hud.sh bin/launch.sh tools/hud-step tools/lpatch tools/codesum.jar tools/legacy-known tools/recipes/gates; do check "has $x" f "$x"; done
+for x in NEMESIS.data migrate.meta scripts/legacy-restore.sh scripts/legacy-verify.sh scripts/converter-check.sh scripts/preflight.sh scripts/preinstall.sh scripts/postinstall.sh scripts/preuninstall.sh svc/hud.sh bin/launch.sh tools/hud-step tools/lpatch tools/codesum.jar tools/legacy-known tools/legacy-table tools/p/set; do check "has $x" f "$x"; done
 check "no libev6aac.so" test -z "$(find "$U" -name 'libev6aac*')"
 check "no converter recipe in tools/" test ! -e "$U/tools/recipes/carplay-utils-converter.recipe"
-check "no non-Korean fixed set" bash -c "ls '$U/tools/patches' | grep -qxE 'neev|ev6|ev6_ca|nq5|neev23_260903|neev_ca|dl3hev|us' && exit 1; exit 0"
 check "no legacy common.sh / records code" test ! -e "$U/scripts/common.sh"
-check "only Korean profiles" bash -c "for d in '$U'/tools/patches/bycode/*; do case \${d##*/} in kr*) ;; *) exit 1 ;; esac; done"
-check "every manifest patch (each piece of a + chain) is in the zip" bash -c "cd '$U/tools/patches'; for m in bycode/*/manifest; do while read -r p k n c x w; do case \$p in 2_tbt|3_bridge) for f in \$(echo \$x | tr + ' '); do [ -f \"\$f\" ] || { echo missing \$f; exit 1; }; done ;; esac; done < \$m; done"
+check "no table, profile name, knob or manifest in the zip (they live in Wireless AutoPlay)" bash -c "[ ! -e '$U/tools/patches' ] && [ ! -e '$U/tools/recipes/gates' ] && [ -z \"\$(find '$U' -name manifest -o -name knobs -o -name stock-''untouched)\" ]"
+check "tools/p/set is one line (the table id)" bash -c "[ \$(grep -c . '$U/tools/p/set') = 1 ] && grep -qxE 'h[0-9]+' '$U/tools/p/set'"
+check "every patch file of tools/p is named by 12 hex of its own sha256" bash -c "cd '$U/tools/p'; for f in *; do [ \$f = set ] && continue; [ \${#f} = 12 ] && [ \$(python3 -c \"import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest()[:12])\" \$f) = \$f ] || { echo bad \$f; exit 1; }; done"
+check "tools/legacy-table is the frozen one (53 lines, pinned sha256, no V040 line)" bash -c "[ \$(grep -vc '^#' '$U/tools/legacy-table') = 53 ] && [ \$(shasum -a 256 '$U/tools/legacy-table' | cut -d' ' -f1) = e34306c8d97d879d6d597f6d1f9f13bc6c129caf29b05e0cc162b528e020aa7e ]"
 NEM=$U/NEMESIS.data
 check "os is Korean only" grep -q '^os="\*.KOR.\*"' "$NEM"
-check "depends has the LivePatch version, AutoPlay 0.6.10 or newer and the three refusals" grep -q '^depends="jmk-autoplay@>=0.6.10,usb-handler@>=1.17.1,!danpung,!enhanced.projection,!wireless.carplay.aa"' "$NEM"
+check "depends has the LivePatch version, AutoPlay 0.6.12 or newer and the three refusals" grep -q '^depends="jmk-autoplay@>=0.6.12,usb-handler@>=1.17.1,!danpung,!enhanced.projection,!wireless.carplay.aa"' "$NEM"
 check "9 patch sections (5 odex, infobank, core, audio, the lane lib)" test "$(grep -c '^\[patch\.' "$NEM")" = 9
 check "every patch section is an exec step of tools/hud-step and optional" bash -c "[ \$(grep -c '^tool=tools/hud-step' '$NEM') = 9 ] && [ \$(grep -c '^optional=1' '$NEM') = 9 ] && [ \$(grep -c '^engine=exec' '$NEM') = 9 ]"
 check "no [file.N] (no new file in /system)" bash -c "! grep -q '^\[file\.' '$NEM'"
@@ -37,7 +38,6 @@ sys.exit(0 if len(s)<=64 and len(d)<=256 else 1)"
 # (the words are written in pieces so this test does not trip the same sweep itself)
 PAT="dipo-""chain|chain-""step|step""2|private"" step|second"" step|private""/|screen-?re""sync|re""sync|persist\\.jmk|jmk\\.wi""fi|BUD""GET|brea""ker|skip=[01]|des""ign/"
 check "word sweep" bash -c "! grep -rIiE '$PAT' '$U' --exclude=LICENSE --exclude-dir=LICENSES --exclude-dir=src --exclude=README.md | grep -q ."
-# the tools folder of the built zip rebuilds the same files (real stock files, host lpatch)
-if JMK_LP_TOOLS="$U/tools" bash "$here/hud-step-test.sh" > "$WORK/hs.out" 2>&1; then check "hud-step from the built zip: all its checks" true; else check "hud-step from the built zip: all its checks" false; tail -5 "$WORK/hs.out"; fi
-grep -q "^skip" "$WORK/hs.out" && echo "      (hud-step from the built zip skipped: JMK_HS_STOCK / JMK_LHOST not set)"
+# the thin step of the built zip behaves as the source one (fake hud-ask: no table, no stock file)
+cp "$U/tools/hud-step" "$WORK/hs.zip"; check "hud-step of the zip is the one of the tree" cmp -s "$WORK/hs.zip" "$here/../package/tools/hud-step"
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

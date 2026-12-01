@@ -90,8 +90,7 @@ for SH in $SHELLS; do
     printf 'I/JMKHUD  ( 1697): EVT tbt-end why=session-end proj=cp seq=1 pid=1697\nI/JMKHUD  ( 1697): EVT tbt-end why=session-end proj=cp seq=2 pid=1697\n' > "$T/lines"
     mkdir -p "$T/data/nemesis/jmk-autoplay-hud"; : > "$T/data/nemesis/jmk-autoplay-hud/installed"
     printf '#!/bin/sh\n[ "$1 $2" = "livepatch status" ] && printf "wrapper=1 safe=0\\n/system/app/HKMC_DiPO.odex mounted\\n"\nexit 0\n' > "$T/system/xbin/nemesis"; chmod +x "$T/system/xbin/nemesis"
-    printf '#!/bin/sh\n[ "$1" = profile ] || exit 1\necho "profile=kr parts=2_tbt 3_bridge apps=HKMC_DiPO libs="\n' > "$P/tools/hud-step"; chmod +x "$P/tools/hud-step"
-    mkdir -p "$P/tools/patches/bycode/kr"; echo "log lane_dist cp_lanes cp_keepbt" > "$P/tools/patches/bycode/kr/knobs"
+    printf '#!/bin/sh\n[ "$1" = profile ] || exit 1\necho "profile=p1 parts=a b apps=HKMC_DiPO libs= knobs=log lane_dist cp_lanes cp_keepbt via=stock"\n' > "$P/tools/hud-step"; chmod +x "$P/tools/hud-step"
     env JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims JMK_HUD_PKG=$P JMK_HUD_ONCE=1 JMK_HUD_EVT_CMD="cat $T/lines" "$SH" "$P/svc/hud.sh" > "$WORK/out" 2>&1
     check "$SH: the service reads the reader's lines (ONCE with a command) and counts them" test "$(count 20261128 end.session-end.cp)" = 2
     check "$SH: the service wrote the pid file of the reader" test -f "$T/data/nemesis/jmk-autoplay-hud/evt.pid"
@@ -169,6 +168,12 @@ for SH in $SHELLS; do
     check "$SH: stale lane clears: two lines count, the repeated and the older line do not" test "$(count 20261128 lstale.cp)" = 2
     echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
     check "$SH: the daily reports of guidance seconds and stale clears" bash -c "grep -q '\"msg\":\"hud guidance: seconds\"' $OUT/jmk-autoplay-hud-hud-20261128-gdur.json && grep -qF 'proj=cp s=5' $OUT/jmk-autoplay-hud-hud-20261128-gdur.json && grep -qF 'proj=aa s=2' $OUT/jmk-autoplay-hud-hud-20261128-gdur.json && grep -q '\"msg\":\"cp lane: stale clears\"' $OUT/jmk-autoplay-hud-hud-20261128-lstale.json && grep -qF 'proj=cp n=2' $OUT/jmk-autoplay-hud-hud-20261128-lstale.json"
+    # 0.3.17: the value slots read (EVT vals): counted per slot and answer; a slot or answer that is not one counts nothing
+    car t6v; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
+    run $SH "evt_line 'I/JMKHUD  ( 1950): EVT vals slot=a got=1 seq=1 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT vals slot=a got=1 seq=2 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT vals slot=l got=0 seq=3 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT vals slot=q got=1 seq=4 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT vals slot=w got=2 seq=5 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT vals slot=x got=1 seq=6 pid=1950'"
+    check "$SH: vals counts by slot and answer (an unknown slot or answer: nothing)" test "$(count 20261128 vals.a.got1)" = 2 -a "$(count 20261128 vals.l.got0)" = 1 -a "$(count 20261128 vals.x.got1)" = 1 -a "$(ls "$EV/20261128" | grep -c '^vals')" = 3
+    echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
+    check "$SH: vals report: the exact msg and the slot got n lines" bash -c "grep -q '\"msg\":\"hud values: slots read\"' $OUT/jmk-autoplay-hud-hud-20261128-vals.json && grep -qF 'slot=a got=1 n=2' $OUT/jmk-autoplay-hud-hud-20261128-vals.json"
     # 0.3.4: the lengths of the texts handed to the cluster (the lines TextLog writes since 0.2.2): which lengths were seen per day
     car t7; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
     run $SH "evt_line 'I/JMKHUD  ( 2000): Text: turn chars=3 utf16=6 utf8=9'; evt_line 'I/JMKHUD  ( 2000): Text: turn chars=3 utf16=6 utf8=9'; evt_line 'I/JMKHUD  ( 2000): Text: dest chars=5 utf16=10 utf8=13'; evt_line 'I/JMKHUD  ( 2000): Text: other chars=5 utf16=10 utf8=13'; evt_line 'I/Other  ( 2000): Text: turn chars=9 utf16=18 utf8=27'; evt_line 'I/JMKHUD  ( 2000): Text: cross chars=x utf16=1 utf8=1'; evt_line 'I/JMKHUD  ( 2000): Text: hud chars=7 utf16=14 utf8=-1'"

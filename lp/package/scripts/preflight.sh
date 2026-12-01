@@ -1,9 +1,9 @@
 #!/system/bin/sh
-# jmk-autoplay-hud (AGPL-3.0): the migration's first step (migrate.meta preflight). JMK Wireless AutoPlay must be installed and at least 0.6.10 (the first build that drives the connector of 0.3.14).
-# Decided here, before the restore and the uninstall of a legacy HUD: NEMESIS would refuse the new HUD on the same rule (depends jmk-autoplay@>=0.6.10, exit 22), but only AFTER the old HUD was taken out.
+# jmk-autoplay-hud (AGPL-3.0): the migration's first step (migrate.meta preflight). JMK Wireless AutoPlay must be installed and at least 0.6.12 (the first build whose hud-ask answers this package's install).
+# Decided here, before the restore and the uninstall of a legacy HUD: NEMESIS would refuse the new HUD on the same rule (depends jmk-autoplay@>=0.6.12, exit 22), but only AFTER the old HUD was taken out.
 # Reads the installed version from `nemesis pkg-list` (id|name|locked|types|package-version|...), else from the installed package's own NEMESIS.data. Writes nothing.
 # Exit 0 = go on; 1 = refused (the last line says why).
-FLOOR_MAJ=0; FLOOR_MIN=6; FLOOR_PAT=10
+FLOOR_MAJ=0; FLOOR_MIN=6; FLOOR_PAT=12
 R=${JMK_HUD_TEST_ROOT:-}
 [ -n "$R" ] || export PATH=/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin
 [ -z "$JMK_LR_SHIMS" ] || . "$JMK_LR_SHIMS"
@@ -23,13 +23,13 @@ if [ -z "$ver" ]; then
     done
 fi
 if [ -z "$ver" ]; then
-    echo "Wireless AutoPlay 0.6.10 이상이 먼저 필요합니다 (jmk-autoplay is not installed or its version is not readable)"; exit 1
+    echo "Wireless AutoPlay 0.6.12 이상이 먼저 필요합니다 (jmk-autoplay is not installed or its version is not readable)"; exit 1
 fi
 v=$ver; case "$v" in *[!0-9.]*) v=${v%%[!0-9.]*} ;; esac
 oldifs=$IFS; IFS=.; set -- $v; IFS=$oldifs
 a=${1:-x}; b=${2:-0}; c=${3:-0}
-case "$a$b$c" in *[!0-9]*) echo "Wireless AutoPlay 0.6.10 이상이 먼저 필요합니다 (jmk-autoplay version $ver is not readable)"; exit 1 ;; esac
+case "$a$b$c" in *[!0-9]*) echo "Wireless AutoPlay 0.6.12 이상이 먼저 필요합니다 (jmk-autoplay version $ver is not readable)"; exit 1 ;; esac
 if [ "$a" -gt $FLOOR_MAJ ] || { [ "$a" -eq $FLOOR_MAJ ] && { [ "$b" -gt $FLOOR_MIN ] || { [ "$b" -eq $FLOOR_MIN ] && [ "$c" -ge $FLOOR_PAT ]; }; }; }; then
-    echo "preflight: jmk-autoplay $ver (0.6.10 or newer)"; exit 0
+    echo "preflight: jmk-autoplay $ver (0.6.12 or newer)"; exit 0
 fi
-echo "Wireless AutoPlay 0.6.10 이상이 먼저 필요합니다 (jmk-autoplay $ver is older than 0.6.10)"; exit 1
+echo "Wireless AutoPlay 0.6.12 이상이 먼저 필요합니다 (jmk-autoplay $ver is older than 0.6.12)"; exit 1

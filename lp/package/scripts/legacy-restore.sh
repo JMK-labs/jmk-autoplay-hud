@@ -50,8 +50,7 @@ TOOLS=$here/../tools
 [ -z "$R" ] || TOOLS=${JMK_LR_TOOLS:-$TOOLS}
 LPATCH=$TOOLS/lpatch
 [ -z "$R" ] || LPATCH=${JMK_LPATCH:-$LPATCH}
-BYCODE=$TOOLS/patches/bycode
-PATCHES=$TOOLS/patches
+LTABLE=$TOOLS/legacy-table                      # frozen: "<app|file> <name> <stock md5> <result md5>" of the builds published up to 0.3.15 (no profile names)
 RECIPES=$TOOLS/recipes
 CONV_RECIPE=$here/../files/carplay-utils-converter.recipe
 CONV_SUM=badc26bd4c40a1c3e543b733a8ec5028       # the converter library the legacy HUD added
@@ -128,7 +127,7 @@ apk_dex() {
     [ -n "$out" ] && [ "$out" != none ] && echo "$out"
 }
 # ours_file <file> <live md5>: a result of any legacy version (records, made list, shipped known list, or an apk whose
-# classes.dex is a known by-code result). An odex follows its apk (our dexopt writes it: its md5 is not known before).
+# classes.dex is a known result of ours). An odex follows its apk (our dexopt writes it: its md5 is not known before).
 ours_file() {
     local f=$1 g=$2 apk a d
     case "$f" in
@@ -202,16 +201,14 @@ live_code() {   # live_code <App>: the code md5 of the live odex, all five read 
     for w in $LIVECODES; do case "$w" in "$1.code="*) w=${w#*=}; [ "$w" != none ] && echo "$w"; return 0 ;; esac; done
     return 1
 }
-mf_hit() {   # mf_hit <app|file> <name> <4 stock | 6 result> <md5>: some profile line of that name has that md5 in that column
-    local d p k n c x w
-    for d in "$BYCODE"/*/manifest; do
-        [ -f "$d" ] || continue
-        while read -r p k n c x w || [ -n "$p" ]; do
-            case "$p" in 2_tbt|3_bridge) ;; *) continue ;; esac
-            [ "$k" = "$1" ] && [ "$n" = "$2" ] || continue
-            if [ "$3" = 4 ]; then [ "$c" = "$4" ] && return 0; else [ "$w" = "$4" ] && return 0; fi
-        done < "$d"
-    done
+mf_hit() {   # mf_hit <app|file> <name> <4 stock | 6 result> <md5>: some line of the table for that name has that md5 as its stock (4) or result (6) value
+    local k n c w
+    [ -f "$LTABLE" ] || return 1
+    while read -r k n c w || [ -n "$k" ]; do
+        case "$k" in ''|'#'*) continue ;; esac
+        [ "$k" = "$1" ] && [ "$n" = "$2" ] || continue
+        if [ "$3" = 4 ]; then [ "$c" = "$4" ] && return 0; else [ "$w" = "$4" ] && return 0; fi
+    done < "$LTABLE"
     return 1
 }
 recipes_of() {   # recipes_of <library>: the recipe files that name it
@@ -250,33 +247,28 @@ derived_state() {   # derived_state <file> <live path> <live md5>: STOCK | OURS 
     esac
 }
 # accept_stock <file> <copy> <copy md5> <live path> <live md5>: this copy is the stock file of the live one, proved with our own data
+lt_pair() {   # lt_pair <app|file> <name> <stock md5> <result md5>: that exact line is in the table
+    local k n c w
+    [ -f "$LTABLE" ] || return 1
+    while read -r k n c w || [ -n "$k" ]; do
+        [ "$k" = "$1" ] && [ "$n" = "$2" ] && [ "$c" = "$3" ] && [ "$w" = "$4" ] && return 0
+    done < "$LTABLE"
+    return 1
+}
 accept_stock() {
-    local f=$1 c=$2 m=$3 live=$4 g=$5 cm lm d p k n cc x w r y
+    local f=$1 c=$2 m=$3 live=$4 g=$5 cm lm r y
     case "$f" in
         *.apk) grep -q "classes.dex" "$c" 2>/dev/null && return 1; return 0 ;;
         *.odex)
             fw_changed && [ ! -f "$ARCHIVE/index" ] && return 1
             case "$c" in "$ARCHIVE"/*) has_line "$f $m $(fp_now)" "$ARCHIVE/index" || return 1 ;; esac   # an odex carries its framework's checksums: this firmware's copies only
             cm=$(dex_md5 "$c") || return 1; lm=$(live_code "${f%.odex}") || return 1
-            for d in "$BYCODE"/*/manifest; do
-                [ -f "$d" ] || continue
-                while read -r p k n cc x w || [ -n "$p" ]; do
-                    case "$p" in 2_tbt|3_bridge) ;; *) continue ;; esac
-                    [ "$k" = app ] && [ "$n" = "${f%.odex}" ] && [ "$cc" = "$cm" ] && [ "$w" = "$lm" ] && return 0
-                done < "$d"
-            done
+            lt_pair app "${f%.odex}" "$cm" "$lm" && return 0
             return 1 ;;
         libev6aac.so) return 1 ;;
         *.so)
             mkdir -p "$WORK" 2>/dev/null; y=$WORK/y.so
-            for d in "$BYCODE"/*/manifest; do
-                [ -f "$d" ] || continue
-                while read -r p k n cc x w || [ -n "$p" ]; do
-                    case "$p" in 2_tbt|3_bridge) ;; *) continue ;; esac
-                    [ "$k" = file ] && [ "$n" = "$f" ] && [ "$cc" = "$m" ] && [ "$w" = "$g" ] || continue
-                    rm -f "$y"; "$LPATCH" delta "$PATCHES/$x" "$c" "$y" >/dev/null 2>&1 && [ "$(md5of "$y")" = "$g" ] && return 0
-                done < "$d"
-            done
+            lt_pair file "$f" "$m" "$g" && return 0      # the copy IS the table's stock file and the live one is its result (the old check applied the delta: it needs exactly that source md5)
             for r in $(recipes_of "$f"); do
                 [ "$(lp_state "$r" "$c")" = PATCHABLE ] || continue
                 rm -f "$y"; "$LPATCH" apply "$r" "$c" "$y" >/dev/null 2>&1 && [ "$(md5of "$y")" = "$g" ] && return 0

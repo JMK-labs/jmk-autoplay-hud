@@ -1,5 +1,5 @@
 # jmk-autoplay-hud (LivePatch build): the settings bridge, from the JMK MAP menu's config to the persist.leafia.* switches the patched apps read (AGPL-3.0, see LICENSE and NOTICE.md).
-# Sourced after lp-common.sh. The profile's knobs file (tools/patches/bycode/<profile>/knobs) says which keys its builds really read; a key without a switch is ignored.
+# Sourced after lp-common.sh. The profile's knob keys (hud-ask `profile` answer, `knobs=`) say which keys its builds really read; a key without a switch is ignored.
 CONF=$R/data/local/tmp/$ID/config      # written by the menu's daemon (key=value)
 knob_props() {
     case "$1" in
@@ -17,23 +17,23 @@ knob_props() {
         *) return 1 ;;
     esac
 }
-knob_range() {   # knob_range <value> <min> <max> <step> <default>: the value when it is a whole number in range on the step, else the default
-    case "$1" in ''|*[!0-9]*) echo "$5"; return 0 ;; esac
-    [ ${#1} -le 4 ] && [ "$1" -ge "$2" ] && [ "$1" -le "$3" ] && [ $(($1 % $4)) -eq 0 ] && { echo "$1"; return 0; }
-    echo "$5"
+knob_digits() {   # knob_digits <value>: the value when it is a whole number of up to four digits, else nothing (the add-on takes nothing as its default and checks the range itself)
+    case "$1" in ''|*[!0-9]*) return 0 ;; esac
+    [ ${#1} -le 4 ] && echo "$1"
+    return 0
 }
-knob_value() {   # knob_value <key> <config value>: the switch value; anything but a valid value gives the default
+knob_value() {   # knob_value <key> <config value>: the switch value; anything but a valid value gives the default (the ar_ ones: nothing, the add-on's own default)
     case "$1" in
         log) case "$2" in 0) echo 0 ;; *) echo 1 ;; esac ;;
         lane_dist) case "$2" in 0) echo off ;; *) echo label ;; esac ;;
         cp_lanes) case "$2" in 0) echo 0 ;; *) echo 1 ;; esac ;;
         cp_keepbt) case "$2" in 1) echo 1 ;; *) echo 0 ;; esac ;;   # 0.3.10: off unless the menu wrote 1 (a missing key is off: the stock behaviour)
-        ar_dist) knob_range "$2" 50 1000 10 350 ;;
+        ar_dist) knob_digits "$2" ;;
         ar_speed) case "$2" in 1) echo 1 ;; *) echo 0 ;; esac ;;
-        ar_low_kmh) knob_range "$2" 0 200 5 30 ;;
-        ar_low_m) knob_range "$2" 50 1000 10 300 ;;
-        ar_high_kmh) knob_range "$2" 0 200 5 80 ;;
-        ar_high_m) knob_range "$2" 50 1000 10 1000 ;;
+        ar_low_kmh) knob_digits "$2" ;;
+        ar_low_m) knob_digits "$2" ;;
+        ar_high_kmh) knob_digits "$2" ;;
+        ar_high_m) knob_digits "$2" ;;
         turn_word) case "$2" in 1) echo 1 ;; *) echo 0 ;; esac ;;
         *) return 1 ;;
     esac
@@ -46,14 +46,11 @@ conf_get() {
     while IFS= read -r l || [ -n "$l" ]; do case "$l" in "$1="*) echo "${l#*=}"; return 0 ;; esac; done < "$CONF"
     return 1
 }
-# knob_keys <profile>: the keys of that profile's knobs file (words per line, '#' lines skipped)
-knob_keys() {
-    local f=$PKG/tools/patches/bycode/$1/knobs l
-    [ -n "$1" ] && [ -f "$f" ] || return 0
-    while IFS= read -r l || [ -n "$l" ]; do case "$l" in ''|'#'*) continue ;; esac; echo $l; done < "$f"
-}
+# knob_keys: the keys this unit's profile says its builds really read (Wireless AutoPlay's answer `knobs=`, kept in KNOB_KEYS by lp-status.sh decide: the table lives there, not in this package)
+KNOB_KEYS=
+knob_keys() { echo $KNOB_KEYS; }
 CONF_SIG=
-apply_config() {   # apply_config <profile> [force]: when the config changed (or force), each knob's switch set to its value (only when it differs)
+apply_config() {   # apply_config <profile> [force] (the keys are KNOB_KEYS): when the config changed (or force), each knob's switch set to its value (only when it differs)
     local sig= l k want p changed=
     if [ -f "$CONF" ]; then while IFS= read -r l || [ -n "$l" ]; do sig="$sig|$l"; done < "$CONF"; else sig=none; fi
     [ "$2" = force ] || [ "$sig" != "$CONF_SIG" ] || return 0
