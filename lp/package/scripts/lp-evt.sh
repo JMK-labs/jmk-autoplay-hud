@@ -6,8 +6,9 @@
 #   EVT cp-turn type=<0..99> angle=<none|-180..180 in steps of 45> seq=<n> pid=<p>          (0.3.4: CarPlay's maneuver; report "cp turn: types seen", lines "type= angle= n=")
 #   EVT cp-resub why=restart gen=<n> res=<ok|none|err> seq=<n> pid=<p>                      (0.3.4: the route guidance subscribed again at a wireless handover)
 #   EVT cp-desc kind=<underpass|overpass|tunnel|none> [road=<same> app=<token>] type=<0..99> angle=<none|-180..180 in steps of 15> seq=<n> pid=<p>   (0.3.9: the class of the phone's maneuver description, words checked in the app, text never kept; 0.3.10: and of the road name, and the app token; report "cp desc: kinds", lines "kind= road= app= type= angle= n=")
-#   EVT release rel=<would|done> proj=<cp|aa> m=<0..30> kmh=<n> seq=<n> pid=<p>              (0.3.12: the passed-maneuver rule fired: would = switch off, only counted; done = the cluster and HUD were cleared; report "hud release: passed maneuver" with what= proj= n=)
+#   EVT release rel=<would|done> proj=<cp|aa> m=<0..30> kmh=<n> [lane=<0|1>] seq=<n> pid=<p>              (0.3.12: the passed-maneuver rule fired: would = switch off, only counted; done = the cluster and HUD were cleared; report "hud release: passed maneuver" with what= proj= n=; 0.3.13: lane=1 lines count the fires that also cleared / would clear a lane picture, CarPlay only)
 #   EVT ar-speed res=<ok|fail> seq=<n> pid=<p>                                              (0.3.4: the speed reader of the near-turn window answered once per process; report "ar window: speed reader", lines "res= n=")
+#   EVT facility pic=<81|82|84|85|87|88|90|91> proj=cp seq=<n> pid=<p>                      (0.3.13: a facility picture (underpass / overpass entry or beside road) went to the cluster; report "hud facility: pictures drawn" with pic= proj= n=)
 #   EVT aa-end where=<status|release|stop> st=<0..99|-> had=<0|1> seq=<n> pid=<p>           (0.3.4: how an Android Auto guidance ends; report "aa end: events", lines "where= st= had= n=")
 #   EVT aa-conn what=<start|dpi|buf> ...  seq=<n> pid=<p>                                  (0.3.5: the Android Auto connection settings of the HKMC_GPM build; report "aa connection settings":
 #       what=start dpi=<n|-> buf=<0|1>  |  what=dpi val=<n> asked=<n|-> w=<n>  |  what=buf val=<n> asked=<0|1> ch=<n> mode=<n>; lines the same + n=)
@@ -45,6 +46,31 @@ evt_add() {
     [ -f "$f" ] && read -r cur < "$f"
     case "$cur" in ''|*[!0-9]*) cur=0 ;; esac
     echo $((cur + $2)) > "$f"
+}
+# 0.3.16: the stale lane clear writes "cp lane: cleared stale lanes of maneuver N ..." (CarPlay only). It has no seq, so the time of the line (month-day h:m:s.ms of logcat -v time) is the mark:
+# a line not newer than the last counted one (a replayed buffer) counts nothing. One count per day: lstale.cp.
+# 0.3.16: the seconds the phone guided, one count per day and phone (gdur.<proj>): the gap between two guiding lines of the same phone, when it is 1..10 seconds ($SECONDS of this shell,
+# so a clock jump changes nothing); the first line of a guidance, a longer silence and the end of the guidance add nothing
+GUIDE_LAST=; GUIDE_LAST_S=0
+guide_time() {   # guide_time <proj>
+    local d
+    if [ "$GUIDE_LAST" = "$1" ]; then
+        d=$((SECONDS - GUIDE_LAST_S))
+        if [ "$d" -ge 1 ] && [ "$d" -le 10 ]; then evt_add "gdur.$1" "$d"; fi
+    fi
+    GUIDE_LAST=$1; GUIDE_LAST_S=$SECONDS
+}
+evt_lstale() {   # evt_lstale <whole line>
+    local ts= last= f
+    case "$1" in [0-9][0-9]-[0-9][0-9]\ [0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]\ *) ts=${1%%[A-Z]/*}; ts=${ts% } ;; esac
+    mkdir -p "$EVT_SEEN" 2>/dev/null
+    f=$EVT_SEEN/lstale-last
+    if [ -n "$ts" ]; then
+        [ -f "$f" ] && read -r last < "$f"
+        if [ -n "$last" ] && ! [ "$ts" \> "$last" ]; then return 0; fi
+        echo "$ts" > "$f"
+    fi
+    evt_add "lstale.cp" 1
 }
 # evt_text <rest of a "Text: " line>: one flag file per (site, chars, utf16, utf8) and day, at most 80 per day (a replayed buffer sets the same flag again)
 evt_text() {
@@ -252,7 +278,8 @@ EOT
 # evt_line <one logcat line>: counts it when it is an EVT line not seen before
 evt_line() {
     case "$1" in *JMKHUD*"Text: "*) evt_text "${1#*Text: }"; return 0 ;; esac
-    local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode= crd= rel=
+    case "$1" in *JMKHUD*"cp lane: cleared stale lanes of maneuver "*) evt_lstale "$1"; return 0 ;; esac   # 0.3.16: how often the stale lane clear ran (a log line, not an EVT line)
+    local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode= crd= rel= lane= pic=
     case "$1" in
         *"EVT trigger "*) kind=trig; rest=${1#*EVT trigger } ;;
         *"EVT guide "*) kind=guide; rest=${1#*EVT guide } ;;
@@ -265,17 +292,18 @@ evt_line() {
         *"EVT cp-resub "*) kind=resub; rest=${1#*EVT cp-resub } ;;
         *"EVT tbt-end "*) kind=end; rest=${1#*EVT tbt-end } ;;
         *"EVT cp-lanes "*) kind=lanes; rest=${1#*EVT cp-lanes } ;;
+        *"EVT facility "*) kind=facility; rest=${1#*EVT facility } ;;   # 0.3.13: which facility pictures are drawn (a count, no place)
         *"EVT release "*) kind=release; rest=${1#*EVT release } ;;   # 0.3.12: the passed-maneuver release (would = the rule fired with the switch off, done = the cluster and HUD were cleared)
         *"EVT cp-raw "*) kind=raw; rest=${1#*EVT cp-raw } ;;
         *) return 0 ;;
     esac
     for w in $rest; do
-        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; state=*) gst=${w#state=} ;; kind=*) gk=${w#kind=} ;; m=*) gm=${w#m=} ;; rel=*) rel=${w#rel=} ;; exit=*) gx=${w#exit=} ;; road=*) crd=${w#road=} ;; code=*) tcode=${w#code=} ;; age=*) tage=${w#age=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
+        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; lane=*) lane=${w#lane=} ;; pic=*) pic=${w#pic=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; state=*) gst=${w#state=} ;; kind=*) gk=${w#kind=} ;; m=*) gm=${w#m=} ;; rel=*) rel=${w#rel=} ;; exit=*) gx=${w#exit=} ;; road=*) crd=${w#road=} ;; code=*) tcode=${w#code=} ;; age=*) tage=${w#age=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
     done
     case "$seq" in ''|*[!0-9]*) return 0 ;; esac
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
-    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig|release) ;; *) evt_plain "$proj" || return 0 ;; esac
+    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig|release|facility) ;; *) evt_plain "$proj" || return 0 ;; esac
     mkdir -p "$EVT_SEEN" 2>/dev/null
     f=$EVT_SEEN/$(boot_token)-$pid
     [ -f "$f" ] && read -r last < "$f"
@@ -286,7 +314,7 @@ evt_line() {
         trig) trig_handle "$tcode" "$proj" "$tage"; return 0 ;;
         guide)   # not a count: the file the MAP menu reads
             case "$gst" in
-                ended) guide_write ended ;;
+                ended) GUIDE_LAST=; guide_write ended ;;
                 guiding)
                     case "$proj" in cp|aa) ;; *) return 0 ;; esac
                     case " $GUIDE_KINDS " in *" $gk "*) ;; *) return 0 ;; esac
@@ -294,6 +322,7 @@ evt_line() {
                     [ ${#gm} -le 5 ] || return 0
                     case "$gx" in ''|*[!0-9]*) return 0 ;; esac
                     [ ${#gx} -le 2 ] || return 0
+                    guide_time "$proj"   # 0.3.16: the seconds of guidance, per phone, from the time between two guiding lines
                     guide_write guiding "$proj" "$gk" "$gm" "$gx" ;;
             esac
             return 0 ;;
@@ -330,10 +359,16 @@ evt_line() {
             case "$had" in 0|1) ;; *) return 0 ;; esac
             evt_add "aaend.$wh.$st.$had" 1
             return 0 ;;
+        facility)   # 0.3.13: the facility pictures drawn, per picture number and phone
+            case "$pic" in 81|82|84|85|87|88|90|91) ;; *) return 0 ;; esac
+            case "$proj" in cp) ;; *) return 0 ;; esac
+            evt_add "facility.$pic.$proj" 1
+            return 0 ;;
         release)   # 0.3.12: how often the passed-maneuver rule fires (would: switch off, done: switch on), per phone
             case "$rel" in would|done) ;; *) return 0 ;; esac
             case "$proj" in cp|aa) ;; *) return 0 ;; esac
             evt_add "release.$rel.$proj" 1
+            [ "$lane" = 1 ] && evt_add "release.$rel.$proj.lane" 1   # 0.3.13: a lane picture was (would be / was) cleared with it
             return 0 ;;
         arspeed)
             case "$res" in ok|fail) evt_add "arspeed.$res" 1 ;; esac
@@ -443,8 +478,18 @@ evt_lines() {
                 *.*.*.*) a=${rest%%.*}; rest=${rest#*.}; road_app=${rest%%.*}; rest=${rest#*.}; ty_=${rest%%.*}; echo "kind=$t road=$a app=$road_app type=$ty_ angle=${rest#*.} n=$n" ;;   # 0.3.10: kind.road.app.type.angle
                 *) echo "kind=$t type=${rest%%.*} angle=${rest#*.} n=$n" ;;   # 0.3.9: kind.type.angle
             esac
+        elif [ "$2" = gdur ]; then
+            echo "proj=$rest s=$n"
+        elif [ "$2" = lstale ]; then
+            echo "proj=$rest n=$n"
+        elif [ "$2" = facility ]; then
+            echo "pic=${rest%%.*} proj=${rest#*.} n=$n"
         elif [ "$2" = release ]; then
-            echo "what=${rest%%.*} proj=${rest#*.} n=$n"
+            rl_=${rest#*.}
+            case "$rl_" in
+                *.lane) echo "what=${rest%%.*} proj=${rl_%.lane} lane=1 n=$n" ;;
+                *) echo "what=${rest%%.*} proj=$rl_ n=$n" ;;
+            esac
         elif [ "$2" = end ]; then
             why=${rest%%.*}; rest=${rest#*.}; proj=${rest%%.*}; trig=; case "$rest" in *.*) trig=${rest#*.} ;; esac
             echo "why=$why proj=$proj${trig:+ trig=$trig} n=$n"
@@ -477,7 +522,7 @@ evt_send() {
     [ -d "$box" ] || return 1
     case "$VER" in ''|*[!0-9.]*) return 1 ;; esac
     y=${day%????}; mm=${day#????}; dd=${mm#??}; mm=${mm%??}; d=$y-$mm-$dd
-    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
+    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
     while IFS= read -r l; do [ -n "$l" ] && body="$body\\n$l"; done <<EOT
 $lines
 EOT
@@ -501,7 +546,7 @@ evt_flush() {
         day=${dd##*/}
         case "$day" in ''|*[!0-9]*|seen) continue ;; esac
         [ "$day" -lt "$today" ] || continue
-        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release; do
+        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility gdur lstale; do
             if [ -f "$dd/.sent-$kind" ]; then
                 [ -f "$box/$ID-hud-$day-$kind.json" ] && continue
                 for f in "$dd"/$kind.*; do [ -f "$f" ] && rm -f "$f"; done

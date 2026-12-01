@@ -8,7 +8,7 @@ short-desc="Wireless CarPlay bridge and phone turn-by-turn on cluster/HUD"
 detailed-desc="The CarPlay Bluetooth bridge for wireless CarPlay, and Android Auto / CarPlay turn-by-turn on the stock cluster and HUD, rebuilt on the head unit from its own stock files (projection.tbt, HMG Leafia Plus). LivePatch build. AGPL-3.0."
 os="*.KOR.*"
 models=any
-depends="jmk-autoplay@>=0.5.0,usb-handler@>=1.17.1,!danpung,!enhanced.projection,!wireless.carplay.aa"
+depends="jmk-autoplay@>=0.6.10,usb-handler@>=1.17.1,!danpung,!enhanced.projection,!wireless.carplay.aa"
 preinstall=scripts/preinstall.sh
 postinstall=scripts/postinstall.sh
 preuninstall=scripts/preuninstall.sh

@@ -23,11 +23,12 @@ import java.lang.reflect.Method;
  * index is the new current one or above stays (lanes for the next maneuver arrive before the index moves: idx = cur + 1 in 13 of 20 captures); so a phone
  * that numbers its lanes one higher never loses lanes it should show, it only keeps a stale one one maneuver longer.
  * The cluster object is found through the DiPO update instance the Word hook sees (field Ak); a missing field or class makes the whole thing a no-op.
- * Switch: persist.gen5w.hud.tr.lanestale.on, default 1 (0 = off). Every call is inside try / catch Throwable.
+ * Switch: persist.gen5w.hud.tr.lstale.on, default 1 (0 = off). Every call is inside try / catch Throwable.
  */
 public final class LaneStale {
     private static final String TAG = "JMKHUD";
-    static final int WAIT_MS = 1000;
+    /** the numbers of the stale clear, in one place: the wait after the maneuver changed, and how long BEFORE the change a lane picture still counts as the new maneuver's (some apps send the next lane just before the maneuver update) */
+    static final int WAIT_MS = 1000, LEAD_MS = 1500;
 
     interface Sched {
         void post(Runnable r, long ms);
@@ -126,7 +127,7 @@ public final class LaneStale {
         try {
             int was;
             synchronized (LaneStale.class) {
-                if (!shown || sentAt >= when || shownIdx >= index) return;   // a lane frame was sent since the change, or none is on the cluster
+                if (!shown || sentAt >= when - LEAD_MS || shownIdx >= index) return;   // a lane frame was sent since the change (or just before it: LEAD_MS), or none is on the cluster
                 was = shownIdx;
             }
             boolean ok = clear();
@@ -166,6 +167,34 @@ public final class LaneStale {
             return true;
         } catch (Throwable t) {
             Trig.err("lane-stale-clear", t);
+            return false;
+        }
+    }
+
+    /** 0.3.13 (Release): a lane picture of the DiPO bridge is on the cluster */
+    static synchronized boolean laneShown() {
+        return shown;
+    }
+
+    /** 0.3.13 (Release): the passed maneuver clears the lane picture that is shown; true when it went out */
+    static boolean clearShown() {
+        try {
+            int was;
+            synchronized (LaneStale.class) {
+                if (!shown) return false;
+                was = shownIdx;
+            }
+            boolean ok = clear();
+            if (ok) {
+                synchronized (LaneStale.class) {
+                    shown = false;
+                    shownIdx = -1;
+                }
+            }
+            log("cp lane: cleared lanes of maneuver " + was + " (the maneuver is passed)" + (ok ? "" : " - no cluster"));
+            return ok;
+        } catch (Throwable t) {
+            Trig.err("lane-stale", t);
             return false;
         }
     }

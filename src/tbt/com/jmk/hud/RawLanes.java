@@ -128,7 +128,7 @@ public final class RawLanes {
 
     /**
      * 0.3.8: the lane message as the capture triggers and the log see it. One line "cp lane: idx= cur= n= st=.. hl=.. count= shown=" (0.3.9: count and shown are 0x5201 items 17 and 18, - when not seen) (at most one per 5 s unless the lanes, the index or the
-     * maneuver's changed): no route text. The hold of the display (the index is not the current maneuver's) is OBSERVED unless persist.gen5w.hud.tr.lanehold.on = 1; true = hold it.
+     * maneuver's changed): no route text. The hold of the display (the index is not the current maneuver's) is OBSERVED unless persist.gen5w.hud.tr.lhold.on = 1; true = hold it.
      */
     private static boolean observe(int lanes) {
         try {

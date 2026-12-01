@@ -8,7 +8,7 @@ import com.tcc.iap2.Iap2NotiMsg;
 
 /**
  * jmk-autoplay-hud 0.3.8: the lane index in RawLanes (the LaneGuidanceIndex of 0x5204 against the current maneuver's, 0x5201 item 16 / 0x5202 item 12), the log line "cp lane: idx= cur=
- * n= st= hl=", the lane-hold observation (the display stays as it was) and the real hold behind the switch persist.gen5w.hud.tr.lanehold.on; java com.jmk.hud.LaneHoldTest
+ * n= st= hl=", the lane-hold observation (the display stays as it was) and the real hold behind the switch persist.gen5w.hud.tr.lhold.on; java com.jmk.hud.LaneHoldTest
  */
 public final class LaneHoldTest {
     static int fails;
@@ -126,26 +126,26 @@ public final class LaneHoldTest {
         // another index: observed (the display stays as it is today), one lane-hold line
         n = run(lanes(5, 0));
         check("other index, switch off: still decoded (1), the line says would-hold", n == 1 && log.contains("cp lane: idx=5 cur=4 n=1 st=0 hl=90 count=3 shown=1 would-hold"));
-        check("  one lane-hold line with idx and cur", count(sink.toString(), "code=lane-hold") == 1 && sink.toString().contains("idx=5 cur=4"));
+        check("  0.3.13: this normal pair (idx = cur + 1) is no longer a lane-hold capture (only the far shape is)", count(sink.toString(), "code=lane-hold") == 0);
         n = run(lanes(5, 0));
-        check("  the same message again: no second lane-hold line in the episode", count(sink.toString(), "code=lane-hold") == 1);
+        check("  the same message again: still no lane-hold capture", count(sink.toString(), "code=lane-hold") == 0);
         check("  all lanes grey with no maneuver data: lane-grey does not fire without a near maneuver", count(sink.toString(), "code=lane-grey") == 0);
 
         // the switch on: the message is held (-1: nothing is sent), the line says held
-        P.put("persist.gen5w.hud.tr.lanehold.on", "1");
+        P.put("persist.gen5w.hud.tr.lhold.on", "1");
         Trig.clock += 10000L;
         n = run(lanes(6, 1));
         check("switch on: a lane message of another index is held: 0 lanes (0.3.10: the stock side then sends the empty frame, which clears the old picture; 0.3.9 returned -1)", n == 0);
         check("  the line says held", log.contains("idx=6 cur=4") && log.contains("held"));
         n = run(lanes(4, 1));
         check("switch on: the current maneuver's own lane message is drawn", n == 1);
-        P.put("persist.gen5w.hud.tr.lanehold.on", "0");
+        P.put("persist.gen5w.hud.tr.lhold.on", "0");
         Trig.clock += 10000L;
         n = run(lanes(6, 1));
         check("switch back off: drawn again", n == 1);
 
         // a message without an index (an older phone, or no item 1): never held, whatever the switch says
-        P.put("persist.gen5w.hud.tr.lanehold.on", "1");
+        P.put("persist.gen5w.hud.tr.lhold.on", "1");
         Trig.clock += 10000L;
         Iap2NotiMsg m = new Iap2NotiMsg();
         m.group = new Iap2NotiMsg.Iap2ObjGroup();

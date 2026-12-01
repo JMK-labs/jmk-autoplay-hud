@@ -1,0 +1,8 @@
+# by-code profile kry (2026-12-01): the JAPE2 / IKPE2 Korea family (JAPE2.KOR.0000.V040.001.261103, IKPE2.KOR.0000.V040.001.261103), the firmware V040 (build 2026-11-03), turn-by-turn only. Its HKMC_GPM, HKMC_DiPO and HKMC_Navi_ExSL are the car's own stock code with the kr profile's
+# turn-by-turn patch ported onto it (the kr build, V039 code + patch, with every class V040's stock code has differently put in, in the kr build's names; one GPM member merged by hand, see
+# PROCESS-FLOWS). Iap2ServerApp and PhoneProjection are left as they are (no 2_tbt Iap2 part: CarPlay guidance and the bridge are a later step); their stock codes are in stock-untouched.
+# <part> app <App> <md5 of the dex inside the stock .odex> <patch> <md5 of the result dex>
+# <part> file <library> <md5 of the stock library> <patch> <md5 of the result>
+2_tbt app HKMC_GPM 0bdb22ee05c47fa78d5210c75273be3c bycode/kry/HKMC_GPM.2_tbt.pre.lpd+bycode/krw/HKMC_GPM.tbt.lpd 6038587f114332f8c66b78736575cc56
+2_tbt app HKMC_DiPO f9a9264dda6da553cd02f088ed102220 bycode/kry/HKMC_DiPO.2_tbt.pre.lpd+bycode/krx/HKMC_DiPO.tbt.lpd+bycode/kry/HKMC_DiPO.2_tbt.post.lpd 1a10e8ff91fb800ee8253500b5dcf343
+2_tbt app HKMC_Navi_ExSL f79051710072411ee2ad47791d0f9d15 bycode/kry/HKMC_Navi_ExSL.2_tbt.pre.lpd+bycode/krw/HKMC_Navi_ExSL.tbt.lpd 2be0a8fb89e58e328c4eacb1b7675150

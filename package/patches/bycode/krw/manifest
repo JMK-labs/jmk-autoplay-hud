@@ -1,0 +1,8 @@
+# by-code profile krw (2026-12-01): EV6 Korea (CVEV.KOR.0000.V040.001.261103), the firmware V040 (build 2026-11-03), turn-by-turn only. Its HKMC_GPM, HKMC_DiPO and HKMC_Navi_ExSL are the car's own stock code with the kr profile's
+# turn-by-turn patch ported onto it (the kr build, V039 code + patch, with every class V040's stock code has differently put in, in the kr build's names; one GPM member merged by hand, see
+# PROCESS-FLOWS). Iap2ServerApp and PhoneProjection are left as they are (no 2_tbt Iap2 part: CarPlay guidance and the bridge are a later step); their stock codes are in stock-untouched.
+# <part> app <App> <md5 of the dex inside the stock .odex> <patch> <md5 of the result dex>
+# <part> file <library> <md5 of the stock library> <patch> <md5 of the result>
+2_tbt app HKMC_GPM bef4f5d0a534df11bbd5a8e25e7d6c16 bycode/krw/HKMC_GPM.tbt.lpd 6038587f114332f8c66b78736575cc56
+2_tbt app HKMC_DiPO 4086d8d4e15466b293df33dd3d3cb8e8 bycode/krw/HKMC_DiPO.2_tbt.pre.lpd+bycode/krx/HKMC_DiPO.tbt.lpd+bycode/krw/HKMC_DiPO.2_tbt.post.lpd 53aea28429e512ce272c85875227120d
+2_tbt app HKMC_Navi_ExSL f42d423f25e1f5b90dd11f66ccb94bd5 bycode/krw/HKMC_Navi_ExSL.tbt.lpd 2be0a8fb89e58e328c4eacb1b7675150

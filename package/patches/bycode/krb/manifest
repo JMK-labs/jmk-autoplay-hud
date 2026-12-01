@@ -10,11 +10,11 @@
 # DiPO / Iap2ServerApp end at kr's bridge builds.
 # <part> app <App> <md5 of the dex inside the stock .odex> <patch> <md5 of the result dex>
 # <part> file <library> <md5 of the stock library> <patch> <md5 of the result>
-2_tbt app HKMC_GPM 0f2a3aea66a6eb7ba3c0db5fe65fc684 bycode/krb/HKMC_GPM.tbt.lpd 81cae6ccb2d82074695de9c0daec6179
-2_tbt app HKMC_DiPO 11e53c789566ac82397e0bed6dda510a bycode/krb/HKMC_DiPO.tbt.lpd 3ff67af759ad3304eac6956d345aae7c
+2_tbt app HKMC_GPM 0f2a3aea66a6eb7ba3c0db5fe65fc684 bycode/krb/HKMC_GPM.2_tbt.pre.lpd+bycode/kr/HKMC_GPM.tbt.lpd 51f976c4724a20a1cbf79e3c3984e1db
+2_tbt app HKMC_DiPO 11e53c789566ac82397e0bed6dda510a bycode/krb/HKMC_DiPO.2_tbt.pre.lpd+bycode/kr/HKMC_DiPO.tbt.lpd 3ff67af759ad3304eac6956d345aae7c
 2_tbt app Iap2ServerApp ac63fada887e5acc594d96b100238692 bycode/krb/Iap2ServerApp.tbt.lpd 02368c2553da339abccf22e312d00fce
-2_tbt app HKMC_Navi_ExSL 6f4fe6b2c6dfb311cdbb2e9f2e2ec5aa bycode/krb/HKMC_Navi_ExSL.tbt.lpd ff549328b8d45b4c70d65490c9b9ae1c
+2_tbt app HKMC_Navi_ExSL 6f4fe6b2c6dfb311cdbb2e9f2e2ec5aa bycode/krb/HKMC_Navi_ExSL.2_tbt.pre.lpd+bycode/kr/HKMC_Navi_ExSL.tbt.lpd+bycode/krb/HKMC_Navi_ExSL.2_tbt.post.lpd ff549328b8d45b4c70d65490c9b9ae1c
 2_tbt file libautoreceiver_infobank.so 48ee793af8b86052503b8c952b034731 neev_kr/libautoreceiver_infobank.tbt.lpd aba7787cb6d365c5ad583a8dc6217ae2
 3_bridge app Iap2ServerApp ac63fada887e5acc594d96b100238692 bycode/krb/Iap2ServerApp.bridge.lpd 0ad54672b43f54ef7e58aad56c2a77b6
-3_bridge app HKMC_DiPO 11e53c789566ac82397e0bed6dda510a bycode/krb/HKMC_DiPO.bridge.lpd 698b53a97f592cb5096f7777124f1945
+3_bridge app HKMC_DiPO 11e53c789566ac82397e0bed6dda510a bycode/krb/HKMC_DiPO.3_bridge.pre.lpd+bycode/kr/HKMC_DiPO.bridge.lpd e8637e5af12f8f9490846c68325b33d8
 3_bridge app PhoneProjection 4e8915b28483230964250e3da9463e4e bycode/krb/PhoneProjection.bridge.lpd 255e17ec5425800c19c814a7c6add6a1
