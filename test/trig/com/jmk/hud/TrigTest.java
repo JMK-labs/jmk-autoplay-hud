@@ -123,6 +123,9 @@ public final class TrigTest {
         fresh(); b = sink();
         at(0); Trig.update("cp", "right", 100, 2, 2, 2);
         eq("type-unknown: a mapped type is silent", 0, count(b, "type-unknown"));
+        fresh(); b = sink();
+        at(0); Trig.update("aa", "none", 100, 1, 2, 1); at(1); Trig.update("aa", "none", 90, 1, 2, 2); at(2); Trig.update("aa", "none", 80, 1, 2, 77); at(3); Trig.update("cp", "none", 70, 1, 2, 2);
+        eq("type-unknown: Android Auto events 1 and 2 are silent (depart, name change); 77 and a CarPlay 2 are not", 2, count(b, "type-unknown"));
 
         // ---- end-moving: the guidance ended while the car moves and the session did not end
         fresh(); b = sink();
@@ -156,17 +159,31 @@ public final class TrigTest {
         for (int i = 0; i < 4; i++) { at(i * 40); Trig.update("aa", "right", 500, 100, -1, 3); at(i * 40 + 5); Trig.ended(); }
         eq("flicker: 4 starts in 120 s are fine", 0, count(b, "flicker"));
 
+        // ---- the property names (Android 4.4 refuses 32 characters and more)
+        String[][] names = { {"lane-hold", "far", "persist.gen5w.hud.tr.lhold.far"}, {"lane-hold", "on", "persist.gen5w.hud.tr.lhold.on"}, {"lane-stale", "on", "persist.gen5w.hud.tr.lstale.on"},
+            {"drop-moving", "live", "persist.gen5w.hud.tr.dmove.live"}, {"drop-moving", "kmh", "persist.gen5w.hud.tr.dmove.kmh"}, {"stuck-near", "kmh", "persist.gen5w.hud.tr.snear.kmh"},
+            {"stuck-near", "s", "persist.gen5w.hud.tr.snear.s"}, {"stuck-near", "m", "persist.gen5w.hud.tr.snear.m"}, {"end-moving", "kmh", "persist.gen5w.hud.tr.emove.kmh"},
+            {"jump", "last", "persist.gen5w.hud.tr.jump.last"} };
+        for (int i = 0; i < names.length; i++) {
+            String k = Trig.key(names[i][0], names[i][1]);
+            eq("property name of " + names[i][0] + "." + names[i][1] + ": " + names[i][2], names[i][2], k);
+            eq("  ... at most 31 characters", true, k.length() <= 31);
+        }
+        fresh(); P.put("persist.gen5w.hud.tr.lstale.on", "0");
+        eq("the lane-stale switch is read from its short name", 0, Trig.num("lane-stale", "on", 1, 0, 1));
+
         // ---- the lanes
         fresh(); b = sink();
-        at(0); Trig.laneHold(5, 3); at(10); Trig.laneHold(5, 3);
+        at(0); Trig.laneHold(5, 3); at(5); Trig.laneHold(2, 1); eq("lane-hold: the normal pair (idx = cur + 1, and idx 5 cur 3) is not a capture", 0, count(b, "lane-hold"));
+        at(5); Trig.laneHold(5, 0); at(10); Trig.laneHold(5, 0);
         eq("lane-hold: once per episode", 1, count(b, "lane-hold"));
-        eq("lane-hold: the line has idx and cur", true, b.toString().contains("idx=5 cur=3"));
-        Trig.laneMatch(); at(20); Trig.laneHold(6, 3);
+        eq("lane-hold: the line has idx and cur", true, b.toString().contains("idx=5 cur=0"));
+        Trig.laneMatch(); at(20); Trig.laneHold(6, 0);
         eq("lane-hold: after the indexes matched again, a new episode", 2, count(b, "lane-hold"));
         eq("lane-hold: the hold of the display is off by default", false, Trig.laneHoldOn());
-        P.put("persist.gen5w.hud.tr.lanehold.on", "1");
-        Trig.reset(); P.put("persist.gen5w.hud.tr.lanehold.on", "1");
-        eq("lane-hold: the switch persist.gen5w.hud.tr.lanehold.on=1 turns the hold on", true, Trig.laneHoldOn());
+        P.put("persist.gen5w.hud.tr.lhold.on", "1");
+        Trig.reset(); P.put("persist.gen5w.hud.tr.lhold.on", "1");
+        eq("lane-hold: the switch persist.gen5w.hud.tr.lhold.on=1 turns the hold on", true, Trig.laneHoldOn());
         fresh(); b = sink();
         at(0); Trig.update("cp", "right", 150, 2, 4, 2); Trig.lanes(false, 350, 1);
         eq("lane-grey: all lanes grey while the maneuver is within the window", 1, count(b, "lane-grey"));
@@ -208,7 +225,7 @@ public final class TrigTest {
         at(0); Trig.update("aa", "right", 800, 100, -1, 3); run(5, 40);
         eq("tunable: values that are not valid are the defaults (30 s)", 1, count(b, "frozen"));
         fresh(); b = sink();
-        P.put("persist.gen5w.hud.tr.stucknear.s", "4");
+        P.put("persist.gen5w.hud.tr.snear.s", "4");
         at(0); Trig.update("cp", "fork_right", 5, 52, 3, 52); run(5, 10);
         eq("tunable: the name of stuck-near in the key has no dash (stucknear)", 1, count(b, "stuck-near"));
 

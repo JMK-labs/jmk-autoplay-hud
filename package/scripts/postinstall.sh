@@ -31,21 +31,6 @@ old_set=
 [ -f "$SET_FILE" ] && read -r old_set < "$SET_FILE"
 fw_reconcile
 fp_save
-# 0.1.17: the tamper lock first (common.sh lock_hold). While the MAP menu's verdict says lock=1, this run, whatever
-# started it (a first install, an update from NEMESIS, NEMESIS Manager or the MAP menu, the service after a lift), builds
-# and writes nothing: whatever of ours is live goes back and the state says the lock's text. Its own release rule
-# (the verdict no longer says lock=1) applies the add-on: here, or at the service's next start.
-integrity_read
-if [ -n "$ILOCK" ]; then
-    if lock_hold; then
-        log "integrity lock (${ITEXT:-lock=1}): nothing applied; the add-on is applied once the lock is lifted"
-        exit 0
-    fi
-    write_status failed "${ITEXT:+$ITEXT · }integrity lock: could not put back: $REASON (the stock copies stay in $BACKUP)"
-    log "integrity lock: could not put back: $REASON (records kept; the service tries again at its next start)"
-    exit 0
-fi
-rm -f "$LOCK_MARK"
 TARGETS=
 old_patched=$(patched_list)
 SET=

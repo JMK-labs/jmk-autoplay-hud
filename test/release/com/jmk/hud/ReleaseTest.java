@@ -24,6 +24,8 @@ public final class ReleaseTest {
     static final HashMap<String, String> P = new HashMap<String, String>();
     static int kmh;
     static int clears;
+    static boolean laneOn;
+    static int laneClears;
     static boolean clearOk = true;
 
     static void setup(boolean on) {
@@ -36,6 +38,8 @@ public final class ReleaseTest {
         if (on) P.put(Release.PROP_ON, "1");
         kmh = -1;
         clears = 0;
+        laneOn = false;
+        laneClears = 0;
         clearOk = true;
         Trig.env = new Trig.Env() {
             public int kmh() { return kmh; }
@@ -44,6 +48,10 @@ public final class ReleaseTest {
         };
         Release.act = new Release.Act() {
             public boolean clear() { clears++; return clearOk; }
+
+            public boolean laneShown() { return laneOn; }
+
+            public boolean clearLane() { laneClears++; return true; }
         };
         Trig.clock = 1000000L;
     }
@@ -187,11 +195,44 @@ public final class ReleaseTest {
         check("switch on but the cluster cannot be cleared: no done, no would line, one failure log line", clears == 1 && Release.sink.indexOf("EVT release") < 0 && count(Release.sink.toString(), "could not be cleared") == 1);
 
         setup(true);
-        Release.act = new Release.Act() { public boolean clear() { throw new RuntimeException("boom"); } };
+        Release.act = new Release.Act() { public boolean clear() { throw new RuntimeException("boom"); } public boolean laneShown() { return false; } public boolean clearLane() { return false; } };
         kmh = 72;
         Trig.update("aa", "left", 10, 1, -1, 0);
         for (int s = 1; s <= 5; s++) { at(1000000L + s * 1000L); Release.tick(); }
         check("a throwing call never escapes the ticker", true);
+
+        // 0.3.13: the lane picture of CarPlay goes with the passed maneuver (same switch); Android Auto has none
+        setup(false);
+        laneOn = true;
+        kmh = 72;
+        Trig.update("cp", "left", 10, 1, 3, 0);
+        for (int s = 1; s <= 5; s++) { at(1000000L + s * 1000L); Release.tick(); }
+        check("lane, switch off, CarPlay with a lane picture shown: would with lane=1, nothing cleared", clears == 0 && laneClears == 0 && count(Release.sink.toString(), "EVT release rel=would proj=cp m=10 kmh=72 lane=1 seq=") == 1);
+        setup(true);
+        laneOn = true;
+        kmh = 72;
+        Trig.update("cp", "left", 10, 1, 3, 0);
+        for (int s = 1; s <= 5; s++) { at(1000000L + s * 1000L); Release.tick(); }
+        check("lane, switch on, CarPlay with a lane picture shown: done with lane=1, the lane cleared once", clears == 1 && laneClears == 1 && count(Release.sink.toString(), "EVT release rel=done proj=cp m=10 kmh=72 lane=1 seq=") == 1);
+        setup(true);
+        laneOn = false;
+        kmh = 72;
+        Trig.update("cp", "left", 10, 1, 3, 0);
+        for (int s = 1; s <= 5; s++) { at(1000000L + s * 1000L); Release.tick(); }
+        check("lane, switch on, no lane picture: no lane key, no lane call", clears == 1 && laneClears == 0 && Release.sink.indexOf("lane=") < 0);
+        setup(true);
+        laneOn = true;
+        kmh = 72;
+        Trig.update("aa", "left", 10, 1, -1, 0);
+        for (int s = 1; s <= 5; s++) { at(1000000L + s * 1000L); Release.tick(); }
+        check("lane, Android Auto: the CarPlay lane picture is not touched", clears == 1 && laneClears == 0 && Release.sink.indexOf("lane=") < 0);
+        setup(true);
+        laneOn = true;
+        clearOk = false;
+        kmh = 72;
+        Trig.update("cp", "left", 10, 1, 3, 0);
+        for (int s = 1; s <= 5; s++) { at(1000000L + s * 1000L); Release.tick(); }
+        check("lane, the cluster cannot be cleared: the lane is not cleared either", laneClears == 0);
 
         setup(false);
         kmh = 72;

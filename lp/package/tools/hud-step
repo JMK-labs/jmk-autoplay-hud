@@ -251,6 +251,29 @@ choose() {   # the profile that fits the most parts wins; equal counts keep the 
     say "choose profile=none (stock code:${CODES}libraries:${LIBS})"
     return 1
 }
+# 0.3.16: a profile line's patch is one file, or several joined by "+" (a small patch from this line's stock code to a sister profile's stock code, then that profile's patch): every
+# piece is checked to be there, then each is applied with lpatch delta in turn (lpatch checks each piece's source and target md5); the result md5 is judged by the caller as before
+patches_here() {   # patches_here: every piece of L_X is in the package (so a short chain is never half applied)
+    local rest=$L_X p
+    while [ -n "$rest" ]; do
+        case "$rest" in *+*) p=${rest%%+*}; rest=${rest#*+} ;; *) p=$rest; rest= ;; esac
+        [ -f "$PATCHES/$p" ] || return 1
+    done
+    return 0
+}
+chain() {   # chain <in> <out>: apply L_X's pieces one after the other, the last result is <out>; 1 when a piece does not apply
+    local c=$1 out=$2 rest=$L_X p t n=0
+    while [ -n "$rest" ]; do
+        case "$rest" in *+*) p=${rest%%+*}; rest=${rest#*+} ;; *) p=$rest; rest= ;; esac
+        n=$((n + 1))
+        if [ -n "$rest" ]; then t=$W/chain.$n; else t=$out; fi
+        "$LPATCH" delta "$PATCHES/$p" "$c" "$t" >/dev/null 2>&1 || { say "the patch $p did not apply (step $n)"; return 1; }
+        [ "$c" = "$1" ] || rm -f "$c"
+        c=$t
+    done
+    say "chain $n ok $NAME"
+    return 0
+}
 line_for() {   # line_for <kind app|file> <name>: the profile's line for it, the bridge part before turn-by-turn; sets L_C L_X L_W
     local p k n c x w part
     for part in 3_bridge 2_tbt; do
@@ -348,10 +371,10 @@ odex)
     line_for app "$NAME" || pass "profile $PROFILE has no line for $NAME (${PARTS# })"
     [ "$L_C" = "$mine" ] || pass "$NAME's code is $mine, the profile's line wants $L_C"
     say "pin ok $NAME code $mine ($L_P, profile $PROFILE)"
-    [ -f "$PATCHES/$L_X" ] || refuse "missing patch $L_X"
+    patches_here || refuse "missing patch $L_X"
     got=$(dex_of "$IN" "$W/d.$NAME") || refuse "could not read the code of $IN"
     [ "$got" = "$mine" ] || refuse "the code of $IN reads $got now, $mine before"
-    "$LPATCH" delta "$PATCHES/$L_X" "$W/d.$NAME" "$W/classes.dex" >/dev/null 2>&1 || refuse "the patch $L_X did not apply to $NAME's code"
+    chain "$W/d.$NAME" "$W/classes.dex" || refuse "the patch $L_X did not apply to $NAME's code"
     got=$(md5of "$W/classes.dex")
     [ "$got" = "$L_W" ] || refuse "$NAME rebuilt to $got, not the profile's $L_W"
     stock_of "/system/app/$NAME.apk" "$W/stock.apk" || refuse "no stock $NAME.apk to carry the code"
@@ -370,9 +393,9 @@ lib)
     if has_line "$NAME $mine" "$KNOWN"; then refuse "$IN is a build of this add-on (md5 $mine): restore the stock files first (legacy-restore)"; fi
     [ "$mine" = "$L_C" ] || pass "$NAME is $mine, the profile's line wants $L_C"
     say "pin ok $NAME $mine ($L_P, profile $PROFILE)"
-    [ -f "$PATCHES/$L_X" ] || refuse "missing patch $L_X"
+    patches_here || refuse "missing patch $L_X"
     rm -f "$OUT"
-    "$LPATCH" delta "$PATCHES/$L_X" "$IN" "$OUT" >/dev/null 2>&1 || { rm -f "$OUT"; refuse "the patch $L_X did not apply to $NAME"; }
+    chain "$IN" "$OUT" || { rm -f "$OUT"; refuse "the patch $L_X did not apply to $NAME"; }
     got=$(md5of "$OUT")
     [ "$got" = "$L_W" ] || { rm -f "$OUT"; refuse "$NAME rebuilt to $got, not the profile's $L_W"; }
     say "built $NAME ($L_P, $got)"

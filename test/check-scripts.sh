@@ -95,15 +95,33 @@ done
 # 0.1.4: by-code profiles: every line's delta is there, starts from the line's code (or stock library) md5 and ends at its
 # result md5 (the .lpd header holds both), and a part has the apps a set has for it
 lpd_dst() { xxd -s 28 -l 16 -p "$1" 2>/dev/null; }
+# 0.3.16: a profile line's patch may be a chain (pieces joined by "+"): the core piece is the one that is neither a .pre nor a .post, the last piece ends at the line's result
+core_piece() { local pc; for pc in ${1//+/ }; do case "$pc" in *.pre.lpd|*.post.lpd) ;; *) echo "$pc"; return ;; esac; done; }
+last_piece() { local pc; for pc in ${1//+/ }; do :; done; echo "$pc"; }
+man_patch() { awk -v p="$2" -v a="$3" '$1==p && $3==a {print $5}' "$PKG/patches/bycode/$1/manifest" | head -1; }
+core_of_set() {   # core_of_set <bycode/krb | neev_kr> <HKMC_DiPO.bridge.lpd>: that file, or the core piece of the profile's chain for that app and part
+    local f="$PKG/patches/$1/$2" prof app part
+    if [ -f "$f" ]; then echo "$f"; return; fi
+    prof=${1##*/}; app=${2%%.*}; case "$2" in *.bridge.lpd) part=3_bridge ;; *) part=2_tbt ;; esac
+    echo "$PKG/patches/$(core_piece "$(man_patch "$prof" "$part" "$app")")"
+}
+strip5() { grep -v '^#' | awk '{ $5 = ""; print }'; }   # a manifest without its patch column (the lines of two profiles are compared by code and result)
 for m in "$PKG"/patches/bycode/*/manifest; do
     prof=${m%/manifest}; prof=${prof##*/}
     check "by code $prof: has 2_tbt lines" grep -q '^2_tbt ' "$m"
     while read -r part kind name code patch want; do
         case "$part" in ''|'#'*|bridge_products|bridge_framework) continue ;; esac   # 0.1.20: the bridge's firmware list is not a part line
-        lpd="$PKG/patches/$patch"
-        check "by code $prof: $part $name: $patch is an lpatch delta" eval '[ -s "$lpd" ] && lpd_magic "$lpd"'
-        check "by code $prof: $part $name: starts from $code" [ "$(lpd_src "$lpd")" = "$code" ]
-        check "by code $prof: $part $name: ends at $want" [ "$(lpd_dst "$lpd")" = "$want" ]
+        # 0.3.16: a line's patch is one delta or several joined by "+" (a small delta to a sister profile's stock code, that profile's delta, a small delta to this line's result): each is a delta,
+        # the first starts from the line's code, each one starts where the one before ended, the last ends at the result md5
+        lpd=; prev=$code; chain_ok=1; first_ok=1
+        for piece in ${patch//+/ }; do
+            lpd="$PKG/patches/$piece"
+            check "by code $prof: $part $name: $piece is an lpatch delta" eval '[ -s "$lpd" ] && lpd_magic "$lpd"'
+            [ "$(lpd_src "$lpd")" = "$prev" ] || chain_ok=0
+            prev=$(lpd_dst "$lpd")
+        done
+        check "by code $prof: $part $name: the patch (${patch//+/ then }) starts from $code and each piece starts where the one before ended" [ "$chain_ok" = 1 ]
+        check "by code $prof: $part $name: ends at $want" [ "$prev" = "$want" ]
         check "by code $prof: $part $name: kind app or file" eval 'case "$kind" in app|file) true ;; *) false ;; esac'
     done < "$m"
 done
@@ -167,7 +185,7 @@ check "by code kre: the knobs are kr's" cmp -s "$PKG/patches/bycode/kre/knobs" "
 # kri (0.1.10, Ioniq 6 Korea CEEV.KOR): krp's app code (CN7 PE's) for GPM, DiPO, Navi; Iap2 the Ioniq 5's; PhoneProjection
 # the Ioniq 5's stock code with other ProGuard names and the Ioniq 5's resources: every result is kr's own build
 KRI=$PKG/patches/bycode/kri/manifest
-check "by code kri: every line but PhoneProjection is krp's" [ "$(grep -v '^#' "$KRI" | grep -v ' PhoneProjection ')" = "$(grep -v '^#' "$KRP" | grep -v ' PhoneProjection ')" ]
+check "by code kri: every line but PhoneProjection is krp's" [ "$(strip5 < "$KRI" | grep -v ' PhoneProjection ')" = "$(strip5 < "$KRP" | grep -v ' PhoneProjection ')" ]
 check "by code kri: PhoneProjection is CEEV's code (f494a13a) -> kr's own bridge build" [ "$(awk '$1=="3_bridge" && $3=="PhoneProjection" {print $4" "$6}' "$KRI")" = "f494a13a408aaf5605f86af5a5bb2f95 $(want_of "$PKG/patches/bycode/kr/manifest" 3_bridge PhoneProjection)" ]
 check "by code kri: no library line (CN7 PE's library, dbfe7bd2)" eval '! grep -q "^2_tbt file " "$KRI"'
 check "by code kri: the knobs are kr's" cmp -s "$PKG/patches/bycode/kri/knobs" "$PKG/patches/bycode/kr/knobs"
@@ -187,10 +205,10 @@ check "by code krg: the knobs are kr's" cmp -s "$PKG/patches/bycode/krg/knobs" "
 KRV=$PKG/patches/bycode/krv/manifest
 check "by code krv: turn-by-turn only, the four apps and the library" [ "$(grep -v '^#' "$KRV" | awk '{print $1":"$3}' | tr '\n' ' ')" = "2_tbt:HKMC_GPM 2_tbt:HKMC_DiPO 2_tbt:Iap2ServerApp 2_tbt:HKMC_Navi_ExSL 2_tbt:libautoreceiver_infobank.so " ]
 check "by code krv: no 3_bridge part" eval '! grep -q "^3_bridge " "$KRV"'
-for ac in HKMC_GPM:1f29a226774d61a2b4ef899182af28cf:b688ed1ca2f7ba41e6aaea1f551a98a3 HKMC_DiPO:8d0867878b78347358f136aba85a1287:2c35d0474a684ce64c8de1344d902726 \
+for ac in HKMC_GPM:1f29a226774d61a2b4ef899182af28cf:908e5c344c1d2679ca5576133ff23fbd HKMC_DiPO:8d0867878b78347358f136aba85a1287:2c35d0474a684ce64c8de1344d902726 \
           Iap2ServerApp:661dc714e30802d505c333e33bb7f089:cc198983ce4e3c647eda36e23b292143 HKMC_Navi_ExSL:12a34cb11c9325f9a4050a86a9699469:51e653a71d6070e83efd0a4328739771; do
     a=${ac%%:*}; c=${ac#*:}; w=${c#*:}; c=${c%%:*}
-    check "by code krv: $a is V037's code ($c) -> its own build ($w)" [ "$(awk -v n=$a '$1=="2_tbt" && $3==n {print $4" "$5" "$6}' "$KRV")" = "$c bycode/krv/$a.tbt.lpd $w" ]
+    check "by code krv: $a is V037's code ($c) -> its own build ($w)" [ "$(awk -v n=$a '$1=="2_tbt" && $3==n {print $4" "$6}' "$KRV")" = "$c $w" ]
     for o in kr kra krb kre krg kri krk krm krp krt us; do
         check "by code krv: $a's code is no other profile's ($o)" eval '! grep -q " $a $c " "$PKG/patches/bycode/$o/manifest"'
     done
@@ -229,6 +247,31 @@ check "by code choice: group B (TMFL, DN8, CN7HEV, LX2) keeps krb" [ "$(sel_of 0
 check "by code choice: EV6 Korea keeps kre" [ "$(sel_of 9759e803cbff3a612f94fb2302f420a2 e8b7b69bfe0cea6862d2db6ba94ada16 30a34f8331e3c74a18c0241a28a036ea 153eb1b41dd727bf3949a5a27ec59493 7e61ce5caa6bdc1ad02563fc084e240a c4fbccdf63f7d823f24010afec43c937)" = "kre 2_tbt 3_bridge" ]
 check "by code choice (0.1.15): EV6 Korea's choice no longer depends on its library (kre has no library line)" [ "$(sel_of 9759e803cbff3a612f94fb2302f420a2 e8b7b69bfe0cea6862d2db6ba94ada16 30a34f8331e3c74a18c0241a28a036ea 153eb1b41dd727bf3949a5a27ec59493 7e61ce5caa6bdc1ad02563fc084e240a 0123456789abcdef0123456789abcdef)" = "kre 2_tbt 3_bridge" ]
 check "by code choice: CN7 PE keeps krp, the Ioniq 6 Korea kri" eval '[ "$(sel_of 2487f61fcbae1a779fd92271c7a0360e ce035a13280e222b919d664677928538 30a34f8331e3c74a18c0241a28a036ea bc5ac4a4672362651fb0e523e68f01d3 4ddd81e7e095073156c1130449fdafed dbfe7bd2000000000000000000000000)" = "krp 2_tbt 3_bridge" ] && [ "$(sel_of 2487f61fcbae1a779fd92271c7a0360e ce035a13280e222b919d664677928538 30a34f8331e3c74a18c0241a28a036ea bc5ac4a4672362651fb0e523e68f01d3 f494a13a408aaf5605f86af5a5bb2f95 dbfe7bd2000000000000000000000000)" = "kri 2_tbt 3_bridge" ]'
+# krw / krx / kry (0.3.15): the firmware V040 (build 2026-11-03) of the EV6 (CVEV.KOR), the Ioniq 5 (NEEV.KOR) and the JAPE2 / IKPE2 family: turn-by-turn only, GPM, DiPO and Navi each its own result
+# (the car's own stock code under kr's turn-by-turn patch, ported; keyed to the V040 codes), no Iap2 / PhoneProjection part (their stock codes are in stock-untouched), no library line
+for pc in krw:bef4f5d0a534df11bbd5a8e25e7d6c16:6038587f114332f8c66b78736575cc56:4086d8d4e15466b293df33dd3d3cb8e8:53aea28429e512ce272c85875227120d:f42d423f25e1f5b90dd11f66ccb94bd5:2be0a8fb89e58e328c4eacb1b7675150:9ce82b1e78c3373153bd544ce680cbbd:ab30c062d1584e20d887dd93a363fe73 \
+          krx:4c1561c95ca35e6121c2a4e2db1d1f85:44e4ca517c04530866ece20781a599c7:139229c5fc654499bef886f73385d9fe:4dba52810fe3704828b37fbe545fb6af:57a24cbae3913b4b77f7a084158620dd:2be0a8fb89e58e328c4eacb1b7675150:9ce82b1e78c3373153bd544ce680cbbd:fb780e549cd48377be6df5acc7524c4d \
+          kry:0bdb22ee05c47fa78d5210c75273be3c:6038587f114332f8c66b78736575cc56:f9a9264dda6da553cd02f088ed102220:1a10e8ff91fb800ee8253500b5dcf343:f79051710072411ee2ad47791d0f9d15:2be0a8fb89e58e328c4eacb1b7675150:9ce82b1e78c3373153bd544ce680cbbd:01f3037cdf865f922f47deac2e6d93d2; do
+    IFS=: read -r id gc gw dc dw nc nw ic pcode <<EOF
+$pc
+EOF
+    MF=$PKG/patches/bycode/$id/manifest
+    check "by code $id: turn-by-turn only, GPM, DiPO and Navi, no library line, no bridge part" [ "$(grep -v '^#' "$MF" | awk '{print $1":"$3}' | tr '\n' ' ')" = "2_tbt:HKMC_GPM 2_tbt:HKMC_DiPO 2_tbt:HKMC_Navi_ExSL " ]
+    check "by code $id: GPM $gc -> $gw, DiPO $dc -> $dw, Navi $nc -> $nw" [ "$(awk '$1=="2_tbt" {print $3" "$4" "$6}' "$MF" | tr '\n' ';')" = "HKMC_GPM $gc $gw;HKMC_DiPO $dc $dw;HKMC_Navi_ExSL $nc $nw;" ]
+    for ac in HKMC_GPM:$gc HKMC_DiPO:$dc HKMC_Navi_ExSL:$nc; do
+        a=${ac%%:*}; c=${ac#*:}
+        for o in kr kra krb kre krg kri krk krm krp krt krv us krc krd krq; do
+            check "by code $id: $a's code is no other profile's ($o)" eval '! grep -q " $a $c " "$PKG/patches/bycode/$o/manifest"'
+        done
+        check "by code $id: $a's build is not kr's" [ "$(awk -v n=$a '$1=="2_tbt" && $3==n {print $6}' "$MF")" != "$(want_of "$PKG/patches/bycode/kr/manifest" 2_tbt $a)" ]
+    done
+    check "by code $id: Iap2ServerApp 9ce82b1e... and PhoneProjection $pcode are in stock-untouched (no profile patches them on V040)" eval 'grep -q "^Iap2ServerApp $ic $id\$" "$PKG/patches/stock-untouched" && grep -q "^PhoneProjection $pcode $id\$" "$PKG/patches/stock-untouched"'
+    check "by code $id: the knobs are krv's (turn-by-turn only)" cmp -s "$PKG/patches/bycode/krv/knobs" "$PKG/patches/bycode/$id/knobs"
+    check "by code $id: the results are in the known list" eval 'grep -q "^HKMC_GPM.dex $gw\$" "$PKG/patches/known" && grep -q "^HKMC_DiPO.dex $dw\$" "$PKG/patches/known" && grep -q "^HKMC_Navi_ExSL.dex $nw\$" "$PKG/patches/known"'
+    check "by code choice: a V040 car of $id (its five codes) gets $id, turn-by-turn only; another library changes nothing (no library line)" eval '[ "$(sel_of $gc $dc $ic $nc $pcode $LIB_KR)" = "$id 2_tbt" ] && [ "$(sel_of $gc $dc $ic $nc $pcode 0123456789abcdef0123456789abcdef)" = "$id 2_tbt" ]'
+done
+check "by code krw / kry: the GPM result is the same (the same V040 source, 6038587f); Navi is the same in all three (2be0a8fb)" eval '[ "$(want_of "$PKG/patches/bycode/krw/manifest" 2_tbt HKMC_GPM)" = "$(want_of "$PKG/patches/bycode/kry/manifest" 2_tbt HKMC_GPM)" ] && [ "$(want_of "$PKG/patches/bycode/krw/manifest" 2_tbt HKMC_Navi_ExSL)" = "$(want_of "$PKG/patches/bycode/krx/manifest" 2_tbt HKMC_Navi_ExSL)" ]'
+check "by code: the three V040 sets' codes do not touch the V039 cars' choices (kr keeps its codes)" [ "$(sel_of $KRC d89764a2b7aa475badb9d3c28e3aecc3 $LIB_KR)" = "kr 2_tbt 3_bridge" ]
 check "by code choice: US code keeps us" [ "$(sel_of fcd9285700d766d4a75ef9b089dba1e3 77a5160a52ab0f93ab2b14db884b3343 30a34f8331e3c74a18c0241a28a036ea 7dc811232a9171a18c53c337672a4e9c 00000000000000000000000000000000 $LIB_KR)" = "us 2_tbt 3_bridge" ]
 # krc / krd (0.1.16): the older firmware .KOR.0000.V035.001.250507, an older source revision than V037's (krv):
 # turn-by-turn only, each app the car's own stock code with kr's turn-by-turn patch ported onto it
@@ -242,12 +285,12 @@ for pv in krc:"$KRC" krd:"$KRD"; do
     check "by code $p: no 3_bridge part" eval '! grep -q "^3_bridge " "$M"'
     check "by code $p: the knobs are kr's without the Bluetooth key (only the bridge builds read it)" eval '[ "$(grep -v "persist.leafia.cp.keepbt" "$PKG/patches/bycode/kr/knobs" | sed "s/ cp_keepbt//")" = "$(cat "$PKG/patches/bycode/$p/knobs")" ]'
 done
-for ac in krc:HKMC_GPM:4cf385316c37ddc4d5c28ba69d99caee:a3e79d5e61b0fe1f248911170381e4b8 krc:HKMC_DiPO:84f17a7a755b5a3022a139526ba452bd:392ad678754574bc66a7a14bd015899b \
+for ac in krc:HKMC_GPM:4cf385316c37ddc4d5c28ba69d99caee:1cd139cadbb85e780667e66cdd7904fb krc:HKMC_DiPO:84f17a7a755b5a3022a139526ba452bd:392ad678754574bc66a7a14bd015899b \
           krc:HKMC_Navi_ExSL:ea6e2da50080b288f908962a6c8d5794:7da9d888a8dd08f144e6a55a18c68dcc \
-          krd:HKMC_GPM:d244aba596a361c850311bb0603d1eab:a3e79d5e61b0fe1f248911170381e4b8 krd:HKMC_DiPO:072ba128b4daf9669dc329cfa168a3ee:9cc12db862ce060cee97b946727d7db5 \
+          krd:HKMC_GPM:d244aba596a361c850311bb0603d1eab:1cd139cadbb85e780667e66cdd7904fb krd:HKMC_DiPO:072ba128b4daf9669dc329cfa168a3ee:9cc12db862ce060cee97b946727d7db5 \
           krd:Iap2ServerApp:9f32383bbf425173727ce6365971fa28:cc198983ce4e3c647eda36e23b292143 krd:HKMC_Navi_ExSL:d43adb26a20f55e5bdfd5e313bb66c9d:6cffd75ea00631b85852aaa7517baff9; do
     p=${ac%%:*}; r=${ac#*:}; a=${r%%:*}; r=${r#*:}; c=${r%%:*}; w=${r#*:}
-    check "by code $p: $a is V035's code ($c) -> its own delta, result $w" [ "$(awk -v n=$a '$1=="2_tbt" && $3==n {print $4" "$5" "$6}' "$PKG/patches/bycode/$p/manifest")" = "$c bycode/$p/$a.tbt.lpd $w" ]
+    check "by code $p: $a is V035's code ($c) -> its own delta, result $w" [ "$(awk -v n=$a '$1=="2_tbt" && $3==n {print $4" "$6}' "$PKG/patches/bycode/$p/manifest")" = "$c $w" ]
     for o in kr kra krb kre krg kri krk krm krp krt krv us krc krd; do
         [ $o = $p ] && continue
         [ $p = krd ] && [ $a = Iap2ServerApp ] && [ $o = krm ] && continue    # krm's Iap2ServerApp is krd's line (checked below)
@@ -258,7 +301,7 @@ for ac in krc:HKMC_GPM:4cf385316c37ddc4d5c28ba69d99caee:a3e79d5e61b0fe1f24891117
         check "by code $p: $a's build is not $o's (V035's own stock code under the patch)" [ "$w" != "$(want_of "$PKG/patches/bycode/$o/manifest" 2_tbt $a)" ]
     done
 done
-check "by code krc: Iap2ServerApp is V037's code (661dc714): krv's line, word for word" [ "$(grep '^2_tbt app Iap2ServerApp ' "$KRC")" = "$(grep '^2_tbt app Iap2ServerApp ' "$PKG/patches/bycode/krv/manifest")" ]
+check "by code krc: Iap2ServerApp is V037's code (661dc714): krv's line, word for word" [ "$(grep '^2_tbt app Iap2ServerApp ' "$KRC" | strip5)" = "$(grep '^2_tbt app Iap2ServerApp ' "$PKG/patches/bycode/krv/manifest" | strip5)" ]
 check "by code krd: Iap2ServerApp ends at krv's result (V037's code, one other quick slot)" [ "$(want_of "$KRD" 2_tbt Iap2ServerApp)" = "$(want_of "$PKG/patches/bycode/krv/manifest" 2_tbt Iap2ServerApp)" ]
 check "by code krd: GPM ends at krc's result (the same code in kr's names)" [ "$(want_of "$KRD" 2_tbt HKMC_GPM)" = "$(want_of "$KRC" 2_tbt HKMC_GPM)" ]
 check "by code krc / krd: DiPO and Navi results differ (Navi: two framework string IDs; DiPO: names)" eval '[ "$(want_of "$KRD" 2_tbt HKMC_DiPO)" != "$(want_of "$KRC" 2_tbt HKMC_DiPO)" ] && [ "$(want_of "$KRD" 2_tbt HKMC_Navi_ExSL)" != "$(want_of "$KRC" 2_tbt HKMC_Navi_ExSL)" ]'
@@ -278,10 +321,10 @@ check "by code choice (0.1.16): the LX2 V034 car (CARCODE16: krd's Iap2ServerApp
 KRM=$PKG/patches/bycode/krm/manifest
 check "by code krm: turn-by-turn only, the four apps and the library" [ "$(grep -v '^#' "$KRM" | awk '{print $1":"$3}' | tr '\n' ' ')" = "2_tbt:HKMC_GPM 2_tbt:HKMC_DiPO 2_tbt:Iap2ServerApp 2_tbt:HKMC_Navi_ExSL 2_tbt:libautoreceiver_infobank.so " ]
 check "by code krm: no 3_bridge part" eval '! grep -q "^3_bridge " "$KRM"'
-for ac in HKMC_GPM:a79f26f3689641f9274c01cdafab52d1:b688ed1ca2f7ba41e6aaea1f551a98a3 HKMC_DiPO:803a1a0e58d0bc5fed3d0e1fa4ee13bd:2c35d0474a684ce64c8de1344d902726 \
+for ac in HKMC_GPM:a79f26f3689641f9274c01cdafab52d1:908e5c344c1d2679ca5576133ff23fbd HKMC_DiPO:803a1a0e58d0bc5fed3d0e1fa4ee13bd:2c35d0474a684ce64c8de1344d902726 \
           HKMC_Navi_ExSL:93bca3a2125a1b33c572b20ce6b3a5e1:f9683e0a148482f2f6394be2daa170fd; do
     a=${ac%%:*}; c=${ac#*:}; w=${c#*:}; c=${c%%:*}
-    check "by code krm: $a is MQ4 V037's code ($c) -> its own delta, result $w" [ "$(awk -v n=$a '$1=="2_tbt" && $3==n {print $4" "$5" "$6}' "$KRM")" = "$c bycode/krm/$a.tbt.lpd $w" ]
+    check "by code krm: $a is MQ4 V037's code ($c) -> its own delta, result $w" [ "$(awk -v n=$a '$1=="2_tbt" && $3==n {print $4" "$6}' "$KRM")" = "$c $w" ]
     for o in kr kra krb krc krd kre krg kri krk krp krt krv us; do
         check "by code krm: $a's code is no other profile's ($o)" eval '! grep -q " $a $c " "$PKG/patches/bycode/$o/manifest"'
     done
@@ -292,7 +335,7 @@ done
 for o in kr kra krb krc krd kre krg kri krk krp krt krv us; do
     check "by code krm: Navi's build is not $o's (krv's with this framework's two string IDs)" [ "$(want_of "$KRM" 2_tbt HKMC_Navi_ExSL)" != "$(want_of "$PKG/patches/bycode/$o/manifest" 2_tbt HKMC_Navi_ExSL)" ]
 done
-check "by code krm: Iap2ServerApp is krd's code (9f32383b): krd's line, word for word" [ "$(grep '^2_tbt app Iap2ServerApp ' "$KRM")" = "$(grep '^2_tbt app Iap2ServerApp ' "$KRD")" ]
+check "by code krm: Iap2ServerApp is krd's code (9f32383b): krd's line, word for word" [ "$(grep '^2_tbt app Iap2ServerApp ' "$KRM" | strip5)" = "$(grep '^2_tbt app Iap2ServerApp ' "$KRD" | strip5)" ]
 check "by code krm: the library line is kr's (the Ioniq 5's library, 48ee793a)" [ "$(grep '^2_tbt file ' "$KRM")" = "$(grep '^2_tbt file ' "$PKG/patches/bycode/kr/manifest")" ]
 check "by code krm: the knobs are kr's without the Bluetooth key (only the bridge builds read it)" eval '[ "$(grep -v "persist.leafia.cp.keepbt" "$PKG/patches/bycode/kr/knobs" | sed "s/ cp_keepbt//")" = "$(cat "$PKG/patches/bycode/krm/knobs")" ]'
 MQ4="a79f26f3689641f9274c01cdafab52d1 803a1a0e58d0bc5fed3d0e1fa4ee13bd 9f32383bbf425173727ce6365971fa28 93bca3a2125a1b33c572b20ce6b3a5e1"
@@ -323,15 +366,15 @@ check "by code krk: the bridge only on DEPEHEV / DL3HEV22 V039 (bridge_products)
 check "by code krk (0.1.28): any car of the framework seen (bridge_framework: framework-res, framework, framework2, automotive)" grep -q '^bridge_framework framework-res.apk=687eeabb4dab7aaf552438c658d5d9a9 framework.odex=eab5af504694910d946f9067310b744a framework2.odex=ad18c214d13478cd1ee877869ac9f00f automotive.odex=3f6c3bf1258723cfa2a6dc75280f19fb$' "$KRK"
 check "by code krk (0.1.32): a second framework line (framework-res.apk bae0bd13, the same three odex) opens the bridge for K5 hybrid DL3HEV V039" grep -q '^bridge_framework framework-res.apk=bae0bd131af2e07d9e25f073880b1938 framework.odex=eab5af504694910d946f9067310b744a framework2.odex=ad18c214d13478cd1ee877869ac9f00f automotive.odex=3f6c3bf1258723cfa2a6dc75280f19fb$' "$KRK"
 check "by code krk: turn-by-turn and bridge, the lines in krb's order" [ "$(grep -v -e '^#' -e '^bridge_products' -e '^bridge_framework' "$KRK" | awk '{print $1":"$3}' | tr '\n' ' ')" = "$(grep -v '^#' "$KRB" | awk '{print $1":"$3}' | tr '\n' ' ')" ]
-check "by code krk: every 2_tbt line is krb's, word for word" [ "$(grep '^2_tbt ' "$KRK")" = "$(grep '^2_tbt ' "$KRB")" ]
+check "by code krk: every 2_tbt line is krb's, word for word" [ "$(grep '^2_tbt ' "$KRK" | strip5)" = "$(grep '^2_tbt ' "$KRB" | strip5)" ]
 for a in Iap2ServerApp HKMC_DiPO; do
-    check "by code krk: the $a bridge line is krb's, word for word" [ "$(grep "^3_bridge app $a " "$KRK")" = "$(grep "^3_bridge app $a " "$KRB")" ]
+    check "by code krk: the $a bridge line is krb's, word for word" [ "$(grep "^3_bridge app $a " "$KRK" | strip5)" = "$(grep "^3_bridge app $a " "$KRB" | strip5)" ]
 done
-check "by code krk: PhoneProjection is DEPEHEV's code (a13280bf) -> its own delta, kra's bridge build" [ "$(awk '$1=="3_bridge" && $3=="PhoneProjection" {print $4" "$5" "$6}' "$KRK")" = "a13280bf1adef39877ff6addb5b8ae76 bycode/krk/PhoneProjection.bridge.lpd $(want_of "$PKG/patches/bycode/kra/manifest" 3_bridge PhoneProjection)" ]
+check "by code krk: PhoneProjection is DEPEHEV's code (a13280bf) -> its own delta, kra's bridge build" [ "$(awk '$1=="3_bridge" && $3=="PhoneProjection" {print $4" "$6}' "$KRK")" = "a13280bf1adef39877ff6addb5b8ae76 $(want_of "$PKG/patches/bycode/kra/manifest" 3_bridge PhoneProjection)" ]
 for o in kr kra krb krc krd kre krg kri krm krp krt krv us; do
     check "by code krk: its PhoneProjection code is no other profile's ($o)" eval '! grep -q " PhoneProjection a13280bf1adef39877ff6addb5b8ae76 " "$PKG/patches/bycode/$o/manifest"'
 done
-check "by code krk: only its manifest, the knobs and the PhoneProjection delta (the rest is krb's)" [ "$(ls "$PKG/patches/bycode/krk" | LC_ALL=C sort | tr '\n' ' ')" = "PhoneProjection.bridge.lpd knobs manifest " ]
+check "by code krk: only its manifest, the knobs and the small pre / post pieces of its chains (the rest is krb's)" [ -z "$(ls "$PKG/patches/bycode/krk" | grep -vE '^(knobs|manifest)$|\.(pre|post)\.lpd$')" ]
 check "by code krk: the knobs are kr's" cmp -s "$PKG/patches/bycode/krk/knobs" "$PKG/patches/bycode/kr/knobs"
 check "by code choice (0.1.20): a Niro Hybrid DEPEHEV V039 car (CARCODE6's codes) gets krk with the bridge" [ "$(sel_of $DL3_CODES a13280bf1adef39877ff6addb5b8ae76 $LIB_KR)" = "krk 2_tbt 3_bridge" ]
 check "by code choice (0.1.20): ... with another library the bridge part only, as krb with group B's PhoneProjection (no library line in the bridge part)" eval '[ "$(sel_of $DL3_CODES a13280bf1adef39877ff6addb5b8ae76 0123456789abcdef0123456789abcdef)" = "krk 3_bridge" ] && [ "$(sel_of $DL3_CODES 4e8915b28483230964250e3da9463e4e 0123456789abcdef0123456789abcdef)" = "krb 3_bridge" ]'
@@ -376,10 +419,10 @@ GPM_018=b02ada70f0de90a9e09d364a64559074; DIPO_018=56d9ff800ddc5a750fa2be6d247de
 NEW_DIPOT=6dfde547549483ca65e822f5e992e275; NEW_GPM_APK=00613075311c59881d379f384ed77327; NEW_DIPOT_APK=956eefb7194ab7c3f3294c14a6150d38
 # 0.1.34: the final results (turns.sh from 0.1.33's B_ results, which bar.sh makes from the 0.1.32 ones above; both stay the
 # intermediate steps of the chain checks below). Navi stays 0.1.33's.
-FIN_GPM=81cae6ccb2d82074695de9c0daec6179; P22_DIPO=c2165b59d16d4b3c3bb2303e0b2920df; T25_CO=68e07332eda0890665e8f046d4c60f8c; T25_TL=3a680d026039df0986ff675e4a1fcdca; P24_DIPO=9f7589c6a36e0ca76c79b368f554d5ad; P25_DIPO=bf4ca0e4cf5e8becff7dc98fbb955539; P26_DIPO=61169fae782dc684f4915a956065a4de; FIN_DIPO=698b53a97f592cb5096f7777124f1945; T34_DIPO=7aa7e00904e10e28815e591ef76d0f31   # 0.2.2: textlog.sh (and for GPM guide.sh) on top of the 0.2.1 results
+FIN_GPM=51f976c4724a20a1cbf79e3c3984e1db; P22_DIPO=c2165b59d16d4b3c3bb2303e0b2920df; T25_CO=68e07332eda0890665e8f046d4c60f8c; T25_TL=3a680d026039df0986ff675e4a1fcdca; P24_DIPO=9f7589c6a36e0ca76c79b368f554d5ad; P25_DIPO=bf4ca0e4cf5e8becff7dc98fbb955539; P26_DIPO=61169fae782dc684f4915a956065a4de; FIN_DIPO=e8637e5af12f8f9490846c68325b33d8; T34_DIPO=7aa7e00904e10e28815e591ef76d0f31   # 0.2.2: textlog.sh (and for GPM guide.sh) on top of the 0.2.1 results
 T34_GPM=b4019f5da7fd492fe2d83999c984745e; T21_DIPO=1f999e7152bc9d61044dfaab6974007a   # 0.1.34's GPM (kr family) and 0.2.1's bridge result: the inputs of the 0.2.2 steps
-FIN_GPM_APK=76c82a6b1ddef79b42d64c20ad9a8934; P22_DIPO_APK=1cc900093cf3be3700cc0b5c804121de; P24_DIPO_APK=0588991b38a64a805a76f0e409ede488; P25_DIPO_APK=32036c71adb6d59fc1600090b6cc35b0; FIN_DIPO_APK=35fa1c720b7551f87e10bec9f27beb7c; T21_DIPO_APK=abe4c375fa8165086a33e310c0c9ca41; T21_GPM_APK=cd92507988f67c943a73de9626d6772e; T34_DIPO_APK=6706798fbac2d2a0073cd204990aeee2; FIN_NAVI_APK=1bd17f25a02c24e194df37511cf60d8f
-T_GPM=$FIN_GPM; T_DIPO=$FIN_DIPO; T_GPM_C=a3e79d5e61b0fe1f248911170381e4b8; T_GPM_M=b688ed1ca2f7ba41e6aaea1f551a98a3; T34_GPM_C=2ac1823b45cc72b30353f0e15e800df4; T34_GPM_M=223b8e11c4123e969bb50d792c6851c0
+FIN_GPM_APK=d5b10547843795a4bc4b19b962aefb69; P22_DIPO_APK=1cc900093cf3be3700cc0b5c804121de; P24_DIPO_APK=0588991b38a64a805a76f0e409ede488; P25_DIPO_APK=32036c71adb6d59fc1600090b6cc35b0; FIN_DIPO_APK=d63ac3a05ecf580501e53aad3aefba38; T21_DIPO_APK=abe4c375fa8165086a33e310c0c9ca41; T21_GPM_APK=cd92507988f67c943a73de9626d6772e; T34_DIPO_APK=6706798fbac2d2a0073cd204990aeee2; FIN_NAVI_APK=1bd17f25a02c24e194df37511cf60d8f
+T_GPM=$FIN_GPM; T_DIPO=$FIN_DIPO; T_GPM_C=1cd139cadbb85e780667e66cdd7904fb; T_GPM_M=908e5c344c1d2679ca5576133ff23fbd; T34_GPM_C=2ac1823b45cc72b30353f0e15e800df4; T34_GPM_M=223b8e11c4123e969bb50d792c6851c0
 B_GPM=3acf3d096ee019acc1632e83a01feab2; B_DIPO=c9754d6f6dc75d4029ef6c9fdf88389c; B_GPM_C=e7c9a53305a4744327f9184026848d5f; B_GPM_M=8dd363e34a1a34d439b20e5a885700d0
 B_NAVI=071a313d804619a790906cf08dee773f; B_NAVI_B=ff549328b8d45b4c70d65490c9b9ae1c; B_NAVI_C=7da9d888a8dd08f144e6a55a18c68dcc
 B_NAVI_D=6cffd75ea00631b85852aaa7517baff9; B_NAVI_M=f9683e0a148482f2f6394be2daa170fd; B_NAVI_V=51e653a71d6070e83efd0a4328739771
@@ -448,7 +491,7 @@ sys.exit(0 if sys.argv[2].encode() in e else 1)
 PY
 }
 for lp in bycode/kr bycode/krb bycode/kre bycode/krp neev_kr; do
-    check "0.1.18 $lp/HKMC_DiPO.bridge.lpd: ends at $FIN_DIPO and carries the new class (Lcom/ev6/cpwl/CpIapResume;)" eval '[ "$(lpd_dst "$PKG/patches/$lp/HKMC_DiPO.bridge.lpd")" = $FIN_DIPO ] && lpd_extra_has "$PKG/patches/$lp/HKMC_DiPO.bridge.lpd" "Lcom/ev6/cpwl/CpIapResume;"'
+    check "0.1.18 $lp/HKMC_DiPO.bridge.lpd: ends at $FIN_DIPO and carries the new class (Lcom/ev6/cpwl/CpIapResume;)" eval '[ "$(lpd_dst "$(core_of_set "$lp" HKMC_DiPO.bridge.lpd)")" = $FIN_DIPO ] && lpd_extra_has "$(core_of_set "$lp" HKMC_DiPO.bridge.lpd)" "Lcom/ev6/cpwl/CpIapResume;"'
 done
 for lp in "$PKG"/patches/*/HKMC_DiPO.tbt.lpd "$PKG"/patches/bycode/*/HKMC_DiPO.tbt*.lpd "$PKG"/patches/bycode/us/HKMC_DiPO.bridge.*.lpd \
           "$PKG"/patches/neev*/HKMC_DiPO.bridge.lpd "$PKG"/patches/ev6/HKMC_DiPO.bridge.lpd "$PKG"/patches/nq5/HKMC_DiPO.bridge.lpd "$PKG"/patches/dl3hev/HKMC_DiPO.bridge.lpd; do
@@ -509,7 +552,7 @@ else
     echo "(no javac: the Lanes test skipped)"
 fi
 for lp in bycode/kr bycode/krb bycode/kre bycode/krp neev_kr; do
-    check "0.1.29 $lp/HKMC_DiPO.bridge.lpd: ends at $FIN_DIPO and carries the new class (Lcom/jmk/hud/Lanes;)" eval '[ "$(lpd_dst "$PKG/patches/$lp/HKMC_DiPO.bridge.lpd")" = $FIN_DIPO ] && lpd_extra_has "$PKG/patches/$lp/HKMC_DiPO.bridge.lpd" "Lcom/jmk/hud/Lanes;"'
+    check "0.1.29 $lp/HKMC_DiPO.bridge.lpd: ends at $FIN_DIPO and carries the new class (Lcom/jmk/hud/Lanes;)" eval '[ "$(lpd_dst "$(core_of_set "$lp" HKMC_DiPO.bridge.lpd)")" = $FIN_DIPO ] && lpd_extra_has "$(core_of_set "$lp" HKMC_DiPO.bridge.lpd)" "Lcom/jmk/hud/Lanes;"'
 done
 for lp in "$PKG"/patches/*/HKMC_DiPO.tbt.lpd "$PKG"/patches/bycode/*/HKMC_DiPO.tbt*.lpd "$PKG"/patches/bycode/us/HKMC_DiPO.bridge.*.lpd \
           "$PKG"/patches/neev*/HKMC_DiPO.bridge.lpd "$PKG"/patches/ev6/HKMC_DiPO.bridge.lpd "$PKG"/patches/nq5/HKMC_DiPO.bridge.lpd "$PKG"/patches/dl3hev/HKMC_DiPO.bridge.lpd; do
@@ -566,6 +609,14 @@ if command -v javac >/dev/null 2>&1; then
         bad "0.3.6 Guide.java / GuideKind.java / GuideTest.java compile"
     fi
     rm -rf "$GJ"
+    SJ=$(mktemp -d "${TMPDIR:-/tmp}/jmk-hud-sl.XXXXXX")
+    if javac -source 7 -target 7 -Xlint:-options -encoding UTF-8 -d "$SJ" $(find "$here/sl/stub" -name '*.java') "$P/src/tbt/com/jmk/hud/Link.java" "$here/sl/com/jmk/hud/LinkTest.java" 2>/dev/null; then
+        out=$(java -cp "$SJ" com.jmk.hud.LinkTest 2>&1 | tail -1)
+        check "0.3.14 the connector Link on the JVM (the three ops and the stock calls they make, the flag, the owner rewrite, the ms expiry, the receiver's reading of the extras, the refusals, the registration): $out" eval 'case "$out" in "link: "*" ok, 0 bad") true ;; *) false ;; esac'
+    else
+        bad "0.3.14 Link.java / LinkTest.java compile"
+    fi
+    rm -rf "$SJ"
     TJ=$(mktemp -d "${TMPDIR:-/tmp}/jmk-hud-trig.XXXXXX")
     if javac -source 7 -target 7 -Xlint:-options -encoding UTF-8 -d "$TJ" "$here/rawlanes/stub/android/util/Log.java" "$here/rawlanes/stub/android/os/Process.java" "$here/rawlanes/stub/com/tcc/iap2/Iap2NotiMsg.java" "$here/keep/stub/android/os/Handler.java" "$here/keep/stub/android/os/SystemClock.java" "$here/keep/stub/android/os/Looper.java" "$BD/Bar.java" "$BD/Near.java" "$BD/SpeedWindow.java" "$BD/EvtLine.java" "$BD/Guide.java" "$BD/GuideKind.java" "$BD/Trig.java" "$BD/LaneStale.java" "$P/src/tbt/com/jmk/hud/RawLanes.java" "$P/src/tbt/com/jmk/hud/Evt.java" "$here/trig/com/jmk/hud/TrigTest.java" "$here/trig/com/jmk/hud/LaneHoldTest.java" "$BD/Word.java" "$BD/Facility.java" "$BD/Release.java" "$here/release/com/jmk/hud/ReleaseTest.java" "$here/word/com/jmk/hud/WordTest.java" "$here/trig/com/jmk/hud/LaneFarTest.java" "$P/src/tbt/com/jmk/hud/Lanes.java" "$here/lanes/com/leafia/kr/LeafiaLane.java" "$here/lanes/com/jmk/hud/LanesTest.java" "$here/lanes/com/jmk/hud/LanesRealTest.java" 2>/dev/null; then
         out=$(java -cp "$TJ" com.jmk.hud.TrigTest 2>&1 | tail -1)
@@ -594,14 +645,14 @@ for pr in kr:$T_GPM:$B_NAVI kra:$T_GPM:$B_NAVI krg:$T_GPM:$B_NAVI krt:$T_GPM:$B_
     for a in HKMC_GPM HKMC_Navi_ExSL; do
         lp=$(awk -v n=$a '$1=="2_tbt" && $3==n {print $5}' "$PKG/patches/bycode/$o/manifest")
         case $a in HKMC_GPM) cls=Lcom/jmk/hud/BarOut\; ;; *) cls=JMKBar ;; esac
-        check "0.1.33 $o: $lp ends at the manifest's md5 and carries $cls (its new class)" eval '[ "$(lpd_dst "$PKG/patches/$lp")" = "$(want_of "$PKG/patches/bycode/'$o'/manifest" 2_tbt '$a')" ] && lpd_extra_has "$PKG/patches/$lp" "'$cls'"'
+        check "0.1.33 $o: $lp ends at the manifest's md5 and carries $cls (its new class)" eval '[ "$(lpd_dst "$PKG/patches/$(last_piece "$lp")")" = "$(want_of "$PKG/patches/bycode/'$o'/manifest" 2_tbt '$a')" ] && lpd_extra_has "$PKG/patches/$(core_piece "$lp")" "'$cls'"'
     done
 done
 for o in kr kra krg krt kre krp kri krb krk; do
     check "0.1.33 $o: DiPO bridge ends at $T_DIPO (the bar build $B_DIPO with 0.1.34's turn pictures)" [ "$(want_of "$PKG/patches/bycode/$o/manifest" 3_bridge HKMC_DiPO)" = $T_DIPO ]
 done
 for lp in bycode/kr bycode/krb bycode/kre bycode/krp neev_kr; do
-    check "0.1.33 $lp/HKMC_DiPO.bridge.lpd: ends at $T_DIPO and carries Lcom/jmk/hud/BarOut; (and Bar)" eval '[ "$(lpd_dst "$PKG/patches/'$lp'/HKMC_DiPO.bridge.lpd")" = $T_DIPO ] && lpd_extra_has "$PKG/patches/'$lp'/HKMC_DiPO.bridge.lpd" "Lcom/jmk/hud/BarOut;" && lpd_extra_has "$PKG/patches/'$lp'/HKMC_DiPO.bridge.lpd" "Lcom/jmk/hud/Bar;"'
+    check "0.1.33 $lp/HKMC_DiPO.bridge.lpd: ends at $T_DIPO and carries Lcom/jmk/hud/BarOut; (and Bar)" eval '[ "$(lpd_dst "$(core_of_set '$lp' HKMC_DiPO.bridge.lpd)")" = $T_DIPO ] && lpd_extra_has "$(core_of_set '$lp' HKMC_DiPO.bridge.lpd)" "Lcom/jmk/hud/BarOut;" && lpd_extra_has "$(core_of_set '$lp' HKMC_DiPO.bridge.lpd)" "Lcom/jmk/hud/Bar;"'
 done
 check "0.1.33 neev_kr: GPM delta ends at $T_GPM, Navi delta at $B_NAVI, DiPO bridge delta at $T_DIPO (GPM and DiPO: the bar builds with 0.1.34's turn pictures)" eval '[ "$(lpd_dst "$PKG/patches/neev_kr/HKMC_GPM.tbt.lpd")" = $T_GPM ] && [ "$(lpd_dst "$PKG/patches/neev_kr/HKMC_Navi_ExSL.tbt.lpd")" = $B_NAVI ] && [ "$(lpd_dst "$PKG/patches/neev_kr/HKMC_DiPO.bridge.lpd")" = $T_DIPO ]'
 check "0.1.33 neev_kr: result apks (lpatch zipadd into the stock apks: GPM $FIN_GPM_APK, Navi $B_NAVI_APK, DiPO $FIN_DIPO_APK; 0.1.33's GPM $B_GPM_APK / DiPO $B_DIPO_APK, 0.1.32's 00613075 / 5115031f / f0db65c6)" \
@@ -653,13 +704,13 @@ fi
 for pr in kr:$T_GPM kra:$T_GPM krg:$T_GPM krt:$T_GPM kre:$T_GPM krp:$T_GPM kri:$T_GPM krb:$T_GPM krk:$T_GPM krc:$T_GPM_C krd:$T_GPM_C krm:$T_GPM_M krv:$T_GPM_M; do
     o=${pr%%:*}; gv=${pr#*:}
     lp=$(awk '$1=="2_tbt" && $3=="HKMC_GPM" {print $5}' "$PKG/patches/bycode/$o/manifest")
-    check "0.1.34 $o: GPM ends at $gv; $lp ends there and carries Lcom/jmk/hud/TurnsOut; (and BarOut)" eval '[ "$(want_of "$PKG/patches/bycode/$o/manifest" 2_tbt HKMC_GPM)" = $gv ] && [ "$(lpd_dst "$PKG/patches/$lp")" = $gv ] && lpd_extra_has "$PKG/patches/$lp" "Lcom/jmk/hud/TurnsOut;" && lpd_extra_has "$PKG/patches/$lp" "Lcom/jmk/hud/BarOut;"'
+    check "0.1.34 $o: GPM ends at $gv; $lp ends there and carries Lcom/jmk/hud/TurnsOut; (and BarOut)" eval '[ "$(want_of "$PKG/patches/bycode/$o/manifest" 2_tbt HKMC_GPM)" = $gv ] && [ "$(lpd_dst "$PKG/patches/$(last_piece "$lp")")" = $gv ] && lpd_extra_has "$PKG/patches/$(core_piece "$lp")" "Lcom/jmk/hud/TurnsOut;" && lpd_extra_has "$PKG/patches/$(core_piece "$lp")" "Lcom/jmk/hud/BarOut;"'
 done
 for o in kr kra krg krt kre krp kri krb krk; do
     check "0.1.34 $o: DiPO bridge ends at $T_DIPO" [ "$(want_of "$PKG/patches/bycode/$o/manifest" 3_bridge HKMC_DiPO)" = $T_DIPO ]
 done
 for lp in bycode/kr bycode/krb bycode/kre bycode/krp neev_kr; do
-    check "0.1.34 $lp/HKMC_DiPO.bridge.lpd: ends at $T_DIPO and carries Lcom/jmk/hud/TurnsOut; (and Turns)" eval '[ "$(lpd_dst "$PKG/patches/'$lp'/HKMC_DiPO.bridge.lpd")" = $T_DIPO ] && lpd_extra_has "$PKG/patches/'$lp'/HKMC_DiPO.bridge.lpd" "Lcom/jmk/hud/TurnsOut;" && lpd_extra_has "$PKG/patches/'$lp'/HKMC_DiPO.bridge.lpd" "Lcom/jmk/hud/Turns;"'
+    check "0.1.34 $lp/HKMC_DiPO.bridge.lpd: ends at $T_DIPO and carries Lcom/jmk/hud/TurnsOut; (and Turns)" eval '[ "$(lpd_dst "$(core_of_set '$lp' HKMC_DiPO.bridge.lpd)")" = $T_DIPO ] && lpd_extra_has "$(core_of_set '$lp' HKMC_DiPO.bridge.lpd)" "Lcom/jmk/hud/TurnsOut;" && lpd_extra_has "$(core_of_set '$lp' HKMC_DiPO.bridge.lpd)" "Lcom/jmk/hud/Turns;"'
 done
 check "0.1.34 neev_kr: GPM delta ends at $T_GPM (apk $FIN_GPM_APK), DiPO bridge delta at $T_DIPO (apk $FIN_DIPO_APK), Navi stays 0.1.33's ($B_NAVI, apk $B_NAVI_APK)" \
     eval '[ "$(lpd_dst "$PKG/patches/neev_kr/HKMC_GPM.tbt.lpd")" = $T_GPM ] && [ "$(lpd_dst "$PKG/patches/neev_kr/HKMC_DiPO.bridge.lpd")" = $T_DIPO ] && [ "$(lpd_dst "$PKG/patches/neev_kr/HKMC_Navi_ExSL.tbt.lpd")" = $B_NAVI ] && grep -q "^2_tbt app HKMC_GPM neev_kr/HKMC_GPM.tbt.lpd $FIN_GPM_APK$" "$PKG/patches/neev_kr/manifest" && grep -q "^3_bridge app HKMC_DiPO neev_kr/HKMC_DiPO.bridge.lpd $FIN_DIPO_APK$" "$PKG/patches/neev_kr/manifest" && grep -q "^2_tbt app HKMC_Navi_ExSL neev_kr/HKMC_Navi_ExSL.tbt.lpd $B_NAVI_APK$" "$PKG/patches/neev_kr/manifest"'
@@ -696,7 +747,7 @@ check "0.1.36 README: the 0.1.36 line (Korean, result only) above 0.1.35's" \
 # (src/tbt/tbt-clear.py on the smali tree + com/jmk/hud/TbtClear.java; src/tbt/clear.sh makes each 0.1.19 GPM / DiPO
 # result from its 0.1.18 result): every GPM / DiPO result that carries our turn-by-turn patches changes, nothing else
 TC=$P/src/tbt/tbt-clear.py; TJ=$P/src/tbt/com/jmk/hud/TbtClear.java
-R019="$FIN_GPM $FIN_DIPO $P25_DIPO $P24_DIPO $P24_DIPOT $P24_C $P24_D $P24_M $P22_DIPO $P22_DIPOT $P22_C $P22_D $P22_M $T34_DIPO $T34_GPM $T21_DIPO $T34_GPM_C $T34_GPM_M $C36_F $C36_C $C36_D $C36_M $FIN_DIPOT $T36_C $T36_D $T36_M $T_GPM_C $T_GPM_M $B_GPM $B_DIPO $B_GPM_C $B_GPM_M d2538947dcd6a8af532e0fb2baf7be81 965c4bfa035f24caeba188d9450a7e35 7b0fb9800dc6479d466e06760942ea13 913848d61d675beb066e03f119a4cf6e 6dfde547549483ca65e822f5e992e275 e9b17e59a3231ffdc6b683f312957b10 be272d864b76d0dd0147c1fa64861164 9794821165c1037e0d15f13bb017289d $NEW_DIPO $FIN_DIPOT $T36_C $T36_D $T36_M"
+R019="$FIN_GPM $FIN_DIPO $P25_DIPO $P24_DIPO $P24_DIPOT $P24_C $P24_D $P24_M $P22_DIPO $P22_DIPOT $P22_C $P22_D $P22_M $T34_DIPO $T34_GPM $T21_DIPO $T34_GPM_C $T34_GPM_M $C36_F $C36_C $C36_D $C36_M $FIN_DIPOT $T36_C $T36_D $T36_M $T_GPM_C $T_GPM_M $B_GPM $B_DIPO $B_GPM_C $B_GPM_M d2538947dcd6a8af532e0fb2baf7be81 965c4bfa035f24caeba188d9450a7e35 7b0fb9800dc6479d466e06760942ea13 913848d61d675beb066e03f119a4cf6e 6dfde547549483ca65e822f5e992e275 e9b17e59a3231ffdc6b683f312957b10 be272d864b76d0dd0147c1fa64861164 9794821165c1037e0d15f13bb017289d $NEW_DIPO $FIN_DIPOT $T36_C $T36_D $T36_M 6038587f114332f8c66b78736575cc56 44e4ca517c04530866ece20781a599c7 53aea28429e512ce272c85875227120d 4dba52810fe3704828b37fbe545fb6af 1a10e8ff91fb800ee8253500b5dcf343"
 R018="b02ada70f0de90a9e09d364a64559074 454c8dc4741bf9852e18a6a2ca27be23 1301c92348aab9290e5ee98f4b617cb4 56d9ff800ddc5a750fa2be6d247deb5d ffe9b558a288cdda39eabd92d4b5fccf fe5030232f629489d3249eb7c9ef1c05 f1c23b5fe21ba6898e1cf9339caf8906 29a4add9f184c91b163d9a8b864ce484"
 for f in src/tbt/com/jmk/hud/TbtClear.java src/tbt/stubs/com/hkmc/cluster/NavigationCluster.java src/tbt/tbt-clear.py src/tbt/clear.sh; do
     check "0.1.19 source $f in the package (TOP_FILES)" eval '[ -s "$P/$f" ] && grep -q "$f" "$P/build_nemesis_package.py"'
@@ -732,6 +783,7 @@ for m in "$PKG"/patches/bycode/*/manifest; do
 done
 check "0.1.19 no manifest names a 0.1.18 GPM / DiPO result" eval '! cat "$PKG"/patches/*/manifest "$PKG"/patches/bycode/*/manifest | grep -v "^#" | grep -qE "$(echo $R018 | tr " " "|")"'
 for f in "$PKG"/patches/bycode/kr*/HKMC_GPM.tbt.lpd "$PKG"/patches/bycode/kr*/HKMC_DiPO.*.lpd "$PKG"/patches/neev_kr/HKMC_GPM.tbt.lpd "$PKG"/patches/neev_kr/HKMC_DiPO.*.lpd; do
+    case "$f" in *.pre.lpd|*.post.lpd) continue ;; esac   # 0.3.16: the small pieces of a chain are not results of their own
     check "0.1.19 ${f#$PKG/patches/}: ends at a 0.1.19 result and carries TbtClear (TBT_CLEAR, jmkClear in its new bytes)" eval 'echo "$R019" | tr " " "\n" | grep -qx "$(lpd_dst "$f")" && lpd_extra_has "$f" "TBT_CLEAR" && lpd_extra_has "$f" "jmkClear"'
 done
 for f in "$PKG"/patches/bycode/us/HKMC_*.lpd "$PKG"/patches/{neev,neev_ca,neev23_260903,ev6,nq5,dl3hev}/HKMC_*.lpd; do
@@ -833,7 +885,7 @@ for ac in HKMC_GPM:8c2212bebf060b63fd38b45c8a8ba8b6:bycode/krq/HKMC_GPM.tbt.lpd 
           Iap2ServerApp:30a34f8331e3c74a18c0241a28a036ea:bycode/kr/Iap2ServerApp.tbt.lpd HKMC_Navi_ExSL:fa14c57c7106da3da796e2a0b37f70ae:bycode/krq/HKMC_Navi_ExSL.tbt.lpd; do
     qa=${ac%%:*}; qr=${ac#*:}; qc=${qr%%:*}; qp=${qr#*:}
     check "by code krq: $qa is NQ5HEV V038's code ($qc) -> $qp, kr's own turn-by-turn result $(want_of "$KRM_K" 2_tbt $qa)" \
-        eval '[ "$(awk -v n=$qa '"'"'$1=="2_tbt" && $3==n {print $4" "$5" "$6}'"'"' "$KRQ")" = "$qc $qp $(want_of "$KRM_K" 2_tbt $qa)" ] && [ -s "$PKG/patches/$qp" ]'
+        eval '[ "$(awk -v n=$qa '"'"'$1=="2_tbt" && $3==n {print $4" "$6}'"'"' "$KRQ")" = "$qc $(want_of "$KRM_K" 2_tbt $qa)" ] && [ -s "$PKG/patches/$(core_piece "$(man_patch krq 2_tbt $qa)")" ]'
     for o in kr kra krb krc krd kre krg kri krk krm krp krt krv us; do
         check "by code krq: $qa's code is no other profile's ($o)" eval '[ "$qa" = Iap2ServerApp ] || ! grep -q " $qa $qc " "$PKG/patches/bycode/$o/manifest"'
     done
@@ -870,7 +922,7 @@ check "0.2.0 callout.sh: javac + d8 for the classes, baksmali, callout.py, smali
     eval 'grep -q "baksmali-2.5.2.jar" "$P/src/tbt/callout.sh" && grep -q "callout.py" "$P/src/tbt/callout.sh" && grep -q "smali-2.5.2.jar\" a -a 19 -j 1" "$P/src/tbt/callout.sh" && grep -q "callout/jmkhud/link" "$P/src/tbt/callout.sh"'
 hin 18
 check "0.2.0 every DiPO bridge delta ends at $FIN_DIPO and carries Callout, HookClient and Helper (Korean bridge builds)" \
-    eval '( for lp in neev_kr bycode/kr bycode/krb bycode/kre bycode/krp; do [ "$(lpd_dst "$PKG/patches/$lp/HKMC_DiPO.bridge.lpd")" = $FIN_DIPO ] || exit 1; for c in "Lcom/jmk/hud/Callout;" "Ljmkhud/link/HookClient;" "Ljmkhud/link/Helper;"; do lpd_extra_has "$PKG/patches/$lp/HKMC_DiPO.bridge.lpd" "$c"; [ $? -eq 0 ] || exit 1; done; done )'
+    eval '( for lp in neev_kr bycode/kr bycode/krb bycode/kre bycode/krp; do [ "$(lpd_dst "$(core_of_set "$lp" HKMC_DiPO.bridge.lpd)")" = $FIN_DIPO ] || exit 1; for c in "Lcom/jmk/hud/Callout;" "Ljmkhud/link/HookClient;" "Ljmkhud/link/Helper;"; do lpd_extra_has "$(core_of_set "$lp" HKMC_DiPO.bridge.lpd)" "$c"; [ $? -eq 0 ] || exit 1; done; done )'
 check "0.2.0 the nine DiPO bridge profiles (neev_kr kr kra krb kre krg kri krk krp krt) end at $FIN_DIPO, in neev_kr as apk $FIN_DIPO_APK" \
     eval '( for o in kr kra krb kre krg kri krk krp krt; do [ "$(want_of "$PKG/patches/bycode/$o/manifest" 3_bridge HKMC_DiPO)" = $FIN_DIPO ] || exit 1; done; grep -q "^3_bridge app HKMC_DiPO neev_kr/HKMC_DiPO.bridge.lpd $FIN_DIPO_APK$" "$PKG/patches/neev_kr/manifest" )'
 check "0.2.0 no other result changed: the turn-by-turn-only DiPO deltas, every GPM / Navi / Iap2 / PhoneProjection delta and the market sets carry no Callout class" \
@@ -1047,6 +1099,22 @@ if [ -f "$CCG" ] && [ -f "$(dirname "$CCG")/car-code-known4.txt" ]; then
 else
     echo "skip  0.3.12 car-code gate checks (the gate is in the main tree: set JMK_MAIN_TREE)"
 fi
+# 0.3.14: the connector shows the actions, the flag and the log words and nothing of the sequence: no number of three digits, no waiting word, nothing of the earlier receiver, anywhere in the public text
+SLF="$P/src/tbt/com/jmk/hud/Link.java $P/src/tbt/sl.sh $P/src/tbt/sl.py $P/test/sl/com/jmk/hud/LinkTest.java $P/test/sl/run-sl.sh"
+check "0.3.14 the connector's public files carry no number of three digits and no waiting word (order, times and conditions stay with the sender)" eval '! grep -nE "[0-9]{3,}|\b(retry|retries|settle|timer|wait|waits|waiting)\b" $SLF | grep -v "2\.5\.2\|Java 7\|android-19\|35\.0\.0\|0\.3\.14\|a -a 19\|emulator-\|--min-api 19\|2026\|d -a 19"'
+check "0.3.14 the public source and tests name nothing of the earlier receiver (its action, its log words, its classes; only the step that removes it and its test say so)" eval '! grep -rnE --exclude=sl.py --exclude=run-sl.sh --exclude=check-scripts.sh "com\.jmk\.hud\.S1|\"S1 |Sc[r]eenR[e]sync|Lcom/jmk/x/|com\.jmk\.x" $P/src $P/test $P/README.md $P/NOTICE.md $P/lp/package'
+SL_DEX=e8637e5af12f8f9490846c68325b33d8; SL_APK=d63ac3a05ecf580501e53aad3aefba38
+res3() { awk '$1=="3_bridge" && $3=="HKMC_DiPO" {print $NF}' "$1"; }
+check "0.3.14 the five DiPO bridge sets name the connector build: kr, krb, kre, krp the one result dex, neev_kr its apk" eval '[ "$(for m in kr krb kre krp; do res3 "$P/package/patches/bycode/$m/manifest"; done | sort -u)" = "$SL_DEX" ] && [ "$(res3 "$P/package/patches/neev_kr/manifest")" = "$SL_APK" ]'
+# 0.3.13: Android 4.4 cannot set or read a property whose name has 32 characters or more (PROP_NAME_MAX): the add-on's three lane switches were that long and always ran on the code default
+check "0.3.13 every property name the add-on reads or sets is at most 31 characters (the full names in the sources and scripts, and the names Trig builds from its codes)" python3 "$here/propnames.py" "$P"
+PN=$(mktemp -d "${TMPDIR:-/tmp}/jmk-hud-pn.XXXXXX"); mkdir -p "$PN/src/tbt/bar/com/jmk/hud"; cp "$P/src/tbt/bar/com/jmk/hud/Trig.java" "$PN/src/tbt/bar/com/jmk/hud/"
+printf 'class X { String a = "persist.gen5w.hud.tr.lanehold.far"; }\n' > "$PN/src/tbt/bar/com/jmk/hud/X.java"
+check "0.3.13 the name gate fails on a 33-character name" eval '! python3 "$here/propnames.py" "$PN" >/dev/null'
+printf 'class X { String a = "persist.gen5w.hud.tr.lhold.far"; }\n' > "$PN/src/tbt/bar/com/jmk/hud/X.java"
+check "0.3.13 ... and passes on the short form" python3 "$here/propnames.py" "$PN"
+rm -rf "$PN"
+
 echo
 if [ $n_fail -eq 0 ]; then echo "all $n_ok passed"; exit 0; fi
 echo "$n_fail FAILED, $n_ok passed"; exit 1

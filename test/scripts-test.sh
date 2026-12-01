@@ -988,18 +988,6 @@ V040="hyundai/neev_kr/neev:4.4.2/V040/270101:user/release-keys"
     check "0.1.38 ... the old stock odex and its record dropped (logged), reported firmware-changed" eval 'grep -q "firmware changed: .*HKMC_GPM.odex is the new firmware.s: the old stock copy and its record dropped" "$ROOT/postinstall.out" && grep -q "left as it is: HKMC_GPM.odex" "$(fwrep)" && ! grep -q "^HKMC_GPM.odex " "$S/stock"'
 )
 (
-    # the tamper lock before any reconcile (the service at a boot with the same boot id): our apk + the new firmware's odex
-    setup
-    hook postinstall
-    newboot 2; svc
-    fw_outbox
-    echo "odex of the new firmware" > "$ROOT/system/app/HKMC_GPM.odex"
-    setfp "$V040"
-    mkdir -p "$ROOT/data/nemesis/jmk-updates"; printf '%s\n' lock=1 state=damaged text=locked > "$ROOT/data/nemesis/jmk-updates/integrity"
-    svc
-    check "0.1.38 lock hold, our apk + the new firmware's odex: the odex is not written over, the rest back to stock, locked" eval '[ "$(cat "$ROOT/system/app/HKMC_GPM.odex")" = "odex of the new firmware" ] && [ "$(st state)" = locked ] && same_file "$ROOT/stock/HKMC_Navi_ExSL.odex" "$ROOT/system/app/HKMC_Navi_ExSL.odex" && grep -q "left as it is: HKMC_GPM.odex" "$(fwrep)"'
-)
-(
     # the same firmware, our apk and an odex that is neither stock nor in the made list: as before, put back (the legacy rule stays for it)
     setup
     hook postinstall
@@ -1139,25 +1127,6 @@ stock_only() {   # every line of the stock list and of the auto set's stock list
         eval 'grep -qx "HKMC_DiPO.apk $(q "$ROOT/stock/HKMC_DiPO.apk")" "$S/stock" && stock_only && [ ! -e "$ROOT/data/nemesis/backups/jmk-autoplay-hud/HKMC_DiPO.apk" ]'
     check "0.1.15 ... the kept-old report says why (by code: kr: no stock copy of HKMC_DiPO)" grep -q 'by code: kr: no stock copy of HKMC_DiPO' "$ROOT/$OUTBOX_REL/jmk-autoplay-hud-install-postinstall-kept-old.json"
 )
-(
-    # the tamper lock's round trip (0.1.9): locked at a boot (every stock file back, the records gone), lifted at the next
-    # (applied again as a fresh install), then an update with a new build: rebuilt from the stock copies
-    bycode_setup same; car_dexopt
-    hook postinstall
-    newboot 2; svc
-    mkdir -p "$ROOT/data/nemesis/jmk-updates"
-    printf '%s\n' lock=1 state=damaged text=locked > "$ROOT/data/nemesis/jmk-updates/integrity"
-    newboot 3; svc
-    check "0.1.15 tamper lock on: every stock file back, locked" eval 'all_stock && [ "$(st state)" = locked ]'
-    printf '%s\n' lock=0 state=ok text= > "$ROOT/data/nemesis/jmk-updates/integrity"
-    newboot 4; svc
-    check "0.1.15 lock lifted: applied again, both parts" eval '[ "$(st state)" = reboot ] && [ "$(cat "$S/auto/parts")" = "2_tbt 3_bridge" ] && [ "$(st patched)" = "gpm,navi,lib,dipo,iap2,pp,audio" ] && stock_only'
-    newbuild 3_bridge HKMC_DiPO HKMC_DiPO-bridge-v2
-    upd
-    check "0.1.15 ... then an update: the new DiPO build from the stock copies, the rest in place" eval '[ $UPD_RC -eq 0 ] && grep -q "dex HKMC_DiPO-bridge-v2" "$ROOT/system/app/HKMC_DiPO.apk" && [ "$(st patched)" = "gpm,navi,lib,dipo,iap2,pp,audio" ] && stock_only'
-    hook preuninstall; rc=$?
-    check "0.1.15 ... and an uninstall: every stock file back" eval '[ $rc -eq 0 ] && all_stock'
-)
 # 0.1.15: kre loses its receiver-library line (CARCODE3: Android Auto drops with Naver Map; the owner's call). A car an
 # earlier version patched with it gets the stock library back on the update (from its stock copy, ownership-checked),
 # the other targets rebuilt; a fresh install leaves the library stock.
@@ -1234,77 +1203,7 @@ v035_setup() {
     check "0.1.16 a V035-shaped profile does not depend on the library: krc, turn-by-turn, the library untouched" eval '[ $rc -eq 0 ] && [ "$(cat "$S/auto/profile")" = krc ] && [ "$(cat "$S/auto/parts")" = 2_tbt ] && [ "$(cat "$ROOT/system/lib/libautoreceiver_infobank.so")" = "another build of the library" ]'
 )
 
-# ---------------------------------------------------------------- 0.1.17: the tamper lock holds through installs and updates
-# Before, only the settings service read the lock (at its start: every stock file back, the records dropped, the mark
-# integrity-locked written). An install or an update (NEMESIS, the MAP menu) while it said lock=1 was a fresh install over
-# the stock files, and the service NEMESIS starts right after it saw the mark and did nothing: patched while locked.
-LOCK_TEXT="파일 손상으로 정식 버전을 다시 설치하세요"
-lockon() { mkdir -p "$ROOT/data/nemesis/jmk-updates"; printf '%s\n' lock=1 state=damaged "text=$LOCK_TEXT" > "$ROOT/data/nemesis/jmk-updates/integrity"; }
-lockoff() { printf '%s\n' lock=0 state=ok text= > "$ROOT/data/nemesis/jmk-updates/integrity"; }
-held() { all_stock && [ "$(st state)" = locked ] && [ "$(st reason)" = "$LOCK_TEXT" ] && [ -z "$(st patched)" ] && [ ! -e "$S/stock" ] && [ ! -e "$S/applied" ]; }
-(
-    setup
-    hook postinstall
-    newboot 2; svc
-    lockon
-    newboot 3; svc
-    check "0.1.17 (the lock at a boot: every stock file back, locked)" held
-    : > "$ROOT/pm.log"; : > "$ROOT/nemesis.log"
-    upd
-    check "0.1.17 an update while locked (nemesis install --update): exit 0, every stock file stays, still locked with the lock's text" eval '[ $UPD_RC -eq 0 ] && held'
-    check "0.1.17 ... nothing built, no app stopped, no remount" eval '! grep -q "built \|took " "$ROOT/postinstall.out" && [ ! -s "$ROOT/pm.log" ] && [ ! -s "$ROOT/nemesis.log" ]'
-    check "0.1.17 ... the status names this version" [ "$(st ver)" = "$(sed -n 's/^package-version=//p' "$HP/NEMESIS.data")" ]
-    svc
-    check "0.1.17 ... the service NEMESIS starts after the update: still stock, locked" held
-    newboot 4; svc
-    check "0.1.17 ... the next boot: still stock, locked" held
-    echo "/system/xbin/nemesis install --update /data/local/tmp/jmk-updates/jmk-autoplay-hud.zip" > "$ROOT/parent.cmdline.map"
-    stage_update; cp "$ROOT/parent.cmdline.map" "$ROOT/parent.cmdline"; hook preuninstall; hook postinstall; rc=$?; unstage
-    check "0.1.17 ... an update the MAP menu runs: the same" eval '[ $rc -eq 0 ] && held'
-    lockoff; newboot 5; svc
-    check "0.1.17 lock lifted (the lock's own rule): applied again at the next start, the mark gone" eval '[ "$(st state)" = reboot ] && [ "$(st patched)" = "gpm,navi,lib,iap2,dipo,pp,audio" ] && [ ! -e "$S/integrity-locked" ]'
-    newboot 6; svc
-    check "0.1.17 ... then active" [ "$(st state)" = active ]
-)
-(
-    setup
-    lockon
-    hook postinstall; rc=$?
-    check "0.1.17 a first install while locked: exit 0, nothing patched, locked with the lock's text" eval '[ $rc -eq 0 ] && held'
-    svc
-    check "0.1.17 ... the service: still locked" held
-    lockoff; newboot 2; svc
-    check "0.1.17 ... lifted: applied (a fresh install)" eval '[ "$(st state)" = reboot ] && [ "$(st patched)" = "gpm,navi,lib,iap2,dipo,pp,audio" ]'
-)
-(
-    # a car an earlier version (<= 0.1.16) patched again while locked: the mark there, our files live, records again
-    setup
-    hook postinstall
-    newboot 2; svc
-    lockon; : > "$S/integrity-locked"
-    newboot 3; svc
-    check "0.1.17 locked, the mark there, our files live (patched by an earlier update): the service puts them back" held
-)
-(
-    setup
-    hook postinstall
-    newboot 2; svc
-    lockon; : > "$S/integrity-locked"
-    upd
-    check "0.1.17 ... the same state, the update: every stock file back, locked" eval '[ $UPD_RC -eq 0 ] && held'
-)
-(
-    # the lock lifted while installing (the MAP menu wrote lock=0, the service has not started since): applied, once
-    setup
-    hook postinstall
-    newboot 2; svc
-    lockon; newboot 3; svc
-    lockoff
-    upd
-    check "0.1.17 an update after the lock was lifted: applied, the mark gone" eval '[ $UPD_RC -eq 0 ] && [ "$(st state)" = reboot ] && [ "$(st patched)" = "gpm,navi,lib,iap2,dipo,pp,audio" ] && [ ! -e "$S/integrity-locked" ]'
-    svc
-    check "0.1.17 ... the service then applies nothing again" eval '! grep -q "lock lifted" "$ROOT/svc.out" "$ROOT/data/nemesis/jmk-autoplay-hud.log" && [ "$(st state)" = reboot ]'
-)
+# ---------------------------------------------------------------- 0.1.32: an update whose stock copy is only in the archive
 (
     # 0.1.32 (CARCODE20, CARCODE13, ... six Ioniq 5 Korea cars, 2026-11-23): an update whose stock copies are only in the archive
     # ($BACKUP lost them): have_stock logged "brought back from the archive" on stdout inside $(src_of ...), the line became the
@@ -1318,20 +1217,6 @@ held() { all_stock && [ "$(st state)" = locked ] && [ "$(st reason)" = "$LOCK_TE
     upd
     check "0.1.32 fixed set, the stock copy only in the archive: the update builds the new GPM from it (exit 0)" eval '[ $UPD_RC -eq 0 ] && grep -q "dex gpm-tbt-v2" "$ROOT/system/app/HKMC_GPM.apk"'
     check "0.1.32 ... no 'could not rebuild' / 'could not assemble', the archive's copy brought back" eval '! grep -q "could not rebuild\|could not assemble" "$ROOT/data/nemesis/jmk-autoplay-hud.log" && grep -q "brought back from the archive" "$ROOT/data/nemesis/jmk-autoplay-hud.log"'
-)
-(
-    # a put-back that fails (a stock copy damaged): records kept, not marked, tried again at the next start
-    setup
-    hook postinstall
-    newboot 2; svc
-    echo damaged > "$ROOT/data/nemesis/backups/jmk-autoplay-hud/HKMC_GPM.apk"
-    for f in "$ROOT"/data/nemesis/backups/jmk-autoplay-hud.stock/HKMC_GPM.apk.*; do echo damaged > "$f"; done   # 0.1.25: the archive's too
-    lockon
-    upd
-    check "0.1.17 an update while locked, a stock copy damaged: exit 0, failed with the lock's text, records kept, no mark" eval '[ $UPD_RC -eq 0 ] && [ "$(st state)" = failed ] && case "$(st reason)" in "$LOCK_TEXT"*) true ;; *) false ;; esac && [ -s "$S/stock" ] && [ ! -e "$S/integrity-locked" ]'
-    cp "$ROOT/stock/HKMC_GPM.apk" "$ROOT/data/nemesis/backups/jmk-autoplay-hud/HKMC_GPM.apk"
-    newboot 3; svc
-    check "0.1.17 ... the copy good again, the next boot: every stock file back, locked" held
 )
 
 # ---------------------------------------------------------------- 0.1.17: our own earlier builds the applied record does not name

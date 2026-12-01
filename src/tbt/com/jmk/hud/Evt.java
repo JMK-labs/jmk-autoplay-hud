@@ -243,7 +243,7 @@ public final class Evt {
         }
     }
 
-    /** the real lane hold is switched on (persist.gen5w.hud.tr.lanehold.on = 1; default off: only observed) */
+    /** the real lane hold is switched on (persist.gen5w.hud.tr.lhold.on = 1; default off: only observed) */
     static boolean holdOn() {
         try {
             java.lang.reflect.Method m = Class.forName("com.jmk.hud.Trig").getDeclaredMethod("laneHoldOn");

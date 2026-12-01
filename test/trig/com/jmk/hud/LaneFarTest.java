@@ -134,7 +134,7 @@ public final class LaneFarTest {
         n = run(lanes(27, 8));
         check("... and an 8-lane message too (8)", n == 8);
         // the switch
-        Trig.reset(); P.put("persist.gen5w.hud.tr.lanehold.far", "0");
+        Trig.reset(); P.put("persist.gen5w.hud.tr.lhold.far", "0");
         Trig.clock += 10000L;
         RawLanes.cur(route(0), 1);
         n = run(lanes(27, 8));
@@ -154,10 +154,10 @@ public final class LaneFarTest {
         LaneStale.seen(u);
         LaneStale.sent(5);
         LaneStale.maneuver(5);
-        LaneStale.clock = 2000L;
+        LaneStale.clock = 5000L;
         LaneStale.maneuver(6);
         check("a lane picture of maneuver 5 on the cluster, the current maneuver moves 5 -> 6: a check is scheduled", queued.size() == 1);
-        LaneStale.clock = 3000L;
+        LaneStale.clock = 6000L;
         queued.get(0).run();
         FakeCluster c = u.Ak;
         boolean zero = c.last != null && c.last.length == 81 && (c.last[0] & 255) == 0xf1;
@@ -168,10 +168,51 @@ public final class LaneFarTest {
         check("  a second run clears nothing more (the picture is gone)", c.calls == 1);
 
         freshStale(); u = new FakeU(); LaneStale.seen(u);
-        LaneStale.sent(5); LaneStale.maneuver(5); LaneStale.clock = 2000L; LaneStale.maneuver(6);
-        LaneStale.clock = 2500L; LaneStale.sent(6);   // a lane message came in the meantime
-        LaneStale.clock = 3000L; queued.get(0).run();
+        LaneStale.sent(5); LaneStale.maneuver(5); LaneStale.clock = 5000L; LaneStale.maneuver(6);
+        LaneStale.clock = 5500L; LaneStale.sent(6);   // a lane message came in the meantime
+        LaneStale.clock = 6000L; queued.get(0).run();
         check("a lane picture sent within the second: nothing is cleared", u.Ak.calls == 0);
+
+        // 0.3.13: the order of a Naver car (server capture, 2026-12-01): the lane message for the next maneuver arrives 0.1 s BEFORE the maneuver update; the picture just drawn must stay
+        freshStale(); u = new FakeU(); LaneStale.seen(u);
+        LaneStale.clock = 10000L; LaneStale.sent(1); LaneStale.maneuver(0);
+        LaneStale.clock = 10100L; LaneStale.maneuver(12);
+        LaneStale.clock = 11100L; if (!queued.isEmpty()) queued.get(0).run();
+        check("lane sent 0.1 s before the maneuver update (the Naver order): the picture stays", u.Ak.calls == 0 && !LaneStale.sink.toString().contains("cleared stale"));
+        // the five lanes of that drive, each followed by its maneuver update 0.1 s later: none is cleared
+        freshStale(); u = new FakeU(); LaneStale.seen(u);
+        int[] naverIdx = {0, 1, 2, 3, 4}, naverCur = {9, 12, 15, 18, 20};
+        long tt = 100000L; LaneStale.maneuver(0);
+        for (int i = 0; i < 5; i++) {
+            LaneStale.clock = tt; LaneStale.sent(naverIdx[i]);
+            LaneStale.clock = tt + 100L; LaneStale.maneuver(naverCur[i]);
+            LaneStale.clock = tt + 1100L; for (Runnable r : new ArrayList<Runnable>(queued)) r.run(); queued.clear();
+            tt += 20000L;
+        }
+        check("the five Naver lanes of the 2026-12-01 drive (lane, then the maneuver update 0.1 s later): none is cleared early", u.Ak.calls == 0);
+        // the same moment but the lane older than the lead: still cleared (the old lane and no new lane for the new maneuver)
+        freshStale(); u = new FakeU(); LaneStale.seen(u);
+        LaneStale.clock = 1000L; LaneStale.sent(3); LaneStale.maneuver(3);
+        LaneStale.clock = 2600L; LaneStale.maneuver(4);
+        LaneStale.clock = 3600L; queued.get(0).run();
+        check("a lane older than 1.5 s before the update, no new lane: still cleared", u.Ak.calls == 1);
+        // a long-shown lane (the Kakao order: drawn 10 s before the passing): cleared 1 s after the index rose
+        freshStale(); u = new FakeU(); LaneStale.seen(u);
+        LaneStale.clock = 1000L; LaneStale.sent(0); LaneStale.maneuver(0);
+        LaneStale.clock = 11000L; LaneStale.maneuver(3);
+        LaneStale.clock = 12000L; queued.get(0).run();
+        check("a lane shown 10 s before the passing (the Kakao order): cleared after the wait", u.Ak.calls == 1);
+        // just inside and just outside the lead
+        freshStale(); u = new FakeU(); LaneStale.seen(u);
+        LaneStale.clock = 1000L; LaneStale.sent(3); LaneStale.maneuver(3);
+        LaneStale.clock = 2500L; LaneStale.maneuver(4);
+        LaneStale.clock = 3500L; queued.get(0).run();
+        check("a lane exactly the lead before the update (1.5 s): spared", u.Ak.calls == 0);
+        freshStale(); u = new FakeU(); LaneStale.seen(u);
+        LaneStale.clock = 1000L; LaneStale.sent(3); LaneStale.maneuver(3);
+        LaneStale.clock = 2501L; LaneStale.maneuver(4);
+        LaneStale.clock = 3501L; queued.get(0).run();
+        check("a lane 1 ms older than the lead: cleared", u.Ak.calls == 1);
 
         freshStale(); u = new FakeU(); LaneStale.seen(u);
         LaneStale.sent(7); LaneStale.maneuver(6); LaneStale.clock = 2000L; LaneStale.maneuver(7);
@@ -191,19 +232,19 @@ public final class LaneFarTest {
         LaneStale.cleared(); LaneStale.maneuver(6);
         check("lanes cleared by a held message: nothing to clear later", queued.size() == 0);
 
-        freshStale(); P.put("persist.gen5w.hud.tr.lanestale.on", "0"); Trig.clock += 10000L;
+        freshStale(); P.put("persist.gen5w.hud.tr.lstale.on", "0"); Trig.clock += 10000L;
         u = new FakeU(); LaneStale.seen(u); LaneStale.sent(5); LaneStale.maneuver(5); LaneStale.maneuver(6);
         check("lanestale.on = 0: nothing scheduled", queued.size() == 0);
         P.clear(); Trig.clock += 10000L;
 
         freshStale();   // no DiPO update instance seen: a no-op with a log line, no exception
-        LaneStale.sent(5); LaneStale.maneuver(5); LaneStale.clock = 2000L; LaneStale.maneuver(6);
-        LaneStale.clock = 3000L; queued.get(0).run();
+        LaneStale.sent(5); LaneStale.maneuver(5); LaneStale.clock = 5000L; LaneStale.maneuver(6);
+        LaneStale.clock = 6000L; queued.get(0).run();
         check("no update instance (no cluster): no exception, the line says so", LaneStale.sink.toString().contains("no cluster"));
 
         freshStale();   // an object without the field
-        LaneStale.seen(new Object()); LaneStale.sent(5); LaneStale.maneuver(5); LaneStale.clock = 2000L; LaneStale.maneuver(6);
-        LaneStale.clock = 3000L; queued.get(0).run();
+        LaneStale.seen(new Object()); LaneStale.sent(5); LaneStale.maneuver(5); LaneStale.clock = 5000L; LaneStale.maneuver(6);
+        LaneStale.clock = 6000L; queued.get(0).run();
         check("an update object without the cluster field: no exception, the line says so", LaneStale.sink.toString().contains("no cluster"));
         System.out.println("lanefar: " + ok + " ok, " + bad + " bad");
         if (bad != 0) System.exit(1);

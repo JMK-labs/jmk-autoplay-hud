@@ -76,6 +76,7 @@ public final class Word {
     private static String lastDescText;  // 0.3.11: its text, in memory for this one message only (cleared by the next Word.cp)
     private static volatile int facIcon;  // 0.3.11: the facility picture of the maneuver being handled (0: none)
     private static String lastCount = "";
+    private static int lastFacCount;
 
     private Word() { }
 
@@ -188,6 +189,10 @@ public final class Word {
             int[] info = new int[2];
             int fi = Facility.icon(f[0], f[2], f[4] != 0 ? f[3] : 0, text, name, info);
             facIcon = fi;
+            if (fi != lastFacCount) {   // 0.3.13: one counting line per change of the facility picture (a count of the number only, no place)
+                lastFacCount = fi;
+                if (fi != 0) log("EVT facility pic=" + fi + " proj=cp seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
+            }
             String w = fi != 0 && info[1] == 1 ? (info[0] == 1 ? UNDER_ENTRY : OVER_ENTRY) : cpWord(f[0], f[2], f[3], f[4] != 0);
             String out = join(w, name);
             String line = "Word: proj=cp type=" + f[0] + " angle=" + (f[4] != 0 ? String.valueOf(f[3]) : "none") + " word=" + slug(w) + (fi != 0 ? " fac=" + fi : "") + (out == name && w != null ? " fit=no" : "");
@@ -292,6 +297,7 @@ public final class Word {
         lastDescText = null;
         facIcon = 0;
         lastCount = "";
+        lastFacCount = 0;
         onAt = -100000L;
         onSeen = false;
         on = false;

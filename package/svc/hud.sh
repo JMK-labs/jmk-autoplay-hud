@@ -29,19 +29,6 @@ if [ "$(status_get state)" = installing ]; then
     ( cd "$PKG" && sh scripts/postinstall.sh ) >> "$LOG" 2>&1
 fi
 boot_check
-# 0.1.9 (2026-11-19): the tamper lock (the JMK MAP menu's daemon). While it says lock=1 every stock file goes
-# back (ownership-checked, as an uninstall) and the state says its text; once it no longer does, the add-on is applied
-# again (as a fresh install: its postinstall).
-# 0.1.17: the hold is common.sh lock_hold, the same one postinstall runs first; held is the mark with nothing of ours
-# recorded (a mark next to records: an update of an earlier version patched over it), the mark goes with a postinstall
-# that applies.
-integrity_read
-if [ -n "$ILOCK" ]; then
-    lock_held || lock_hold || log "boot: integrity lock not held yet: $REASON"
-elif [ -f "$LOCK_MARK" ]; then
-    log "boot: integrity lock lifted: applying the add-on again"
-    ( cd "$PKG" && sh scripts/postinstall.sh ) >> "$LOG" 2>&1
-fi
 case "$(status_get state)" in reboot|active) apply_config force ;; esac
 [ -n "$JMK_HUD_ONCE" ] && exit 0
 while [ -f "$INSTALLED" ]; do

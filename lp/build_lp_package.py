@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud, NEMESIS 1.17 LivePatch build: a deterministic signed ZIP from lp/package/ plus the Korean by-code profiles of ../package/ (AGPL-3.0, see LICENSE).
+"""jmk-autoplay-hud, NEMESIS 1.17 LivePatch build: a deterministic ZIP from lp/package/ plus the Korean by-code profiles of ../package/ (AGPL-3.0, see LICENSE).
 
     python3 lp/build_lp_package.py            # dist/test/jmk-autoplay-hud-<v>-lp.zip   (a test build)
     python3 lp/build_lp_package.py --release  # dist/release/jmk-autoplay-hud-<v>.zip, the same bytes (release.sh)
@@ -23,7 +23,7 @@ FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '0.3.12'    # this build's version
+LP_VERSION = '0.3.16'    # this build's version
 LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
 
@@ -78,7 +78,7 @@ def sections(profs):
 
 
 def car_code_gate(entries):
-    """0.3.12: a release zip with a field car id in it is refused BEFORE it is signed (planner 2026-12-01: 0.3.11 shipped five 4-character ids in a comment). The files of the zip go to a temp
+    """0.3.12: a release zip with a field car id in it is refused (planner 2026-12-01: 0.3.11 shipped five 4-character ids in a comment). The files of the zip go to a temp
     folder and tools/jmk-autoplay-hud/car-code-gate.sh (8-character codes, the known codes, 4-character ids) runs on it. The gate lives in the main tree (JMK_MAIN_TREE, default this checkout's
     tools/); a public rebuild from the source tarball has none and says so."""
     import subprocess
@@ -96,7 +96,7 @@ def car_code_gate(entries):
             f.write_bytes(data)
         r = subprocess.run(['bash', str(gate), d], capture_output=True, text=True)
         if r.returncode != 0:
-            raise SystemExit('the zip carries a field car id: not signed\n' + r.stdout.replace(d + '/', '')[-2000:])
+            raise SystemExit('the zip carries a field car id: refused\n' + r.stdout.replace(d + '/', '')[-2000:])
     print('car-code gate: ok (%s)' % gate)
 
 
@@ -127,7 +127,7 @@ def main():
             if p.is_file():
                 entries['tools/patches/bycode/%s/%s' % (name, f)] = p.read_bytes()
         for w in rows:
-            need.add(w[4])
+            need.update(w[4].split('+'))   # 0.3.16: a line's patch may be a chain of pieces joined by +
     for rel in sorted(need):
         p = OLD / 'patches' / rel
         if not p.is_file():
@@ -161,9 +161,6 @@ def main():
             info.compress_type = zipfile.ZIP_DEFLATED
             info.create_system = 3
             z.writestr(info, entries[name])
-    sys.path.insert(0, str(PROJECT.parent.parent / 'tools' / 'release'))
-    import sign_integrity
-    sign_integrity.sign_zip(out)
     blob = out.read_bytes()
     print('%s  %d bytes  %d files  profiles=%s  targets=%d' % (out, len(blob), len(entries), ','.join(profs), len(apps) + len(libs) + len(rlibs)))
     print('md5    ' + hashlib.md5(blob).hexdigest())

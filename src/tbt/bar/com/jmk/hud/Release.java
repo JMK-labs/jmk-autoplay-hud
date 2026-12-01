@@ -18,6 +18,8 @@ import java.lang.reflect.Method;
  * (the stock "no icon", the cluster), updateTPTurnListNew({0xF2, 0}) (the stock HUD blank) and updateTBTSubInfo2C(0 x 9) (the HUD distance off). With the switch off the rule still runs and writes one
  * line "EVT release rel=would proj= m= kmh=" (numbers only) so the field data show how often it would fire; with the switch on the line says rel=done. Nothing is guessed: no cluster object
  * (Android Auto: Release.seen from the manager's updateTBTInfo; CarPlay: the DiPO update instance's field Ak, through LaneStale) or a failing call is "not done", logged once, and never throws.
+ *
+ * 0.3.13: on CarPlay the lane picture that is shown goes out with the rest (LaneStale.clearShown, the same switch); the line then says lane=1 (with the switch off: a lane picture would be cleared).
  */
 public final class Release {
     private static final String TAG = "JMKHUD";
@@ -30,10 +32,20 @@ public final class Release {
     /** the three clearing calls; the JVM tests put their own */
     interface Act {
         boolean clear();
+
+        /** 0.3.13: a lane picture is on the cluster (CarPlay only) */
+        boolean laneShown();
+
+        /** 0.3.13: clear that lane picture */
+        boolean clearLane();
     }
 
     static Act act = new Act() {
         public boolean clear() { return clearCluster(); }
+
+        public boolean laneShown() { return LaneStale.laneShown(); }
+
+        public boolean clearLane() { return LaneStale.clearShown(); }
     };
     static long clock = -1L;
     static StringBuilder sink;
@@ -154,6 +166,8 @@ public final class Release {
             boolean doIt = on != null && on.trim().equals("1");
             boolean done = doIt && act.clear();
             String rel = doIt && done ? "done" : "would";
+            int lane = 0;   // 0.3.13: a lane picture is shown (CarPlay): with the switch on it is cleared with the rest, off it is only counted
+            if ("cp".equals(p) && act.laneShown()) lane = rel.equals("done") ? (act.clearLane() ? 1 : 0) : 1;
             if (doIt && !done) {
                 if (!failLogged) {
                     failLogged = true;
@@ -161,7 +175,7 @@ public final class Release {
                 }
                 return;   // switched on but not done: nothing is counted as done, and not as would either
             }
-            log("EVT release rel=" + rel + " proj=" + p + " m=" + m + (v >= 0 ? " kmh=" + v : "") + " seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
+            log("EVT release rel=" + rel + " proj=" + p + " m=" + m + (v >= 0 ? " kmh=" + v : "") + (lane == 1 ? " lane=1" : "") + " seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
         } catch (Throwable x) {
             Trig.err("release", x);
         }

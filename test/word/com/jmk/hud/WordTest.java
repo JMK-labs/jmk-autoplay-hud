@@ -202,6 +202,9 @@ public final class WordTest {
         eq("A2: an underpass entry -> the word 지하차도 진입 before the name", "지하차도 진입 북대구IC", cp("북대구IC"));
         eq("  the picture follows the word switch: 91 (type 3, no angle)", 91, Word.facilityIcon());
         eq("  the log: word=under-entry and fac=91, no text", true, Word.sink.toString().contains("word=under-entry fac=91") && !Word.sink.toString().contains("북대구IC"));
+        cp("북대구IC");
+        eq("  the counting line: one EVT facility line for the picture, repeated updates add none, no text", 1, Word.sink.toString().split("EVT facility pic=91 proj=cp seq=", -1).length - 1);
+        eq("  ... and the line has no place name", false, Word.sink.toString().contains("EVT facility") && Word.sink.toString().replaceAll("(?s).*(EVT facility[^\\n]*).*", "$1").contains("북대구"));
         Word.desc(null, "고가차도 진입");
         eq("A2: an overpass entry word", "고가차도 진입 침산교", cp("침산교"));
         eq("  88 for the overpass entry (type 3, no angle)", 88, Word.facilityIcon());

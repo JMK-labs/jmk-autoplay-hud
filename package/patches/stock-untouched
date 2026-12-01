@@ -5,3 +5,11 @@
 # db3b717a: IGPE21.KOR.V037, TMHEV.KOR.V037 and the DN822.KOR.V037 car: file b2b00c49
 PhoneProjection 8d1a93d8b23ef49abd2ccfeb8449e97f krm
 PhoneProjection db3b717a98318abff7c7a0119644351d krm
+# V040 (NEEV / CVEV / JAPE2 / IKPE2 KOR.0000.V040.001.261103; HUD 0.3.15): Iap2ServerApp and PhoneProjection are not patched by krw / krx / kry (turn-by-turn only). These cars never had a HUD profile
+# (locked since their first install, HUD 0.1.24 to 0.3.7) and the stock files were uploaded as they are (files of WU62, IC5W, WKJB in the server's port uploads): one code on all three vehicles for Iap2.
+Iap2ServerApp 9ce82b1e78c3373153bd544ce680cbbd krw
+Iap2ServerApp 9ce82b1e78c3373153bd544ce680cbbd krx
+Iap2ServerApp 9ce82b1e78c3373153bd544ce680cbbd kry
+PhoneProjection ab30c062d1584e20d887dd93a363fe73 krw
+PhoneProjection fb780e549cd48377be6df5acc7524c4d krx
+PhoneProjection 01f3037cdf865f922f47deac2e6d93d2 kry

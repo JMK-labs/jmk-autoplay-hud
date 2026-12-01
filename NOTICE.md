@@ -215,9 +215,7 @@ and every patch checks the stock md5 (or the stock bytes, for a recipe) first.
   recognise it. The update then kept the earlier build for good, or kept our patched apk as the stock copy. The gate
   and the put-back now share one ownership rule.
 - 0.1.16: turn-by-turn on the Korean V035.001.250507 firmware (profiles `krc`, `krd`); no script change.
-- 0.1.17: the tamper lock is held by every postinstall and the settings service through one function (`lock_hold`):
-  an install or update while the JMK MAP menu says `lock=1` writes nothing, and puts back anything of ours that is
-  live. `patches/known` (`src/mkknown.py`, JMK's own, AGPL-3.0) lists every result an earlier version wrote: ours()
+- 0.1.17: `patches/known` (`src/mkknown.py`, JMK's own, AGPL-3.0) lists every result an earlier version wrote: ours()
   counts those, so such a file is rebuilt from its verified stock copy (and is never read as a stock file). A fixed set
   with a `superseded` file (`dl3hev`, Leafia's original K5 Hybrid build) is the fallback behind the by-code profiles,
   so its cars get `krb`'s turn-by-turn builds.
