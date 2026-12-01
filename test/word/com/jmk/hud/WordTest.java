@@ -13,7 +13,25 @@ public final class WordTest {
         if (same) ok++; else { bad++; System.out.println("FAIL " + what + ": want " + want + " got " + got); }
     }
 
+    /** slots w and x with arbitrary values: the angle, the tables (type:code, ...), the longest line; four words */
+    static final int ANGLE = 55, MAXC = 30;
+    static final String WS = "1;55;9:0,8:1,31:2,32:3,5:4,6:5;7:0,6:1;30";
+    static final String W0 = "가나", W1 = "다라", W2 = "마바", W3 = "사아";
+    static final String XS = "1;" + hex(W0) + ";" + hex(W1) + ";" + hex(W2) + ";" + hex(W3);
+
+    /** UTF-16 hexadecimal, as the slot x carries a word */
+    static String hex(String t) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < t.length(); i++) {
+            String h = Integer.toHexString(t.charAt(i));
+            while (h.length() < 4) h = "0" + h;
+            b.append(h);
+        }
+        return b.toString();
+    }
+
     static void setup() {
+        Vals.set(null, null, null, null, WS, XS);
         P.clear();
         Trig.clock = 1000000L;
         Trig.env = new Trig.Env() {
@@ -30,72 +48,79 @@ public final class WordTest {
     static void tick() { Trig.clock += 4000L; }
 
     public static void main(String[] a) {
-        // ---- the words of CarPlay: every row
-        String L = Word.DIR_LEFT, R = Word.DIR_RIGHT, TL = Word.TURN_LEFT, TR = Word.TURN_RIGHT;
-        eq("49 slight left", L, Word.cpWord(49, 0, 0, false));
-        eq("50 slight right", R, Word.cpWord(50, 0, 0, false));
-        eq("13 keep left", L, Word.cpWord(13, 0, 0, false));
-        eq("14 keep right", R, Word.cpWord(14, 0, 0, false));
-        eq("47 sharp left is 좌회전", TL, Word.cpWord(47, 0, 0, false));
-        eq("48 sharp right is 우회전", TR, Word.cpWord(48, 0, 0, false));
-        eq("20 end of the road left", TL, Word.cpWord(20, 0, 0, false));
-        eq("21 end of the road right", TR, Word.cpWord(21, 0, 0, false));
-        eq("1 left without an angle", TL, Word.cpWord(1, 0, 0, false));
-        eq("2 right without an angle", TR, Word.cpWord(2, 0, 0, false));
-        eq("1 left at -45", L, Word.cpWord(1, 0, -45, true));
-        eq("1 left at -67 (the edge)", L, Word.cpWord(1, 0, -67, true));
-        eq("1 left at -68", TL, Word.cpWord(1, 0, -68, true));
-        eq("1 left at -90", TL, Word.cpWord(1, 0, -90, true));
-        eq("1 left at -150 (sharp)", TL, Word.cpWord(1, 0, -150, true));
-        eq("2 right at 45", R, Word.cpWord(2, 0, 45, true));
-        eq("2 right at 67", R, Word.cpWord(2, 0, 67, true));
-        eq("2 right at 90", TR, Word.cpWord(2, 0, 90, true));
-        eq("2 right at 315 (= -45 written 0..359)", R, Word.cpWord(2, 0, 315, true));
-        eq("1 left known with angle 0", TL, Word.cpWord(1, 0, 0, true));
-        eq("1 in a roundabout junction: none", null, Word.cpWord(1, 1, -45, true));
-        for (int t : new int[] { 0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27, 28, 40, 46, 51, 52, 53, 54, 99 })
-            eq("type " + t + ": no word", null, Word.cpWord(t, 0, -45, true));
-        // ---- Android Auto
-        eq("aa slight left", L, Word.aaWord(3, 1));
-        eq("aa slight right", R, Word.aaWord(3, 2));
-        eq("aa turn left", TL, Word.aaWord(4, 1));
-        eq("aa turn right", TR, Word.aaWord(4, 2));
-        eq("aa sharp left is 좌회전", TL, Word.aaWord(5, 1));
-        eq("aa sharp right is 우회전", TR, Word.aaWord(5, 2));
-        eq("aa turn without a side: none", null, Word.aaWord(4, 0));
-        for (int e : new int[] { 0, 1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 25 })
-            eq("aa event " + e + ": no word", null, Word.aaWord(e, 1));
-        // ---- joining
-        eq("join: word and name", "좌측 방향 북대구IC, 침산교", Word.join(L, "북대구IC, 침산교"));
-        eq("join: no word", "침산교", Word.join(null, "침산교"));
-        eq("join: no name", L, Word.join(L, null));
-        eq("join: empty name", TL, Word.join(TL, ""));
-        StringBuilder n34 = new StringBuilder(), n33 = new StringBuilder();
-        for (int i = 0; i < 34; i++) n34.append('가');
-        for (int i = 0; i < 33; i++) n33.append('가');
-        eq("join: 5 + 1 + 33 = 39 fits", L + " " + n33, Word.join(L, n33.toString()));      // 좌측 방향 = 5 characters
-        eq("join: 5 + 1 + 34 = 40 does not fit: the name as it came", n34.toString(), Word.join(L, n34.toString()));
+        // ---- the tables: arbitrary values (the real ones are the local service's); every rule is checked against what the slots say
+        Vals.set(null, null, null, null, WS, XS);
+        final Vals.W WV = Vals.w();
+        eq("the slots w and x are read", true, WV != null && WV.words.length == 4);
+        eq("the words come out as written (UTF-16 hexadecimal)", W0 + W1 + W2 + W3, WV == null ? "" : WV.words[0] + WV.words[1] + WV.words[2] + WV.words[3]);
+        eq("type 9 -> word 0", W0, Word.cpWord(WV, 9, 0, 0, false));
+        eq("type 8 -> word 1", W1, Word.cpWord(WV, 8, 0, 0, false));
+        eq("type 31 -> word 2", W2, Word.cpWord(WV, 31, 0, 0, false));
+        eq("type 32 -> word 3", W3, Word.cpWord(WV, 32, 0, 0, false));
+        eq("a type the table does not name: none", null, Word.cpWord(WV, 77, 0, 0, false));
+        eq("angle code, left, no angle: the turn word", W2, Word.cpWord(WV, 5, 0, 0, false));
+        eq("angle code, right, no angle: the turn word", W3, Word.cpWord(WV, 6, 0, 0, false));
+        eq("angle code, left, known angle 0: the turn word", W2, Word.cpWord(WV, 5, 0, 0, true));
+        eq("angle code, left, within the angle: the direction word", W0, Word.cpWord(WV, 5, 0, -(ANGLE), true));
+        eq("angle code, left, one beyond the angle: the turn word", W2, Word.cpWord(WV, 5, 0, -(ANGLE + 1), true));
+        eq("angle code, right, within the angle: the direction word", W1, Word.cpWord(WV, 6, 0, ANGLE, true));
+        eq("angle code, right, beyond: the turn word", W3, Word.cpWord(WV, 6, 0, ANGLE + 20, true));
+        eq("angle written 0..359: 360 - 45 is 45 to the left of a right turn: within the angle, the direction word", W1, Word.cpWord(WV, 6, 0, 360 - 45, true));
+        eq("angle code in a roundabout (junction): none", null, Word.cpWord(WV, 5, 1, -10, true));
+        eq("aa event 7 (direction), left", W0, Word.aaWord(WV, 7, 1));
+        eq("aa event 7 (direction), right", W1, Word.aaWord(WV, 7, 2));
+        eq("aa event 6 (turn), left", W2, Word.aaWord(WV, 6, 1));
+        eq("aa event 6 (turn), right", W3, Word.aaWord(WV, 6, 2));
+        eq("aa without a side: none", null, Word.aaWord(WV, 7, 0));
+        eq("aa event the table does not name: none", null, Word.aaWord(WV, 3, 1));
+        eq("join: word and name", W0 + " 북대구IC, 침산교", Word.join(WV, W0, "북대구IC, 침산교"));
+        eq("join: no word", "침산교", Word.join(WV, null, "침산교"));
+        eq("join: no name", W0, Word.join(WV, W0, null));
+        eq("join: empty name", W2, Word.join(WV, W2, ""));
+        StringBuilder fit = new StringBuilder(), over = new StringBuilder();
+        for (int i = 0; i < MAXC - 1 - W0.length(); i++) fit.append('가');
+        over.append(fit).append('나');
+        eq("join: exactly the slot's longest line fits", W0 + " " + fit, Word.join(WV, W0, fit.toString()));
+        eq("join: one more does not fit: the name as it came", over.toString(), Word.join(WV, W0, over.toString()));
+        eq("no slots: no table, no word", null, Word.cpWord(null, 9, 0, 0, false));
+        // slots that are not usable: the word feature is off
+        String[] badW = { null, "", "2;55;9:0;7:0;30", "1;55;9:0;7:0", "1;55;9:0;7:0;30;1", "1;x;9:0;7:0;30", "1;55;9:7;7:0;30", "1;55;9:0;7:2;30", "1;55;;7:0;30", "1;55;9:0;7:0;0", "1;-5;9:0;7:0;30", "1;55;9-0;7:0;30" };
+        boolean allOff = true;
+        for (int i = 0; i < badW.length; i++) { Vals.set(null, null, null, null, badW[i], XS); if (Vals.w() != null) { allOff = false; System.out.println("not off: " + badW[i]); } }
+        eq("a slot w that is empty, of another format, with a wrong number of fields, a word that is not a number or a code out of range: not there", true, allOff);
+        String[] badX = { null, "", "2;" + hex(W0) + ";" + hex(W1) + ";" + hex(W2) + ";" + hex(W3), "1;" + hex(W0) + ";" + hex(W1) + ";" + hex(W2), "1;zz;" + hex(W1) + ";" + hex(W2) + ";" + hex(W3), "1;ac0;" + hex(W1) + ";" + hex(W2) + ";" + hex(W3), "1;;" + hex(W1) + ";" + hex(W2) + ";" + hex(W3) };
+        allOff = true;
+        for (int i = 0; i < badX.length; i++) { Vals.set(null, null, null, null, WS, badX[i]); if (Vals.w() != null) { allOff = false; System.out.println("not off: " + badX[i]); } }
+        eq("a slot x that is empty, of another format, short, not hexadecimal, of an odd length or with an empty word: not there", true, allOff);
+        Vals.set(null, null, null, null, WS, XS);
+
         // ---- the CarPlay hook
         setup();
-        facts = new int[] { 49, 0, 0, -45, 1, 1, 260 };
+        facts = new int[] { 9, 0, 0, -45, 1, 1, 260 };
         eq("switch off: the name as it came", "북대구IC, 침산교", cp("북대구IC, 침산교"));
         P.put(Word.PROP_ON, "1");
         tick();
-        eq("switch on: 49 at -45 -> 좌측 방향", "좌측 방향 북대구IC, 침산교", cp("북대구IC, 침산교"));
-        facts = new int[] { 1, 0, 0, -90, 1, 1, 47 };
-        eq("switch on: 1 at -90 -> 좌회전", "좌회전 대구오페라하우스", cp("대구오페라하우스"));
-        facts = new int[] { 47, 0, 0, 0, 0, 1, 47 };
-        eq("switch on: sharp 47 -> 좌회전", "좌회전 X", cp("X"));
+        eq("switch on: type 9 -> word 0", W0 + " 북대구IC, 침산교", cp("북대구IC, 침산교"));
+        facts = new int[] { 5, 0, 0, -ANGLE - 30, 1, 1, 47 };
+        eq("switch on: the angle code beyond the angle -> the turn word", W2 + " 대구오페라하우스", cp("대구오페라하우스"));
+        facts = new int[] { 31, 0, 0, 0, 0, 1, 47 };
+        eq("switch on: type 31 -> word 2", W2 + " X", cp("X"));
+        facts = new int[] { 70, 0, 1, 90, 1, 1, 100 };
+        eq("a type the table does not name: the name as it came", "X", cp("X"));
         facts = new int[] { 6, 0, 1, 90, 1, 1, 100 };
-        eq("a roundabout: the name as it came", "X", cp("X"));
-        facts = new int[] { 2, 0, 0, 90, 1, 3, 100 };
+        eq("a roundabout with an angle code: the name as it came", "X", cp("X"));
+        facts = new int[] { 6, 0, 0, 90, 1, 3, 100 };
         eq("route state not set: the name as it came", "X", cp("X"));
-        facts = new int[] { 2, 0, 0 };
+        facts = new int[] { 6, 0, 0 };
         eq("facts too short: the name as it came", "X", cp("X"));
         facts = null;
         eq("facts not readable: the name as it came", "X", cp("X"));
-        facts = new int[] { 2, 0, 0, 45, 1, 1, 100 };
-        eq("a null name: the word alone", "우측 방향", cp(null));
+        facts = new int[] { 6, 0, 0, ANGLE - 10, 1, 1, 100 };
+        eq("a null name: the word alone", W1, cp(null));
+        Vals.set(null, null, null, null, null, null);
+        facts = new int[] { 9, 0, 0, -45, 1, 1, 260 };
+        eq("no slots w and x: the name as it came", "X", cp("X"));
+        Vals.set(null, null, null, null, WS, XS);
         P.put(Word.PROP_ON, "0");
         tick();
         eq("switch off again after the 3 s read: the name as it came", "X", cp("X"));
@@ -104,28 +129,28 @@ public final class WordTest {
         eq("a wrong switch value is off", "X", cp("X"));
         // ---- the Android Auto hook
         setup();
-        eq("aa, switch off", "침산교", Word.aa(3, 1, "침산교"));
+        eq("aa, switch off", "침산교", Word.aa(7, 1, "침산교"));
         P.put(Word.PROP_ON, "1");
         tick();
-        eq("aa, switch on: slight left", "좌측 방향 침산교", Word.aa(3, 1, "침산교"));
-        eq("aa, switch on: turn right", "우회전 침산교", Word.aa(4, 2, "침산교"));
-        eq("aa, switch on: a ramp has no word", "침산교", Word.aa(7, 2, "침산교"));
-        eq("aa, a null name", "좌회전", Word.aa(4, 1, null));
+        eq("aa, switch on: the direction event, left", W0 + " 침산교", Word.aa(7, 1, "침산교"));
+        eq("aa, switch on: the turn event, right", W3 + " 침산교", Word.aa(6, 2, "침산교"));
+        eq("aa, switch on: an event the table does not name has no word", "침산교", Word.aa(3, 2, "침산교"));
+        eq("aa, a null name", W2, Word.aa(6, 1, null));
         // ---- the log lines (words and numbers only, a line once per change)
         String log = Word.sink.toString();
         eq("log: the switch line once", 1, count(log, "Word: switch on"));
         eq("log: proj=aa lines carry no road text", false, log.contains("침산교"));
-        eq("log: one aa line for slight left", 1, count(log, "Word: proj=aa event=3 side=1 word=dir-left"));
+        eq("log: one aa line for the direction event, left", 1, count(log, "Word: proj=aa event=7 side=1 word=dir-left"));
         setup();
         P.put(Word.PROP_ON, "1");
-        facts = new int[] { 1, 0, 0, -45, 1, 1, 100 };
+        facts = new int[] { 9, 0, 0, -45, 1, 1, 100 };
         cp("A"); cp("B"); cp("C");
-        eq("log: the same facts log one line", 1, count(Word.sink.toString(), "Word: proj=cp type=1 angle=-45 word=dir-left"));
+        eq("log: the same facts log one line", 1, count(Word.sink.toString(), "Word: proj=cp type=9 angle=-45 word=dir-left"));
         // ---- the description counter
         eq("desc: 지하차도", "underpass", Word.descKind("좌측 지하차도 진입"));
         eq("desc: 고가", "overpass", Word.descKind("고가도로 진입 후 직진"));
         eq("desc: 터널", "tunnel", Word.descKind("터널 진입"));
-        eq("desc: other text", "none", Word.descKind("300m 앞 좌회전"));
+        eq("desc: other text", "none", Word.descKind("300m 앞 직진"));
         eq("desc: empty", "none", Word.descKind(""));
         eq("desc: no text", null, Word.descKind(null));
         setup();   // switch OFF: the counter still counts
@@ -225,7 +250,7 @@ public final class WordTest {
         eq("  87 for the overpass entry on the right", 87, Word.facilityIcon());
         facts = new int[] { 49, 0, 0, -45, 1, 1, 300 };
         Word.desc(null, "고가차도 옆길");
-        eq("A2: a beside-road form keeps the turn word (좌측 방향) and gets the beside picture", "좌측 방향 X", cp("X"));
+        eq("A2: a beside-road form keeps the table's word (none for a type it does not name) and gets the beside picture", "X", cp("X"));
         eq("  82 for the left beside-road overpass", 82, Word.facilityIcon());
         facts = new int[] { 50, 0, 0, 45, 1, 1, 300 };
         Word.desc(null, "지하차도 옆길");

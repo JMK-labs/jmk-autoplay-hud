@@ -12,23 +12,20 @@ import java.lang.reflect.Method;
 /**
  * jmk-autoplay-hud 0.3.10 (AGPL-3.0, as this package; JMK's own code). CarPlay: a lane picture of a maneuver that has been passed is cleared.
  *
- * Why: the phone sends a lane message when it has lanes and, as the 2026-11-30 captures show, never a message with no lanes after the junction
- * (not one `lanes=0` in five captures); the stock side (LeafiaLane.phoneGate) clears only on such a message and has no timer on CarPlay, so the last lane
- * picture stays on the cluster after the junction. AA has a 15 s expiry (LeafiaNavBridge.expire); this is the CarPlay counterpart, tied to the maneuver
- * and not to a timer.
+ * Why: the phone sends a lane message when it has lanes and never a message with no lanes after the junction; the stock side (LeafiaLane.phoneGate) clears only on such a message and
+ * has no timer on CarPlay, so the last lane picture stays on the cluster after the junction. AA has an expiry (LeafiaNavBridge.expire); this is the CarPlay counterpart, tied to the
+ * maneuver and not to a timer.
  *
- * Rule: the route guidance update's current maneuver index (item 13, its first element: Near.index) goes UP while a lane picture is on the cluster whose
- * maneuver index (LaneGuidanceIndex of the lane message) is BELOW the new current index: the lanes belong to a maneuver that is behind the car. If no new lane
- * message is sent within 1 s, the lane frame is cleared (the all-zero 0xF1 frame, as LeafiaLane.clearFrame and the stock clearHudExtras do). A lane picture whose
- * index is the new current one or above stays (lanes for the next maneuver arrive before the index moves: idx = cur + 1 in 13 of 20 captures); so a phone
- * that numbers its lanes one higher never loses lanes it should show, it only keeps a stale one one maneuver longer.
- * The cluster object is found through the DiPO update instance the Word hook sees (field Ak); a missing field or class makes the whole thing a no-op.
- * Switch: persist.gen5w.hud.tr.lstale.on, default 1 (0 = off). Every call is inside try / catch Throwable.
+ * Rule: the route guidance update's current maneuver index (item 13, its first element: Near.index) goes UP while a lane picture is on the cluster whose maneuver index
+ * (LaneGuidanceIndex of the lane message) is BELOW the new current index: the lanes belong to a maneuver that is behind the car. If no new lane message is sent within the slot's wait, the
+ * lane frame is cleared (the all-zero 0xF1 frame, as LeafiaLane.clearFrame and the stock clearHudExtras do). A lane picture whose index is the new current one or above stays (lanes for the
+ * next maneuver arrive before the index moves); a lane message sent up to the slot's lead BEFORE the index changed counts as the new maneuver's (some apps send the next lane just before
+ * the maneuver update). A phone that numbers its lanes one higher never loses lanes it should show, it only keeps a stale one one maneuver longer.
+ * The cluster object is found through the DiPO update instance the Word hook sees (field Ak); a missing field or class makes the whole thing a no-op. The wait, the lead and the on / off
+ * come from the local JMK service ({@link Vals}, slot l); without that slot nothing is cleared. Every call is inside try / catch Throwable.
  */
 public final class LaneStale {
     private static final String TAG = "JMKHUD";
-    /** the numbers of the stale clear, in one place: the wait after the maneuver changed, and how long BEFORE the change a lane picture still counts as the new maneuver's (some apps send the next lane just before the maneuver update) */
-    static final int WAIT_MS = 1000, LEAD_MS = 1500;
 
     interface Sched {
         void post(Runnable r, long ms);
@@ -102,14 +99,16 @@ public final class LaneStale {
     public static void maneuver(int index) {
         try {
             long at;
-            int old;
+            int old, wait;
             synchronized (LaneStale.class) {
                 old = man;
                 if (index < 0) return;
                 man = index;
                 if (old < 0 || index <= old || !shown || shownIdx < 0 || shownIdx >= index) return;
-                if (Trig.num("lane-stale", "on", 1, 0, 1) != 1) return;
+                Vals.L vl = Vals.l();
+                if (vl == null || !vl.stale) return;
                 at = now();
+                wait = vl.wait;
             }
             final long when = at;
             final int idx = index;
@@ -117,7 +116,7 @@ public final class LaneStale {
                 public void run() {
                     check(when, idx);
                 }
-            }, WAIT_MS);
+            }, wait);
         } catch (Throwable t) {
             Trig.err("lane-stale", t);
         }
@@ -126,8 +125,10 @@ public final class LaneStale {
     static void check(long when, int index) {
         try {
             int was;
+            Vals.L vl = Vals.l();
+            if (vl == null) return;
             synchronized (LaneStale.class) {
-                if (!shown || sentAt >= when - LEAD_MS || shownIdx >= index) return;   // a lane frame was sent since the change (or just before it: LEAD_MS), or none is on the cluster
+                if (!shown || sentAt >= when - vl.lead || shownIdx >= index) return;   // a lane frame was sent since the change (or just before it, within the lead), or none is on the cluster
                 was = shownIdx;
             }
             boolean ok = clear();
@@ -137,7 +138,7 @@ public final class LaneStale {
                     shownIdx = -1;
                 }
             }
-            log("cp lane: cleared stale lanes of maneuver " + was + " (the current maneuver is " + index + ", no lane message within " + WAIT_MS + " ms)" + (ok ? "" : " - no cluster"));
+            log("cp lane: cleared stale lanes of maneuver " + was + " (the current maneuver is " + index + ", no lane message within " + vl.wait + " ms)" + (ok ? "" : " - no cluster"));
         } catch (Throwable t) {
             Trig.err("lane-stale", t);
         }

@@ -26,8 +26,12 @@ public final class TrigTest {
         return n;
     }
 
+    /** slot l with arbitrary values (the wait, stale on, far on, cur, index floor, hold off, the lead): the rules are tested against whatever the slot says */
+    static final String SL = "1;800;1;1;0;4;0;1100", SLH = "1;800;1;1;0;4;1;1100";
+
     static void fresh() {
         Trig.reset();
+        Vals.set(null, SL, null, null, null, null);
         P.clear();
         kmh = 50;
         Trig.clock = 0;
@@ -160,8 +164,7 @@ public final class TrigTest {
         eq("flicker: 4 starts in 120 s are fine", 0, count(b, "flicker"));
 
         // ---- the property names (Android 4.4 refuses 32 characters and more)
-        String[][] names = { {"lane-hold", "far", "persist.gen5w.hud.tr.lhold.far"}, {"lane-hold", "on", "persist.gen5w.hud.tr.lhold.on"}, {"lane-stale", "on", "persist.gen5w.hud.tr.lstale.on"},
-            {"drop-moving", "live", "persist.gen5w.hud.tr.dmove.live"}, {"drop-moving", "kmh", "persist.gen5w.hud.tr.dmove.kmh"}, {"stuck-near", "kmh", "persist.gen5w.hud.tr.snear.kmh"},
+        String[][] names = { {"drop-moving", "live", "persist.gen5w.hud.tr.dmove.live"}, {"drop-moving", "kmh", "persist.gen5w.hud.tr.dmove.kmh"}, {"stuck-near", "kmh", "persist.gen5w.hud.tr.snear.kmh"},
             {"stuck-near", "s", "persist.gen5w.hud.tr.snear.s"}, {"stuck-near", "m", "persist.gen5w.hud.tr.snear.m"}, {"end-moving", "kmh", "persist.gen5w.hud.tr.emove.kmh"},
             {"jump", "last", "persist.gen5w.hud.tr.jump.last"} };
         for (int i = 0; i < names.length; i++) {
@@ -169,8 +172,6 @@ public final class TrigTest {
             eq("property name of " + names[i][0] + "." + names[i][1] + ": " + names[i][2], names[i][2], k);
             eq("  ... at most 31 characters", true, k.length() <= 31);
         }
-        fresh(); P.put("persist.gen5w.hud.tr.lstale.on", "0");
-        eq("the lane-stale switch is read from its short name", 0, Trig.num("lane-stale", "on", 1, 0, 1));
 
         // ---- the lanes
         fresh(); b = sink();
@@ -181,9 +182,15 @@ public final class TrigTest {
         Trig.laneMatch(); at(20); Trig.laneHold(6, 0);
         eq("lane-hold: after the indexes matched again, a new episode", 2, count(b, "lane-hold"));
         eq("lane-hold: the hold of the display is off by default", false, Trig.laneHoldOn());
-        P.put("persist.gen5w.hud.tr.lhold.on", "1");
-        Trig.reset(); P.put("persist.gen5w.hud.tr.lhold.on", "1");
-        eq("lane-hold: the switch persist.gen5w.hud.tr.lhold.on=1 turns the hold on", true, Trig.laneHoldOn());
+        Vals.set(null, SLH, null, null, null, null);
+        Trig.reset();
+        eq("lane-hold: slot l with the hold on turns the hold on", true, Trig.laneHoldOn());
+        Vals.set(null, null, null, null, null, null);
+        eq("lane-hold: without slot l nothing is held and nothing is observed", false, Trig.laneHoldOn() || Trig.holdFar(9, 0));
+        at(0); Trig.laneHold(9, 0);
+        eq("lane-hold: ... and no capture either", 2, count(b, "lane-hold"));
+        Vals.set(null, SL, null, null, null, null);
+        eq("lane-hold: the far shape is the slot's cur and index floor", true, Trig.holdFar(4, 0) && !Trig.holdFar(3, 0) && !Trig.holdFar(4, 1));
         fresh(); b = sink();
         at(0); Trig.update("cp", "right", 150, 2, 4, 2); Trig.lanes(false, 350, 1);
         eq("lane-grey: all lanes grey while the maneuver is within the window", 1, count(b, "lane-grey"));

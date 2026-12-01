@@ -13,11 +13,11 @@
  * with. Only read: nothing is written.
  *
  * extract (0.1.4): writes that dex to <code.dex> and prints "code=<md5>", or "code=none" (and no file) when the odex is
- * not one; the by-code build (scripts/common.sh) rebuilds an app's modified code from it with lpatch delta.
+ * not one; the legacy install rebuilt an app's modified code from it with lpatch delta.
  *
- * apkdex (0.1.23, CARCODE4, Casper Korea, 2026-11-22): prints "dex=<md5>" of the classes.dex inside the apk (a by-code
- * build: the car's own stock apk with our result dex added), or "dex=none". The .apk around our dex differs from car to
- * car, so only the dex tells our by-code build apart from a foreign file.
+ * apkdex (0.1.23, CARCODE4, Casper Korea, 2026-11-22): prints "dex=<md5>" of the classes.dex inside the apk (an apk
+ * we built: the car's own stock apk with our result dex added), or "dex=none". The .apk around our dex differs from car to
+ * car, so only the dex tells our own build apart from a foreign file.
  */
 package jmkhud;
 

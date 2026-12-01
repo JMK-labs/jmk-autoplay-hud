@@ -20,7 +20,7 @@ import java.util.HashSet;
  *   end-moving  the guidance ended without the session ending (5 s), at speed of at least kmh=15, not after an arrival or within 100 m of the maneuver
  *   flicker     the guidance starting n=4 times within s=60
  *   drop-moving the projection session ended during a guidance (10 s) at speed of at least kmh=15
- *   lane-hold   a lane message whose index is not the current maneuver's (the hold of the display is separate: persist.gen5w.hud.tr.lhold.on, default 0 = only observed)
+ *   lane-hold   a lane message of a later maneuver than the current one (the shape the slot l of the local JMK service names; the hold of the display is separate: slot l, only observed unless it says on)
  *   lane-grey   lanes drawn with no lane good or preferred while the maneuver is near
  *   lane-flip   the lane picture changing n=6 times within s=20
  *   hook-error  a Throwable caught in one of our hooks (the site's name, once per site and run)
@@ -80,7 +80,7 @@ final class Trig {
 
     // ------------------------------------------------------------------------------------------------ the tunables
     /** Android 4.4 refuses a property name of 32 characters or more (PROP_NAME_MAX): the codes whose full name would be too long use these short forms in the name (the trigger names in the log are unchanged) */
-    private static final String[][] SHORT = { {"lanehold", "lhold"}, {"lanestale", "lstale"}, {"dropmoving", "dmove"}, {"stucknear", "snear"}, {"endmoving", "emove"} };
+    private static final String[][] SHORT = { {"dropmoving", "dmove"}, {"stucknear", "snear"}, {"endmoving", "emove"} };
 
     static String key(String code, String name) {
         String c = code.replace("-", "");
@@ -112,22 +112,24 @@ final class Trig {
     }
 
     /**
-     * 0.3.10: the far-maneuver rule of the lane hold, ON by default (persist.gen5w.hud.tr.lhold.far = 0 switches it off): the route update HAS given a lane index in this
-     * session (cur >= 0 means item 16 was received: -1 is "never"), that index is 0 (the route has no lane guidance for the current maneuver) and the lane message is for
-     * a later maneuver (idx >= 2). Lanes for a far maneuver while the car is on a straight leg (the CARCODE29 case: idx 9, cur 0; the 22:19:24 case: 8 lanes, idx 27, cur 0).
-     * (1, 0) is the first maneuver and idx = cur + 1 is lanes for the next maneuver: both stay. An app that never sends item 16 (cur = -1) keeps its lanes.
+     * 0.3.10: the far-maneuver rule of the lane hold: the route update HAS given a lane index in this session (cur >= 0 means item 16 was received: -1 is "never"), that index is the
+     * slot l's cur (the route has no lane guidance for the current maneuver) and the lane message is for a maneuver at or above the slot's index floor. Lanes for a far maneuver while the
+     * car is on a straight leg. The first maneuver and idx = cur + 1 (lanes for the next maneuver) stay. An app that never sends item 16 (cur = -1) keeps its lanes. Without slot l, or
+     * with the rule off in it: nothing is held.
      */
     static boolean holdFar(int idx, int cur) {
         try {
-            return cur == 0 && idx >= 2 && num("lane-hold", "far", 1, 0, 1) == 1;
+            Vals.L l = Vals.l();
+            return l != null && l.far && cur == l.farCur && idx >= l.farIdx;
         } catch (Throwable t) {
             return false;
         }
     }
 
-    /** the lane hold of the display is on (persist.gen5w.hud.tr.lhold.on = 1); default off: the hold is only observed */
+    /** the lane hold of the display is on (slot l); without the slot the hold is only observed (not at all) */
     static boolean laneHoldOn() {
-        return num("lane-hold", "on", 0, 0, 1) == 1;
+        Vals.L l = Vals.l();
+        return l != null && l.hold;
     }
 
     // ------------------------------------------------------------------------------------------------ the line
@@ -159,6 +161,7 @@ final class Trig {
             boolean first = !live || !p.equals(proj);
             if (first) {
                 live = true;
+                Vals.guidance();   // 0.3.17: a guidance starts: the values of the local JMK service are read once
                 recordStart(t);
                 lastRaw = -1;
                 lastKey = -1;
@@ -307,7 +310,8 @@ final class Trig {
     /** a lane message whose index is not the current maneuver's (observed; the display is held only with the switch): one line per episode */
     static synchronized void laneHold(int idx, int cur) {
         try {
-            if (!(cur == 0 && idx >= 2)) return;   // 0.3.13: only the far shape (the normal pair idx = cur + 1 was 14 of 21 captures)
+            Vals.L l = Vals.l();
+            if (l == null || cur != l.farCur || idx < l.farIdx) return;   // 0.3.13: only the far shape (the normal pair idx = cur + 1 is not a capture)
             long t = now();
             if (holdAt >= 0 && t - holdAt < REARM_S * 1000L) return;
             holdAt = t;

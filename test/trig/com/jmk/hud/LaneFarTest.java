@@ -18,6 +18,8 @@ import java.util.List;
  *  - the stale clear: the current maneuver index moves past a lane picture and no lane message follows within 1 s: the all-zero 0xF1 frame goes to the cluster.
  */
 public final class LaneFarTest {
+    /** slot l with arbitrary values (wait, stale on, far on, cur, index floor, hold off, lead); SLH: the hold on */
+    static final String SL = "1;800;1;1;0;4;0;1100", SLH = "1;800;1;1;0;4;1;1100", SL_NOFAR = "1;800;1;0;0;4;0;1100", SL_NOSTALE = "1;800;0;1;0;4;0;1100";
     static int ok, bad;
     static final HashMap<String, String> P = new HashMap<String, String>();
     static String log = "";
@@ -95,6 +97,7 @@ public final class LaneFarTest {
     static int count(String s, String k) { int n = 0, i = 0; while ((i = s.indexOf(k, i)) >= 0) { n++; i += k.length(); } return n; }
 
     public static void main(String[] a) {
+        Vals.set(null, SL, null, null, null, null);
         Trig.env = new Trig.Env() {
             public int kmh() { return 81; }
 
@@ -104,15 +107,17 @@ public final class LaneFarTest {
         Trig.clock = 1000000L;
 
         // ---- the far-maneuver hold
-        Trig.reset(); P.clear();
+        Trig.reset(); P.clear(); Vals.set(null, SL, null, null, null, null);
         RawLanes.cur(route(0), 1);
         int n = run(lanes(27, 8));
         check("the real 22:19:24 sequence: route lane index 0 received, 8 lanes of maneuver 27: no lanes (0)", n == 0);
         check("  the log says held-far and 'held' for the raw line", log.contains("held-far") && log.contains("lanes=8 layout=a held"));
         n = run(lanes(9, 4));
         check("the CARCODE29 shape (9, 0): no lanes (0)", n == 0 && log.contains("held-far"));
-        n = run(lanes(2, 3));
-        check("idx 2 with cur 0: held too (the first maneuver is idx 1)", n == 0);
+        n = run(lanes(4, 3));
+        check("the slot's index floor with cur 0: held too", n == 0);
+        n = run(lanes(3, 3));
+        check("one under the slot's index floor with cur 0: drawn", n == 3);
         n = run(lanes(1, 3));
         check("(1, 0): the first maneuver's lanes are drawn (3)", n == 3 && !log.contains("held"));
         n = run(lanes(0, 3));
@@ -134,12 +139,12 @@ public final class LaneFarTest {
         n = run(lanes(27, 8));
         check("... and an 8-lane message too (8)", n == 8);
         // the switch
-        Trig.reset(); P.put("persist.gen5w.hud.tr.lhold.far", "0");
+        Trig.reset(); Vals.set(null, SL_NOFAR, null, null, null, null);
         Trig.clock += 10000L;
         RawLanes.cur(route(0), 1);
         n = run(lanes(27, 8));
         check("lanehold.far = 0: the far rule is off, the lanes are drawn (8); the line still says would-hold", n == 8 && log.contains("would-hold"));
-        P.clear(); Trig.clock += 10000L;
+        P.clear(); Vals.set(null, SL, null, null, null, null); Trig.clock += 10000L;
         // a route that ended: the received index is forgotten, the safeguard applies again
         Trig.reset();
         RawLanes.cur(route(0), 1);
@@ -148,7 +153,7 @@ public final class LaneFarTest {
         check("after the route ended (curReset): cur is unknown again, lanes are drawn (3)", n == 3);
 
         // ---- the stale clear
-        Trig.reset(); P.clear(); Trig.clock += 10000L;
+        Trig.reset(); P.clear(); Vals.set(null, SL, null, null, null, null); Trig.clock += 10000L;
         freshStale();
         FakeU u = new FakeU();
         LaneStale.seen(u);
@@ -162,7 +167,7 @@ public final class LaneFarTest {
         FakeCluster c = u.Ak;
         boolean zero = c.last != null && c.last.length == 81 && (c.last[0] & 255) == 0xf1;
         for (int k = 1; zero && k < 81; k++) if (c.last[k] != 0) zero = false;
-        check("no lane message within 1 s: the all-zero 0xF1 frame (81 bytes) went to the cluster once", c.calls == 1 && zero);
+        check("no lane message within the slot's wait: the all-zero 0xF1 frame (81 bytes) went to the cluster once", c.calls == 1 && zero);
         check("  the log line names the maneuvers", LaneStale.sink.toString().contains("cleared stale lanes of maneuver 5 (the current maneuver is 6"));
         queued.get(0).run();
         check("  a second run clears nothing more (the picture is gone)", c.calls == 1);
@@ -205,14 +210,14 @@ public final class LaneFarTest {
         // just inside and just outside the lead
         freshStale(); u = new FakeU(); LaneStale.seen(u);
         LaneStale.clock = 1000L; LaneStale.sent(3); LaneStale.maneuver(3);
-        LaneStale.clock = 2500L; LaneStale.maneuver(4);
-        LaneStale.clock = 3500L; queued.get(0).run();
-        check("a lane exactly the lead before the update (1.5 s): spared", u.Ak.calls == 0);
+        LaneStale.clock = 2100L; LaneStale.maneuver(4);
+        LaneStale.clock = 3100L; queued.get(0).run();
+        check("a lane exactly the slot's lead before the update: spared", u.Ak.calls == 0);
         freshStale(); u = new FakeU(); LaneStale.seen(u);
         LaneStale.clock = 1000L; LaneStale.sent(3); LaneStale.maneuver(3);
-        LaneStale.clock = 2501L; LaneStale.maneuver(4);
-        LaneStale.clock = 3501L; queued.get(0).run();
-        check("a lane 1 ms older than the lead: cleared", u.Ak.calls == 1);
+        LaneStale.clock = 2101L; LaneStale.maneuver(4);
+        LaneStale.clock = 3101L; queued.get(0).run();
+        check("a lane 1 ms older than the slot's lead: cleared", u.Ak.calls == 1);
 
         freshStale(); u = new FakeU(); LaneStale.seen(u);
         LaneStale.sent(7); LaneStale.maneuver(6); LaneStale.clock = 2000L; LaneStale.maneuver(7);
@@ -232,10 +237,10 @@ public final class LaneFarTest {
         LaneStale.cleared(); LaneStale.maneuver(6);
         check("lanes cleared by a held message: nothing to clear later", queued.size() == 0);
 
-        freshStale(); P.put("persist.gen5w.hud.tr.lstale.on", "0"); Trig.clock += 10000L;
+        freshStale(); Vals.set(null, SL_NOSTALE, null, null, null, null); Trig.clock += 10000L;
         u = new FakeU(); LaneStale.seen(u); LaneStale.sent(5); LaneStale.maneuver(5); LaneStale.maneuver(6);
         check("lanestale.on = 0: nothing scheduled", queued.size() == 0);
-        P.clear(); Trig.clock += 10000L;
+        P.clear(); Vals.set(null, SL, null, null, null, null); Trig.clock += 10000L;
 
         freshStale();   // no DiPO update instance seen: a no-op with a log line, no exception
         LaneStale.sent(5); LaneStale.maneuver(5); LaneStale.clock = 5000L; LaneStale.maneuver(6);

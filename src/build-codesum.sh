@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds package/tools/codesum.jar from src/jmkhud/CodeSum.java (0.1.3): javac (Java 7 class files) and the Android SDK's
+# Builds lp/package/tools/codesum.jar from src/jmkhud/CodeSum.java (0.1.3): javac (Java 7 class files) and the Android SDK's
 # d8 (--min-api 19), then a jar holding only classes.dex with a fixed timestamp, so the same source gives the same bytes.
 #   src/build-codesum.sh          (needs a JDK, and ANDROID_HOME or ~/Library/Android/sdk with platforms/android-19 and
 #                                  build-tools/35.0.0)
@@ -13,7 +13,7 @@ trap 'rm -rf "$work"' EXIT
 javac -source 7 -target 7 -Xlint:-options -bootclasspath "$platform" -d "$work/classes" "$here/jmkhud/CodeSum.java"
 (cd "$work/classes" && jar cf "$work/classes.jar" jmkhud)
 "$d8" --min-api 19 --release --lib "$platform" --output "$work" "$work/classes.jar"
-python3 - "$work/classes.dex" "$here/../package/tools/codesum.jar" <<'EOF'
+python3 - "$work/classes.dex" "$here/../lp/package/tools/codesum.jar" <<'EOF'
 import sys, zipfile
 src, dst = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(dst, 'w', zipfile.ZIP_STORED) as z:
@@ -22,4 +22,4 @@ with zipfile.ZipFile(dst, 'w', zipfile.ZIP_STORED) as z:
     info.create_system = 3
     z.writestr(info, open(src, 'rb').read())
 EOF
-shasum -a 256 "$here/../package/tools/codesum.jar"
+shasum -a 256 "$here/../lp/package/tools/codesum.jar"

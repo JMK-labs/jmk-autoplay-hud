@@ -11,6 +11,8 @@ import com.tcc.iap2.Iap2NotiMsg;
  * n= st= hl=", the lane-hold observation (the display stays as it was) and the real hold behind the switch persist.gen5w.hud.tr.lhold.on; java com.jmk.hud.LaneHoldTest
  */
 public final class LaneHoldTest {
+    /** slot l with arbitrary values (wait, stale on, far on, cur, index floor, hold off, lead); SLH: the hold on */
+    static final String SL = "1;800;1;1;0;4;0;1100", SLH = "1;800;1;1;0;4;1;1100", SL_NOFAR = "1;800;1;0;0;4;0;1100", SL_NOSTALE = "1;800;0;1;0;4;0;1100";
     static int fails;
     static String log = "";
     static final HashMap<String, String> P = new HashMap<String, String>();
@@ -78,6 +80,7 @@ public final class LaneHoldTest {
     static int count(String s, String k) { int n = 0, i = 0; while ((i = s.indexOf(k, i)) >= 0) { n++; i += k.length(); } return n; }
 
     public static void main(String[] x) {
+        Vals.set(null, SL, null, null, null, null);
         Trig.env = new Trig.Env() {
             public int kmh() { return 50; }
 
@@ -132,20 +135,20 @@ public final class LaneHoldTest {
         check("  all lanes grey with no maneuver data: lane-grey does not fire without a near maneuver", count(sink.toString(), "code=lane-grey") == 0);
 
         // the switch on: the message is held (-1: nothing is sent), the line says held
-        P.put("persist.gen5w.hud.tr.lhold.on", "1");
+        Vals.set(null, SLH, null, null, null, null);
         Trig.clock += 10000L;
         n = run(lanes(6, 1));
         check("switch on: a lane message of another index is held: 0 lanes (0.3.10: the stock side then sends the empty frame, which clears the old picture; 0.3.9 returned -1)", n == 0);
         check("  the line says held", log.contains("idx=6 cur=4") && log.contains("held"));
         n = run(lanes(4, 1));
         check("switch on: the current maneuver's own lane message is drawn", n == 1);
-        P.put("persist.gen5w.hud.tr.lhold.on", "0");
+        Vals.set(null, SL, null, null, null, null);
         Trig.clock += 10000L;
         n = run(lanes(6, 1));
         check("switch back off: drawn again", n == 1);
 
         // a message without an index (an older phone, or no item 1): never held, whatever the switch says
-        P.put("persist.gen5w.hud.tr.lhold.on", "1");
+        Vals.set(null, SLH, null, null, null, null);
         Trig.clock += 10000L;
         Iap2NotiMsg m = new Iap2NotiMsg();
         m.group = new Iap2NotiMsg.Iap2ObjGroup();
@@ -157,7 +160,7 @@ public final class LaneHoldTest {
         Trig.curReset();
         n = run(lanes(9, 1));
         check("the route ended (cur reset): drawn, even with the switch on", n == 1 && log.contains("cur=-"));
-        P.clear();
+        P.clear(); Vals.set(null, SL, null, null, null, null);
 
         // the lane pictures feed lane-grey and lane-flip (the triggers see what was decoded)
         Trig.reset(); sink.setLength(0); Trig.clock = 5000000L;

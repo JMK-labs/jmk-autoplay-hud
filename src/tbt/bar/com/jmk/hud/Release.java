@@ -10,11 +10,12 @@ import java.lang.reflect.Method;
  * (the server audit of 2026-11-30: 8 "stuck-near" captures, the cluster and the HUD kept showing the maneuver the car had already passed for 20 to 60 s), the cluster picture and the HUD
  * are cleared until the phone's next update draws again.
  *
- * Rule (Trig.update feeds it, a 1 s ticker runs it): the last raw distance of the maneuver is 30 m or less (and not negative), and the car has travelled, since that distance arrived
- * (the speed of SpeedWindow.kmh integrated every second), at least that distance plus 30 m, with no new distance, maneuver or index in between -> the maneuver is passed. Once per distance.
- * A new update (another distance, maneuver or index), the end of the guidance or a new guidance starts again.
+ * Rule (Trig.update feeds it, a 1 s ticker runs it): the last raw distance of the maneuver is within the slot's near limit (and not negative), and the car has travelled, since that distance
+ * arrived (the speed of SpeedWindow.kmh integrated every second), at least that distance plus the slot's margin, with no new distance, maneuver or index in between -> the maneuver is passed.
+ * Once per distance. A new update (another distance, maneuver or index), the end of the guidance or a new guidance starts again. The limits come from the local JMK service ({@link Vals}, slot
+ * r); without that slot the rule does not run at all.
  *
- * Action (only with persist.gen5w.hud.tr.release.on = 1, default 0 = off): the three calls proved on the car: NavigationCluster.updateTBTInfo(8, 0, 0f, 0f, 0, -1, 0, 0, -1)
+ * Action (only when slot r says on): the three calls proved on the car: NavigationCluster.updateTBTInfo(8, 0, 0f, 0f, 0, -1, 0, 0, -1)
  * (the stock "no icon", the cluster), updateTPTurnListNew({0xF2, 0}) (the stock HUD blank) and updateTBTSubInfo2C(0 x 9) (the HUD distance off). With the switch off the rule still runs and writes one
  * line "EVT release rel=would proj= m= kmh=" (numbers only) so the field data show how often it would fire; with the switch on the line says rel=done. Nothing is guessed: no cluster object
  * (Android Auto: Release.seen from the manager's updateTBTInfo; CarPlay: the DiPO update instance's field Ak, through LaneStale) or a failing call is "not done", logged once, and never throws.
@@ -23,11 +24,6 @@ import java.lang.reflect.Method;
  */
 public final class Release {
     private static final String TAG = "JMKHUD";
-    static final String PROP_ON = "persist.gen5w.hud.tr.release.on";
-    /** the maneuver counts as one a few metres ahead up to this distance; the car must have gone this much beyond it */
-    static final int NEAR_M = 30, MARGIN_M = 30;
-    /** one tick is at most this long when the speed is integrated (a stall of the ticker is not travel) */
-    static final long MAX_DT_MS = 3000L;
 
     /** the three clearing calls; the JVM tests put their own */
     interface Act {
@@ -90,6 +86,7 @@ public final class Release {
     /** Trig.update: one update of the maneuver; changed = the distance, the maneuver or the index is not the one before (or the guidance is new) */
     static synchronized void update(String p, int raw, boolean changed) {
         try {
+            if (Vals.r() == null) return;      // no slot: the rule does not run
             if (!live || !p.equals(proj)) {
                 live = true;
                 changed = true;
@@ -139,18 +136,20 @@ public final class Release {
         boolean fire = false;
         int m = -1, v = -1;
         String p;
+        Vals.R rr = Vals.r();
+        if (rr == null) return;
         synchronized (Release.class) {
             try {
-                if (!live || lastRaw < 0 || lastRaw > NEAR_M || fired) {
+                if (!live || lastRaw < 0 || lastRaw > rr.near || fired) {
                     lastTick = now();
                     return;
                 }
                 long t = now();
-                long dt = Math.max(0, Math.min(t - lastTick, MAX_DT_MS));
+                long dt = Math.max(0, Math.min(t - lastTick, (long) rr.maxDt));
                 lastTick = t;
                 v = Trig.env.kmh();
                 if (v > 0) travelled += v / 3.6 * (dt / 1000.0);
-                if (travelled >= lastRaw + MARGIN_M) {
+                if (travelled >= lastRaw + rr.margin) {
                     fired = true;
                     fire = true;
                     m = lastRaw;
@@ -162,8 +161,7 @@ public final class Release {
         }
         if (!fire) return;
         try {
-            String on = Trig.env.prop(PROP_ON);
-            boolean doIt = on != null && on.trim().equals("1");
+            boolean doIt = rr.on;
             boolean done = doIt && act.clear();
             String rel = doIt && done ? "done" : "would";
             int lane = 0;   // 0.3.13: a lane picture is shown (CarPlay): with the switch on it is cleared with the rest, off it is only counted

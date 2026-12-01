@@ -1,0 +1,10 @@
+# the targets of the LivePatch steps (NEMESIS.data [patch.N] sections are made from this list, in this order): app <name> <stop package> | lib <name> | recipes <name>
+app HKMC_GPM com.google.android.projection.sink
+app HKMC_DiPO com.daudio.app.dipo
+app Iap2ServerApp com.tcc.iap2server
+app HKMC_Navi_ExSL com.mnsoft.navi
+app PhoneProjection com.daudio.app.phoneprojection
+lib libautoreceiver_infobank.so
+recipes libCarPlayAudio.so
+recipes libCarPlayCore.so
+recipes libiap2session.so

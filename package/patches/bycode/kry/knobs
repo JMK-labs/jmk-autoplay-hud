@@ -1,9 +1,0 @@
-# jmk-autoplay-hud: the menu config keys whose switch this set's builds really read (scripts/common.sh knob_props).
-# Found in this set's patch data (the persist.* names inside each .lpd's inflated delta):
-#   HKMC_GPM, HKMC_Navi_ExSL (2_tbt), HKMC_DiPO (3_bridge): persist.leafia.log, persist.leafia.lane.log, persist.leafia.lane.dist
-#   Iap2ServerApp (3_bridge): persist.leafia.cp.lanes, persist.leafia.log
-#   HKMC_GPM (2_tbt), HKMC_DiPO (3_bridge, 0.3.4): persist.gen5w.hud.ar.dist / .speed / .low.kmh / .low.m / .high.kmh / .high.m (Near.window; SpeedWindow)
-#   PhoneProjection (3_bridge), libautoreceiver_infobank.so: none
-#   HKMC_GPM (2_tbt), HKMC_DiPO (3_bridge, 0.3.9): persist.gen5w.hud.word.on (Word: the maneuver word before the cluster road name; default off)
-# A set without this file reads none (the menu hides every option that has no switch).
-log lane_dist cp_lanes ar_dist ar_speed ar_low_kmh ar_low_m ar_high_kmh ar_high_m turn_word

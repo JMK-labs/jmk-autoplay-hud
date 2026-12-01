@@ -8,12 +8,11 @@ import java.lang.reflect.Method;
  * jmk-autoplay-hud 0.3.9 (AGPL-3.0, as this package; JMK's own code). Two small things on the road-name line of the cluster's turn-by-turn:
  *
  *  1. The maneuver word (a setting, persist.gen5w.hud.word.on = 1; default 0 = nothing changes): a Korean word in front of the road name so a gentle bend and a
- *     real turn can be told apart (GitHub #15: a 45 degree arrow for an underpass or overpass entry looks like a left turn). The word follows the PICTURE the cluster gets:
- *       a slight turn (CarPlay 49 / 50, Android Auto event 3), keep left / right (13 / 14) and a left / right (1 / 2) whose exit angle is 67 degrees or less  -> "좌측 방향" / "우측 방향"
- *       a left / right at an angle above 67 degrees or without an angle (1 / 2), end of the road (20 / 21), sharp (47 / 48, Android Auto event 5), Android Auto event 4 -> "좌회전" / "우회전"
- *     (sharp turns are 좌회전 / 우회전 on purpose: Korean drivers do not say 급좌회전). Everything else (roundabout, ramp, fork, u-turn, straight, arrival, a turn with no side) gets no word.
- *     The word and the road name are joined by one space; a name that would not fit (more than 39 characters in all, the cluster's own list text limit) keeps its form as the phone sent it.
- *     The road name itself is never cut or changed.
+ *     real turn can be told apart (GitHub #15: an arrow at a slight angle for an underpass or overpass entry looks like a left turn). The word follows the PICTURE the cluster gets;
+ *     which maneuver types and Android Auto events take which of the four words, the angle that tells a gentle turn from a real one, the words themselves and the longest line the
+ *     cluster takes all come from the local JMK service ({@link Vals}, slots w and x); without them no word is added. Everything the tables do not name (roundabout, ramp, fork,
+ *     u-turn, straight, arrival, a turn with no side) gets no word.
+ *     The word and the road name are joined by one space; a name that would not fit keeps its form as the phone sent it. The road name itself is never cut or changed.
  *  2. The description counter (always on, numbers only): the phone's own maneuver description (iAP2 ManeuverDescription, which the stock code reads and only logs) is checked LOCALLY for the
  *     words 지하차도 / 고가 / 터널; one line "EVT cp-desc kind=<underpass|overpass|tunnel|none> type=<n> angle=<none|n> seq pid" per change of (kind, type, angle step) goes to the
  *     counting service. The text is not logged, not stored, not sent: only the class of it.
@@ -31,7 +30,6 @@ public final class Word {
     private static final String TAG = "JMKHUD";
     static final String PROP_ON = "persist.gen5w.hud.word.on";
     static final String UNDER_ENTRY = "지하차도 진입", OVER_ENTRY = "고가차도 진입";
-    static final int MAX_CHARS = 39;
 
     /** the facts of a CarPlay maneuver: {type, driving side, junction, exit angle, angle known (0 / 1), route state, metres} (LeafiaCpStandard.facts), null when not readable */
     interface Facts {
@@ -111,55 +109,55 @@ public final class Word {
     }
 
     // ------------------------------------------------------------------------------------------------ the words
-    static final String DIR_LEFT = "좌측 방향", DIR_RIGHT = "우측 방향", TURN_LEFT = "좌회전", TURN_RIGHT = "우회전";
+    /** the four words in the slot's order: the direction words (left, right), then the turn words (left, right) */
+    private static final String[] SLUGS = { "dir-left", "dir-right", "turn-left", "turn-right" };
 
-    /** CarPlay: the word for a maneuver (null: none). exit is the exit angle in degrees (negative is left), read only when known. */
-    static String cpWord(int type, int junction, int exit, boolean known) {
-        switch (type) {
-            case 49: return DIR_LEFT;
-            case 50: return DIR_RIGHT;
-            case 13: return DIR_LEFT;
-            case 14: return DIR_RIGHT;
-            case 47: case 20: return TURN_LEFT;
-            case 48: case 21: return TURN_RIGHT;
-            case 1: case 2: {
-                if (junction != 0) return null;     // a roundabout is named by its own types
-                boolean left = type == 1;
-                if (known && exit != 0) {
-                    int a = Math.abs(exit);
-                    if (a > 180) a = 360 - a;
-                    if (a <= 67) return left ? DIR_LEFT : DIR_RIGHT;
-                }
-                return left ? TURN_LEFT : TURN_RIGHT;
-            }
-            default: return null;
+    /**
+     * CarPlay: the word for a maneuver (null: none). exit is the exit angle in degrees (negative is left), read only when known. The slot's table names, per maneuver type, a word
+     * (0..3 = the four words) or one of the two codes that choose by the exit angle (left, right): a roundabout (junction) gets none from those; an angle within the slot's angle
+     * (or no angle known) decides between the direction word and the turn word.
+     */
+    static String cpWord(Vals.W w, int type, int junction, int exit, boolean known) {
+        if (w == null) return null;
+        int code = -1;
+        for (int i = 0; i < w.cpType.length; i++) if (w.cpType[i] == type) { code = w.cpCode[i]; break; }
+        if (code < 0) return null;
+        if (code < w.words.length) return w.words[code];
+        if (junction != 0) return null;     // a roundabout is named by its own types
+        boolean left = code == w.words.length;
+        if (known && exit != 0) {
+            int a = Math.abs(exit);
+            if (a > 180) a = 360 - a;
+            if (a <= w.angle) return left ? w.words[0] : w.words[1];
         }
+        return left ? w.words[2] : w.words[3];
     }
 
     /** Android Auto: the word for NavigationNextTurnEvent event and side (1 left, 2 right); null: none (a turn with no side is none: nothing is guessed) */
-    static String aaWord(int event, int side) {
+    static String aaWord(Vals.W w, int event, int side) {
+        if (w == null) return null;
         boolean l = side == 1, r = side == 2;
         if (!l && !r) return null;
-        switch (event) {
-            case 3: return l ? DIR_LEFT : DIR_RIGHT;
-            case 4: case 5: return l ? TURN_LEFT : TURN_RIGHT;
-            default: return null;
-        }
+        int code = -1;
+        for (int i = 0; i < w.aaEvent.length; i++) if (w.aaEvent[i] == event) { code = w.aaCode[i]; break; }
+        if (code < 0) return null;
+        return w.words[(code == 0 ? 0 : 2) + (l ? 0 : 1)];
     }
 
-    /** the word and the name in one line; the name alone when it would not fit */
-    static String join(String word, String name) {
-        if (word == null) return name;
+    /** the word and the name in one line; the name alone when it would not fit the slot's longest line */
+    static String join(Vals.W w, String word, String name) {
+        if (word == null || w == null) return name;
         if (name == null || name.length() == 0) return word;
         String s = word + " " + name;
-        return s.length() <= MAX_CHARS ? s : name;
+        return s.length() <= w.max ? s : name;
     }
 
-    private static String slug(String w) {
-        if (w == null) return "none";
-        if (w == UNDER_ENTRY) return "under-entry";
-        if (w == OVER_ENTRY) return "over-entry";
-        return w == DIR_LEFT ? "dir-left" : w == DIR_RIGHT ? "dir-right" : w == TURN_LEFT ? "turn-left" : "turn-right";
+    private static String slug(Vals.W w, String s) {
+        if (s == null) return "none";
+        if (s == UNDER_ENTRY) return "under-entry";
+        if (s == OVER_ENTRY) return "over-entry";
+        if (w != null) for (int i = 0; i < w.words.length && i < SLUGS.length; i++) if (s == w.words[i]) return SLUGS[i];
+        return "none";
     }
 
     private static void log(String s) {
@@ -193,9 +191,11 @@ public final class Word {
                 lastFacCount = fi;
                 if (fi != 0) log("EVT facility pic=" + fi + " proj=cp seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
             }
-            String w = fi != 0 && info[1] == 1 ? (info[0] == 1 ? UNDER_ENTRY : OVER_ENTRY) : cpWord(f[0], f[2], f[3], f[4] != 0);
-            String out = join(w, name);
-            String line = "Word: proj=cp type=" + f[0] + " angle=" + (f[4] != 0 ? String.valueOf(f[3]) : "none") + " word=" + slug(w) + (fi != 0 ? " fac=" + fi : "") + (out == name && w != null ? " fit=no" : "");
+            Vals.W wv = Vals.w();
+            if (wv == null) return name;      // no tables from the local JMK service: no word (the facility picture above is not tied to it)
+            String w = fi != 0 && info[1] == 1 ? (info[0] == 1 ? UNDER_ENTRY : OVER_ENTRY) : cpWord(wv, f[0], f[2], f[3], f[4] != 0);
+            String out = join(wv, w, name);
+            String line = "Word: proj=cp type=" + f[0] + " angle=" + (f[4] != 0 ? String.valueOf(f[3]) : "none") + " word=" + slug(wv, w) + (fi != 0 ? " fac=" + fi : "") + (out == name && w != null ? " fit=no" : "");
             if (!line.equals(lastLine)) {
                 lastLine = line;
                 log(line);
@@ -211,9 +211,11 @@ public final class Word {
     public static String aa(int event, int side, String name) {
         try {
             if (!on()) return name;
-            String w = aaWord(event, side);
-            String out = join(w, name);
-            String line = "Word: proj=aa event=" + event + " side=" + side + " word=" + slug(w) + (out == name && w != null ? " fit=no" : "");
+            Vals.W wv = Vals.w();
+            if (wv == null) return name;
+            String w = aaWord(wv, event, side);
+            String out = join(wv, w, name);
+            String line = "Word: proj=aa event=" + event + " side=" + side + " word=" + slug(wv, w) + (out == name && w != null ? " fit=no" : "");
             if (!line.equals(lastLine)) {
                 lastLine = line;
                 log(line);

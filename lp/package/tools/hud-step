@@ -1,38 +1,33 @@
 #!/system/bin/sh
-# jmk-autoplay-hud (LivePatch build; AGPL-3.0, see LICENSE and NOTICE.md): one LivePatch exec step for one file.
-#   hud-step odex   <App>   <in: the app's .odex> <out>    the app's by-code build (the profile's patch rebuilds its code), put in the stock apk, optimised
-#   hud-step lib    <lib>   <in: the library>     <out>    the profile's library patch (libautoreceiver_infobank.so)
-#   hud-step recipes <lib>  <in: the library>     <out>    the CarPlay library recipes (libCarPlayCore.so, libCarPlayAudio.so, libiap2session.so)
-#   hud-step unknown                                         (preinstall) does a HUD odex of this unit carry a code no profile knows? prints "app=<App> code=<8 hex>" and exits 11 for the first odex whose code is neither a stock code nor a result of ours in any profile; 0 = none foreign (an unreadable code is not foreign)
-#   hud-step profile                                         (the settings service) which profile this unit's stock code fits: "profile=<p> parts=<..> apps=<a,b> libs=<l>" (exit 0) or "profile=none" (exit 10)
-#   hud-step stale                                           (the settings service, at boot) is a mounted part still the STOCK file? "stale=none" (exit 0), or "stale=<name>" (exit 12): LivePatch mounted a pass-through copy
-# NEMESIS runs it as `cd <staged pkg>/tools && hud-step <args> <in> <out>` ([ASSUMED], NEMESIS LivePatch and livepatch.c): data is found from $0, not from the cwd.
-# Exit 0 = <out> written; 10 = pass through (this firmware gets nothing here; the log line says why); 1 = refused (the last line printed is the reason NEMESIS shows).
-# The head unit's tool shell has no printf, awk, sed, head, tail, cut, tr, find or basename: only builtins, read, case, grep, cmp, md5, cp, dd.
-# The output depends on <in>, on the unit's own stock files (read through stock_of, the one place that asks NEMESIS) and, read live and NOT part of NEMESIS's cache key
-# (stock md5 + this tool's md5 + package version, livepatch.c chain_key), on three firmware constants: /system/framework/<file> md5s and ro.build.product (bridge_fw_seen, part_fits)
-# and the boot jars dexopt builds against. They change only with a firmware update, which changes the stock odex too. Nothing from /data, no setting, no time: a re-port gives the
-# same file (the real dexopt gave the same odex md5 in two runs on the car, 2026-11-28 04:24:30 and :56; lpatch zipadd writes a fixed zip time).
-# Exit 10 is cached like a result (livepatch.c build_target: the file passes through, cache_add keeps it under the key), so it is only for "this firmware has no profile for it":
-# a code that could not be read (no answer, a hang, the reader missing) refuses (exit 1) after one retry, which fails the install and caches nothing.
+# jmk-autoplay-hud (LivePatch build; AGPL-3.0, see LICENSE and NOTICE.md): one LivePatch exec step for one file. The judgement (which firmware, which file, what to build) is Wireless
+# AutoPlay's (<AutoPlay>/bin/hud-ask); this tool asks, then does what the answer lists with the patch files next to it (tools/p/<name>) and the recipes (tools/recipes).
+#   hud-step odex   <App>   <in: the app's .odex> <out>    the app's rebuilt code put in the stock apk, optimised
+#   hud-step lib    <lib>   <in: the library>     <out>    the library's patch
+#   hud-step recipes <lib>  <in: the library>     <out>    the CarPlay library recipes
+#   hud-step unknown                                         (preinstall) prints what hud-ask answers: "unknown=none" (0) or "app=<App> code=<8 hex>" (11)
+#   hud-step profile                                         (the settings service) "profile=<p> parts=.. apps=.. libs=.. knobs=.. via=.." (0) or "profile=none" (10)
+#   hud-step stale                                           (the settings service, at boot) "stale=none" (0) or "stale=<names>" (12)
+# NEMESIS runs it as `cd <staged pkg>/tools && hud-step <args> <in> <out>`: data is found from $0, not from the cwd. tools/p/set names the table of AutoPlay's that matches these patch files.
+# Exit 0 = <out> written; 10 = pass through (hud-ask said so; the log line says why); 1 = refused (the last line printed is the reason NEMESIS shows).
+# Exit 10 is cached by NEMESIS like a result (key = stock md5 + this tool's md5 + package version), so it is ONLY ever the answer hud-ask gives after reading the unit's files. No AutoPlay
+# folder, no dex, no writable cache, a VM that dies, a hang (20 s, then one more try with 60 s), an unknown set or an answer that cannot be read is exit 1 with a reason, nothing cached.
+# The head unit's tool shell has no printf, awk, sed, head, tail, cut, tr, find or basename: only builtins, read, case, grep, cmp, md5, cp, dd, ps, kill, sleep.
 case "$0" in /*) ;; *) echo "hud-step: \$0 is not an absolute path ($0)"; exit 1 ;; esac
 TOOLS=${0%/*}
 R=${JMK_HUD_TEST_ROOT:-}                       # a sandbox root for the Mac tests only; empty on the car
 [ -n "$R" ] || export PATH=/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin
 LPATCH=$TOOLS/lpatch
 DEXOPT=$R/system/bin/dexopt
-NEMESIS=$R/system/xbin/nemesis
 if [ -n "$R" ]; then LPATCH=${JMK_LPATCH:-$LPATCH}; DEXOPT=${JMK_DEXOPT:-$DEXOPT}; [ -z "$JMK_LR_SHIMS" ] || . "$JMK_LR_SHIMS"; fi
-BYCODE=$TOOLS/patches/bycode
-PATCHES=$TOOLS/patches
 RECIPES=$TOOLS/recipes
-KNOWN=$TOOLS/legacy-known
 LOGF=$R/data/nemesis/livepatch-jmk-autoplay-hud.log
 # what dexopt builds against when the exec environment has no BOOTCLASSPATH (NEMESIS's BOOT_CP_DEFAULT is this same order)
 DEXOPT_BCP=/system/framework/core.jar:/system/framework/conscrypt.jar:/system/framework/okhttp.jar:/system/framework/core-junit.jar:/system/framework/bouncycastle.jar:/system/framework/ext.jar:/system/framework/framework.jar:/system/framework/framework2.jar:/system/framework/telephony-common.jar:/system/framework/voip-common.jar:/system/framework/mms-common.jar:/system/framework/android.policy.jar:/system/framework/services.jar:/system/framework/apache-xml.jar:/system/framework/webviewchromium.jar:/system/framework/automotive.jar
+GUARD1=20; GUARD2=60    # seconds hud-ask may take: the first try, then the one retry (a slow unit at install time must not look like "no answer")
+[ -z "$R" ] || { GUARD1=${JMK_HUD_ASK_GUARD1:-20}; GUARD2=${JMK_HUD_ASK_GUARD2:-60}; }
 
 MODE=$1; NAME=$2; IN=$3; OUT=$4
-logq() { mkdir -p "${LOGF%/*}" 2>/dev/null; echo "$(date) hud-step $MODE $NAME: $1" >> "$LOGF" 2>/dev/null; true; }   # the log only (the readers run inside $(...): their stdout is their answer)
+logq() { mkdir -p "${LOGF%/*}" 2>/dev/null; echo "$(date) hud-step $MODE $NAME: $1" >> "$LOGF" 2>/dev/null; true; }
 say() { echo "$1"; logq "$1"; }
 pass() { say "pass-through: $1"; cleanup; exit 10; }
 refuse() { say "$1"; cleanup; exit 1; }
@@ -40,397 +35,154 @@ W=$R/data/local/tmp/jmk-hud-step.$$
 cleanup() { rm -rf "$W" 2>/dev/null; }
 trap cleanup 0
 mkdir -p "$W" 2>/dev/null || { echo "hud-step: cannot make $W"; exit 1; }
-if [ "$MODE" != profile ] && [ "$MODE" != unknown ] && [ "$MODE" != stale ]; then [ -f "$IN" ] && [ -n "$OUT" ] || { echo "hud-step: usage: hud-step odex|lib|recipes <name> <in> <out>   |   hud-step profile"; exit 1; }; fi
+case "$MODE" in
+    odex|lib|recipes) [ -f "$IN" ] && [ -n "$OUT" ] || { echo "hud-step: usage: hud-step odex|lib|recipes <name> <in> <out>   |   hud-step unknown|profile|stale"; exit 1; } ;;
+    unknown|profile|stale) ;;
+    *) echo "hud-step: unknown mode $MODE"; exit 1 ;;
+esac
 chmod 0755 "$LPATCH" 2>/dev/null
-[ -x "$LPATCH" ] || refuse "lpatch is not executable ($LPATCH)"
 
 md5of() { set -- $(md5 "$1" 2>/dev/null); echo "$1"; }
-has_line() {
-    local l
-    [ -f "$2" ] || return 1
-    while IFS= read -r l || [ -n "$l" ]; do [ "$l" = "$1" ] && return 0; done < "$2"
+
+# ---------------------------------------------------------------- the one question
+SET=
+[ -f "$TOOLS/p/set" ] && read -r SET < "$TOOLS/p/set"
+[ -n "$SET" ] || refuse "this package has no tools/p/set (the table id hud-ask needs)"
+HUDASK=
+for d in "$R/data/nemesis/apps/jmk-autoplay" "$R/data/nemesis/packages/jmk-autoplay"; do
+    [ -f "$d/bin/hud-ask" ] && { HUDASK=$d/bin/hud-ask; break; }
+done
+[ -n "$HUDASK" ] || refuse "Wireless AutoPlay (jmk-autoplay) is not installed: install or update it first (no answer from hud-ask)"
+ASKTOOLS=$TOOLS   # the folder hud-ask finds lpatch, p/ and recipes/ in; the Mac tests' host lpatch replaces the ARM one through a folder of links
+if [ -n "$R" ] && [ -n "$JMK_LPATCH" ]; then mkdir -p "$W/t" && ln -s "$TOOLS/p" "$W/t/p" && ln -s "$TOOLS/recipes" "$W/t/recipes" && ln -s "$LPATCH" "$W/t/lpatch" && ASKTOOLS=$W/t; fi
+ASKOUT=$W/ask.out; ASKERR=$W/ask.err; ASK_RC=
+killtree() {   # killtree <pid>: the pid and its own children (toolbox ps: USER PID PPID ...)
+    local u p pp rest
+    ps 2>/dev/null | while read -r u p pp rest; do [ "$pp" = "$1" ] && kill "$p" 2>/dev/null; done
+    kill "$1" 2>/dev/null
+}
+ask_once() {   # ask_once <guard seconds> <args>: hud-ask's answer in $ASKOUT, its exit code in ASK_RC (empty = it did not finish in time)
+    local g=$1 pid n=0
+    shift
+    rm -f "$ASKOUT" "$ASKERR"; ASK_RC=
+    sh "$HUDASK" "$@" > "$ASKOUT" 2> "$ASKERR" < /dev/null &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null && [ $n -lt $g ]; do sleep 1; n=$((n + 1)); done
+    if kill -0 "$pid" 2>/dev/null; then killtree "$pid"; wait "$pid" 2>/dev/null; return 1; fi
+    wait "$pid"; ASK_RC=$?
+}
+LASTLINE=
+last_line() { local l; LASTLINE=; [ -f "$ASKOUT" ] || return 0; while IFS= read -r l || [ -n "$l" ]; do [ -z "$l" ] || LASTLINE=$l; done < "$ASKOUT"; }
+answered() {   # answered <verb>: did the last ask_once give a usable answer (exit code and last line agree)?
+    [ -n "$ASK_RC" ] || return 1
+    last_line
+    case "$1:$ASK_RC" in
+        plan:0) [ "$LASTLINE" = do=build ] && return 0 ;;
+        plan:10) case "$LASTLINE" in do=pass*) return 0 ;; esac; return 1 ;;
+        plan:1) case "$LASTLINE" in do=refuse*) return 0 ;; esac; return 1 ;;
+        unknown:0) [ "$LASTLINE" = unknown=none ] && return 0 ;;
+        unknown:11) case "$LASTLINE" in app=*" code="*) return 0 ;; esac; return 1 ;;
+        profile:0) case "$LASTLINE" in profile=*) return 0 ;; esac; return 1 ;;
+        profile:10) case "$LASTLINE" in profile=none*) return 0 ;; esac; return 1 ;;
+        stale:0) [ "$LASTLINE" = stale=none ] && return 0 ;;
+        stale:12) case "$LASTLINE" in stale=?*) return 0 ;; esac; return 1 ;;
+        *:1) case "$LASTLINE" in do=refuse*) return 0 ;; esac; return 1 ;;
+    esac
     return 1
 }
-# ---------------------------------------------------------------- the one place that reads other stock files (Q2 [ASSUMED])
-# stock_of <target path under /system> <dest>: the stock bytes of that file, whatever is mounted over them now.
-# 0 = copied; 2 = this unit's stock has no such file; 3 = cannot be read (nemesis livepatch stock failed and the live file is one of our mounted results,
-# so it is never read in its place). When the command itself fails and the target is NOT mounted, the live file is the stock file and is read ([ASSUMED]).
-# CARCODE1 2026-11-28: the command failed for the settings service, the old fallback read the mounted result and the status said "locked".
-STOCK_BLOCKED=
-target_mounted() {   # target_mounted <path>: `nemesis livepatch status` lists it as mounted or farmed
-    local l st
-    st=$("$NEMESIS" livepatch status 2>/dev/null)
-    while IFS= read -r l || [ -n "$l" ]; do
-        case "$l" in "$1 "*) case "$l" in *unmounted*) return 1 ;; *mounted*|*farmed*) return 0 ;; esac ;; esac
-    done <<EOT
-$st
-EOT
-    return 1
-}
-stock_of() {
-    local rc err
-    err=$("$NEMESIS" livepatch stock "$1" "$2" 2>&1 >/dev/null); rc=$?
-    [ $rc = 0 ] && return 0
-    [ $rc = 2 ] && return 2
-    say "stock_of $1: nemesis livepatch stock exited $rc ${err:+($err)}"
-    if target_mounted "$1"; then say "stock_of $1: mounted, the live file is our result and is not read as stock"; STOCK_BLOCKED=1; return 3; fi
-    cp "$R$1" "$2" 2>/dev/null && return 0
-    return 2
+ask() {   # ask <verb> <args>: hud-ask once with the 20 s guard, once more with the 60 s guard when it gave no answer; still none: refuse (exit 1, never 10)
+    local verb=$1 t=0 g
+    for g in $GUARD1 $GUARD2; do
+        t=$((t + 1))
+        ask_once "$g" "$@" --work "$W" --tools "$ASKTOOLS"
+        if answered "$verb"; then logq "hud-ask $verb set=$SET: exit $ASK_RC (try $t)"; return 0; fi
+        last_line
+        logq "hud-ask $verb set=$SET gave no answer (try $t, guard $g s, exit ${ASK_RC:-none}${LASTLINE:+, last line: $LASTLINE})"
+    done
+    if [ -n "$ASK_RC" ]; then refuse "no answer from hud-ask (Wireless AutoPlay ${LASTLINE:+says: $LASTLINE; }exit $ASK_RC, twice): nothing is built or cached"; fi
+    refuse "no answer from hud-ask (Wireless AutoPlay did not finish in $GUARD1 s, nor in $GUARD2 s on the second try): nothing is built or cached"
 }
 
-# ---------------------------------------------------------------- this unit's stock code, and the profile that fits it
-CODES=" "; LIBS=" "
-# The code inside an .odex comes from tools/codesum.jar (app_process, jmkhud.CodeSum), exactly as the legacy HUD reads it: the ARM lpatch has no odexdex
-# (CARCODE1 2026-11-28: every odex step read "none" and passed through). The jar is the one the legacy HUD ships (src/jmkhud/CodeSum.java).
-# One app_process run reads every odex at once ("<App>.code=<md5> ..."), one more extracts the dex of this step's own app.
-JAR=$TOOLS/codesum.jar
-GUARD1=20; GUARD2=60    # seconds the code reader may take: the first try, then the one retry (a slow unit at install time must not look like "no code")
-[ -z "$R" ] || { GUARD1=${JMK_HUD_CS_GUARD1:-20}; GUARD2=${JMK_HUD_CS_GUARD2:-60}; }
-codesum_once() {   # codesum_once <guard seconds> <args>: the one line CodeSum prints, with a guard against a hang
-    local f pid n out= g=$1
-    shift
-    f=$W/cs.out; rm -f "$f"
-    CLASSPATH=$JAR app_process /system/bin jmkhud.CodeSum "$@" > "$f" 2>/dev/null &
-    pid=$!; n=0
-    while kill -0 "$pid" 2>/dev/null && [ $n -lt $g ]; do sleep 1; n=$((n + 1)); done
-    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-    [ -f "$f" ] && read -r out < "$f"
-    rm -f "$f"
-    echo "$out"
-}
-# READFAIL: the code could not be read at all (no jar, or an empty answer even after the retry). That is not "this firmware has no profile": nothing is judged. The flag is a file
-# because the readers run in command substitutions. A pass-through (exit 10) is cached by NEMESIS like any result (livepatch.c build_target / cache_add, key = stock md5 +
-# this tool's md5 + package version), so a transient read failure must never end as one: the odex/lib steps refuse instead (exit 1, nothing cached) and `profile` says why.
-READFAIL=$W/readfail
-codesum_run() {   # codesum_run <args>: as codesum_once, once more (longer guard, a private ANDROID_DATA) when nothing came back; still nothing: READFAIL is set
-    local out
-    [ -f "$JAR" ] || { : > "$READFAIL"; logq "the code reader is missing ($JAR)"; return 0; }
-    out=$(codesum_once $GUARD1 "$@")
-    if [ -z "$out" ]; then
-        logq "the code reader gave no answer in $GUARD1 s: one more try ($GUARD2 s)"
-        mkdir -p "$W/var/dalvik-cache" 2>/dev/null
-        out=$(export ANDROID_DATA=$W/var; codesum_once $GUARD2 "$@")
-        [ -n "$out" ] || { : > "$READFAIL"; logq "the code reader gave no answer after the retry"; }
-    fi
-    echo "$out"
-}
-codes_of() {   # codes_of <odex files named <App>.odex>: " <App>.code=<md5> ... " (none = unreadable)
-    [ $# -gt 0 ] || { echo " "; return 0; }
-    echo " $(codesum_run "$@") "
-}
-dex_of() {   # dex_of <odex file> <dst.dex>: the dex inside an .odex written to dst; its md5 on stdout
-    local out
-    [ -f "$JAR" ] || return 1
-    rm -f "$2"
-    out=$(codesum_run extract "$1" "$2")
-    case "$out" in code=?*) [ "$out" != code=none ] && [ -s "$2" ] && { echo "${out#code=}"; return 0; } ;; esac
-    return 1
-}
-untouched() {   # untouched <App> <code>: the code is listed in patches/stock-untouched (an app no profile patches on that firmware: its stock, left as it is)
-    local a b c
-    [ -f "$PATCHES/stock-untouched" ] || return 1
-    while read -r a b c || [ -n "$a" ]; do
-        case "$a" in ''|'#'*) continue ;; esac
-        [ "$a" = "$1" ] && [ "$b" = "$2" ] && return 0
-    done < "$PATCHES/stock-untouched"
-    return 1
-}
-bycode_names() {   # bycode_names <app|file>: the names any profile mentions, once
-    local d p k n c x w out=" "
-    for d in "$BYCODE"/*/manifest; do
-        [ -f "$d" ] || continue
-        while read -r p k n c x w || [ -n "$p" ]; do
-            case "$p" in ''|'#'*) continue ;; esac
-            [ "$k" = "$1" ] || continue
-            case "$out" in *" $n "*) ;; *) out="$out$n " ;; esac
-        done < "$d"
-    done
-    echo $out
-}
-collect_stock() {
-    local n m files= missing=
-    mkdir -p "$W/o"
-    for n in $(bycode_names app); do
-        if [ "$MODE" = odex ] && [ "$n" = "$NAME" ]; then cp "$IN" "$W/o/$n.odex" || refuse "cannot read $IN"
-        else stock_of "/system/app/$n.odex" "$W/o/$n.odex" || { missing="$missing $n"; continue; }; fi
-        files="$files $W/o/$n.odex"
-    done
-    CODES=$(codes_of $files)
-    for n in $(bycode_names app); do   # a file that was there but has no answer in the reader's line: not read (a stock file the unit does not have is a different thing: missing)
-        [ -f "$W/o/$n.odex" ] || continue
-        case "$CODES" in *" $n.code="*) ;; *) : > "$READFAIL"; say "no code answer for $n" ;; esac
-    done
-    for n in $missing; do CODES="$CODES$n.code=none "; done
-    for n in $(bycode_names app); do case "$CODES" in *" $n.code="*) ;; *) CODES="$CODES$n.code=none " ;; esac; done
-    for n in $(bycode_names file); do
-        if [ "$MODE" = lib ] && [ "$n" = "$NAME" ]; then m=$(md5of "$IN")
-        else stock_of "/system/lib/$n" "$W/l.$n" && m=$(md5of "$W/l.$n") || m=none; fi
-        LIBS="$LIBS$n=${m:-none} "
-    done
-}
-bridge_fw_seen() {   # a profile's "bridge_framework <file>=<md5> ..." lines are alternatives: any one all matching = the framework was seen
-    local a rest f m got bad found=
-    while read -r a rest || [ -n "$a" ]; do
-        [ "$a" = bridge_framework ] || continue
-        bad=
-        for f in $rest; do m=${f#*=}; f=${f%%=*}; got=$(md5of "$R/system/framework/$f"); [ "$got" = "$m" ] || bad=1; done
-        [ -n "$bad" ] || return 0
-    done < "$1/manifest"
-    return 1
-}
-part_fits() {   # part_fits <profile dir> <part>: every line of the part matches this unit's stock code / libraries
-    local p k n c x w any= a b bp=
-    while read -r p k n c x w || [ -n "$p" ]; do
-        case "$p" in ''|'#'*) continue ;; esac
-        [ "$p" = "$2" ] || continue
-        any=1
-        if [ "$k" = app ]; then case "$CODES" in *" $n.code=$c "*) ;; *) return 1 ;; esac
-        else case "$LIBS" in *" $n=$c "*) ;; *) return 1 ;; esac; fi
-    done < "$1/manifest"
-    [ -n "$any" ] || return 1
-    if [ "$2" = 3_bridge ]; then   # the bridge only on a framework that was seen (its android:id numbers), else turn-by-turn only
-        while read -r a b || [ -n "$a" ]; do [ "$a" = bridge_products ] && bp="$bp $b"; done < "$1/manifest"
-        if [ -n "$bp" ]; then case " $bp " in *" $(getprop ro.build.product) "*) ;; *) bridge_fw_seen "$1" || return 1 ;; esac; fi
-    fi
-    return 0
-}
-PROFILE=; PARTS=
-live_state() {   # live_state <profile dir> <part>: every line of the part is this unit's stock or our result in the live files; HITS counts the results
-    local p k n c x w any=
-    HITS=0
-    while read -r p k n c x w || [ -n "$p" ]; do
-        case "$p" in ''|'#'*) continue ;; esac
-        [ "$p" = "$2" ] || continue
-        any=1
-        if [ "$k" = app ]; then case "$LIVECODE" in *" $n.code=$w "*) HITS=$((HITS + 1)); continue ;; *" $n.code=$c "*) continue ;; esac
-        else case "$LIVELIBS" in *" $n=$w "*) HITS=$((HITS + 1)); continue ;; *" $n=$c "*) continue ;; esac; fi
-        return 1
-    done < "$1/manifest"
-    [ -n "$any" ]
-}
-choose_live() {   # the profile read from the LIVE files: what LivePatch mounted is our result, so its code md5 names the profile line (used when the stock cannot be read)
-    local n want dir parts part files=
-    LIVECODE=" "; LIVELIBS=" "
-    for n in $(bycode_names app); do [ -f "$R/system/app/$n.odex" ] && files="$files $R/system/app/$n.odex"; done
-    LIVECODE=$(codes_of $files)
-    for n in $(bycode_names file); do [ -f "$R/system/lib/$n" ] && LIVELIBS="$LIVELIBS$n=$(md5of "$R/system/lib/$n") "; done
-    for want in 2 1; do
-        for dir in "$BYCODE"/*; do
-            [ -s "$dir/manifest" ] || continue
-            parts=; hits=0
-            for part in 2_tbt 3_bridge; do
-                if live_state "$dir" "$part"; then
-                    # a part with no result in the live files is only "stock"; at least one result must be there for this to be our mount
-                    parts="$parts $part"; hits=$((hits + HITS))
-                fi
-            done
-            set -- $parts
-            [ $# -eq $want ] && [ $hits -gt 0 ] || continue
-            PROFILE=${dir##*/}; PARTS=$parts
-            say "choose profile=$PROFILE parts=${PARTS# } via=results ($hits live results of this profile)"
-            return 0
-        done
-    done
-    return 1
-}
-choose() {   # the profile that fits the most parts wins; equal counts keep the name order (both parts first, then one part)
-    local want dir parts part
-    collect_stock
-    for want in 2 1; do
-        for dir in "$BYCODE"/*; do
-            [ -s "$dir/manifest" ] || continue
-            parts=
-            for part in 2_tbt 3_bridge; do part_fits "$dir" "$part" && parts="$parts $part"; done
-            set -- $parts
-            [ $# -eq $want ] || continue
-            PROFILE=${dir##*/}; PARTS=$parts
-            say "choose profile=$PROFILE parts=${PARTS# }"
-            return 0
-        done
-    done
-    say "choose profile=none (stock code:${CODES}libraries:${LIBS})"
-    return 1
-}
-# 0.3.16: a profile line's patch is one file, or several joined by "+" (a small patch from this line's stock code to a sister profile's stock code, then that profile's patch): every
-# piece is checked to be there, then each is applied with lpatch delta in turn (lpatch checks each piece's source and target md5); the result md5 is judged by the caller as before
-patches_here() {   # patches_here: every piece of L_X is in the package (so a short chain is never half applied)
-    local rest=$L_X p
-    while [ -n "$rest" ]; do
-        case "$rest" in *+*) p=${rest%%+*}; rest=${rest#*+} ;; *) p=$rest; rest= ;; esac
-        [ -f "$PATCHES/$p" ] || return 1
-    done
-    return 0
-}
-chain() {   # chain <in> <out>: apply L_X's pieces one after the other, the last result is <out>; 1 when a piece does not apply
-    local c=$1 out=$2 rest=$L_X p t n=0
+case "$MODE" in
+unknown|profile|stale)
+    ask "$MODE" "$SET"
+    rc=$ASK_RC
+    while IFS= read -r l || [ -n "$l" ]; do logq "hud-ask: $l"; done < "$ASKOUT"
+    cat "$ASKOUT"
+    cleanup; exit "$rc" ;;
+esac
+
+# ---------------------------------------------------------------- odex | lib | recipes: ask for the plan, do what it lists
+ask plan "$SET" "$MODE" "$NAME" "$IN"
+rc=$ASK_RC
+A_DELTA=; A_WANT=; A_DEX=; A_APK=; A_RECIPE=; A_DO=
+while IFS= read -r l || [ -n "$l" ]; do
+    logq "hud-ask: $l"
+    case "$l" in
+        delta=*) A_DELTA=${l#delta=} ;;
+        want=*) A_WANT=${l#want=} ;;
+        dex=*) A_DEX=${l#dex=} ;;
+        apk=*) A_APK=${l#apk=} ;;
+        recipe=*) A_RECIPE=${l#recipe=} ;;
+        do=*) A_DO=${l#do=} ;;
+    esac
+done < "$ASKOUT"
+case "$rc" in
+    10) pass "${A_DO#pass why=}" ;;
+    1) refuse "${A_DO#refuse why=}" ;;
+esac
+
+chain() {   # chain <in> <out>: the delta pieces of A_DELTA applied in order (tools/p/<piece>, each checked by lpatch against its own source and target md5)
+    local c=$1 out=$2 rest=$A_DELTA p t n=0
     while [ -n "$rest" ]; do
         case "$rest" in *+*) p=${rest%%+*}; rest=${rest#*+} ;; *) p=$rest; rest= ;; esac
         n=$((n + 1))
         if [ -n "$rest" ]; then t=$W/chain.$n; else t=$out; fi
-        "$LPATCH" delta "$PATCHES/$p" "$c" "$t" >/dev/null 2>&1 || { say "the patch $p did not apply (step $n)"; return 1; }
+        [ -f "$TOOLS/p/$p" ] || { say "missing patch $p"; return 1; }
+        "$LPATCH" delta "$TOOLS/p/$p" "$c" "$t" >/dev/null 2>&1 && [ -s "$t" ] || { say "patch piece $n ($p) did not apply"; [ "$c" = "$1" ] || rm -f "$c"; return 1; }
         [ "$c" = "$1" ] || rm -f "$c"
         c=$t
     done
     say "chain $n ok $NAME"
-    return 0
 }
-line_for() {   # line_for <kind app|file> <name>: the profile's line for it, the bridge part before turn-by-turn; sets L_C L_X L_W
-    local p k n c x w part
-    for part in 3_bridge 2_tbt; do
-        case " $PARTS " in *" $part "*) ;; *) continue ;; esac
-        while read -r p k n c x w || [ -n "$p" ]; do
-            [ "$p" = "$part" ] && [ "$k" = "$1" ] && [ "$n" = "$2" ] || continue
-            L_P=$p; L_C=$c; L_X=$x; L_W=$w; return 0
-        done < "$BYCODE/$PROFILE/manifest"
-    done
-    return 1
-}
-lp_state() {   # lp_state <recipe id> <file>
-    local out w st=ERROR
-    out=$("$LPATCH" check "$RECIPES/$1.recipe" "$2" 2>&1)
-    set -f; for w in $out; do case "$w" in status=*) st=${w#status=} ;; esac; done; set +f
+lp_state() {   # lp_state <recipe id> <file>: PATCHABLE | APPLIED | ... | ERROR
+    local o w st=ERROR
+    o=$("$LPATCH" check "$RECIPES/$1.recipe" "$2" 2>&1)
+    set -f; for w in $o; do case "$w" in status=*) st=${w#status=} ;; esac; done; set +f
     echo "$st"
 }
-recipe_file() { local k v rest; while read -r k v rest || [ -n "$k" ]; do [ "$k" = file ] && { echo "${v##*/}"; return 0; }; done < "$RECIPES/$1.recipe"; return 1; }
-recipe_gate() {   # recipe_gate <id> <1 stock|2 result>
-    local gi gs gr
-    [ -f "$RECIPES/gates" ] || return 0
-    while read -r gi gs gr || [ -n "$gi" ]; do
-        case "$gi" in ''|'#'*) continue ;; esac
-        [ "$gi" = "$1" ] || continue
-        if [ "$2" = 1 ]; then echo "$gs"; else echo "$gr"; fi
-        return 0
-    done < "$RECIPES/gates"
-    return 0
-}
 
-BCP=${BOOTCLASSPATH:-$DEXOPT_BCP}
 case "$MODE" in
-unknown)
-    # A code is "known" when some profile lists it as a stock code (column 4) or as our result (column 6), or the legacy list names it. Anything else on a
-    # HUD app is an unknown code (another port's output and the stock of a firmware we have no profile for look the same): the install is refused before it writes
-    # anything, and nothing says which of the two it is. Never guessed from a name or a chip.
-    collect_stock
-    say "unknown-code check: stock code:${CODES}"
-    bad=
-    for n in $(bycode_names app); do
-        code=${CODES#*" $n.code="}; code=${code%% *}
-        case "$code" in ''|none) say "unknown-code check $n: code not readable, not judged"; continue ;; esac
-        known=
-        for d in "$BYCODE"/*/manifest; do
-            [ -f "$d" ] || continue
-            while read -r p k nn c x w || [ -n "$p" ]; do
-                case "$p" in ''|'#'*) continue ;; esac
-                [ "$k" = app ] && [ "$nn" = "$n" ] || continue
-                if [ "$c" = "$code" ] || [ "$w" = "$code" ]; then known=1; break; fi
-            done < "$d"
-            [ -z "$known" ] || break
-        done
-        [ -n "$known" ] || { has_line "$n.dex $code" "$KNOWN" && known=1; }
-        [ -n "$known" ] || { untouched "$n" "$code" && known=1; }
-        if [ -n "$known" ]; then say "unknown-code check $n: code $code is known"
-        else say "unknown-code check $n: code $code is in no profile (not stock, not ours)"; [ -n "$bad" ] || bad="app=$n code=${code%????????????????????????}"; fi
-    done
-    if [ -n "$bad" ]; then echo "$bad"; exit 11; fi
-    echo "unknown=none"; exit 0 ;;
-profile)
-    via=stock
-    if ! choose >/dev/null; then
-        if choose_live >/dev/null; then via=results; else rf=; [ ! -f "$READFAIL" ] || rf=1; echo "profile=none${STOCK_BLOCKED:+ (the stock could not be read)}${rf:+ (the code could not be read)}"; exit 10; fi
-    fi
-    apps=; libs=
-    for n in $(bycode_names app); do line_for app "$n" && apps="$apps,$n"; done
-    for n in $(bycode_names file); do line_for file "$n" && libs="$libs,$n"; done
-    echo "profile=$PROFILE parts=${PARTS# } apps=${apps#,} libs=${libs#,} via=$via"
-    exit 0 ;;
-stale)
-    # LivePatch mounted a copy of the STOCK file where our result belongs (a pass-through that was cached, or a patch that never applied): a mounted part whose live code / md5 is the
-    # profile line's STOCK value. A live value that is neither stock nor our result (another package on top in the chain) is not judged. Nothing is built.
-    if ! choose >/dev/null; then echo "stale=none"; exit 0; fi
-    bad=
-    for n in $(bycode_names app); do
-        line_for app "$n" || continue
-        [ -f "$R/system/app/$n.odex" ] || continue
-        live=$(codes_of "$R/system/app/$n.odex"); live=${live#*".code="}; live=${live%% *}
-        [ "$live" != "$L_C" ] || { say "stale: $n.odex is mounted as the stock code $L_C, the profile's result is $L_W"; bad="$bad $n"; }
-    done
-    for n in $(bycode_names file); do
-        line_for file "$n" || continue
-        [ -f "$R/system/lib/$n" ] || continue
-        live=$(md5of "$R/system/lib/$n")
-        [ "$live" != "$L_C" ] || { say "stale: $n is mounted as the stock file $L_C, the profile's result is $L_W"; bad="$bad $n"; }
-    done
-    if [ -n "$bad" ]; then echo "stale=${bad# }"; exit 12; fi
-    echo "stale=none"; exit 0 ;;
 odex)
-    choose || { [ -z "$STOCK_BLOCKED" ] || refuse "cannot read this unit's stock files (nemesis livepatch stock failed while another target is mounted): not guessing from the mounted ones"; [ ! -f "$READFAIL" ] || refuse "cannot read the code of this unit's apps (no answer from the code reader, even after a retry): not judged, nothing is built or cached"; pass "no profile fits this firmware's stock code"; }
-    mine=${CODES#*" $NAME.code="}; mine=${mine%% *}
-    [ "$mine" != none ] && [ -n "$mine" ] || { [ ! -f "$READFAIL" ] || refuse "cannot read the code of $IN (no answer from the code reader, even after a retry): nothing is built or cached"; pass "no code could be read from $IN"; }
-    # the pin: the code must be a stock code of some profile line, and never one of our own results
-    if has_line "$NAME.dex $mine" "$KNOWN"; then refuse "$IN is a build of this add-on (code $mine): restore the stock files first (legacy-restore)"; fi
-    line_for app "$NAME" || pass "profile $PROFILE has no line for $NAME (${PARTS# })"
-    [ "$L_C" = "$mine" ] || pass "$NAME's code is $mine, the profile's line wants $L_C"
-    say "pin ok $NAME code $mine ($L_P, profile $PROFILE)"
-    patches_here || refuse "missing patch $L_X"
-    got=$(dex_of "$IN" "$W/d.$NAME") || refuse "could not read the code of $IN"
-    [ "$got" = "$mine" ] || refuse "the code of $IN reads $got now, $mine before"
-    chain "$W/d.$NAME" "$W/classes.dex" || refuse "the patch $L_X did not apply to $NAME's code"
+    [ -n "$A_DELTA" ] && [ -n "$A_WANT" ] && [ -s "$A_DEX" ] && [ -s "$A_APK" ] || refuse "hud-ask's plan for $NAME is incomplete (delta/want/dex/apk): nothing is built"
+    chain "$A_DEX" "$W/classes.dex" || refuse "the patch did not apply to $NAME's code"
     got=$(md5of "$W/classes.dex")
-    [ "$got" = "$L_W" ] || refuse "$NAME rebuilt to $got, not the profile's $L_W"
-    stock_of "/system/app/$NAME.apk" "$W/stock.apk" || refuse "no stock $NAME.apk to carry the code"
-    "$LPATCH" zipadd "$W/stock.apk" "$W/classes.dex" "$W/new.apk" >/dev/null 2>&1 && [ -s "$W/new.apk" ] || refuse "could not put the code into $NAME.apk"
+    [ "$got" = "$A_WANT" ] || refuse "$NAME rebuilt to $got, not the planned $A_WANT"
+    "$LPATCH" zipadd "$A_APK" "$W/classes.dex" "$W/new.apk" >/dev/null 2>&1 && [ -s "$W/new.apk" ] || refuse "could not put the code into $NAME.apk"
     [ -x "$DEXOPT" ] || refuse "dexopt is missing ($DEXOPT)"
     rm -f "$OUT"
-    BOOTCLASSPATH=$BCP "$DEXOPT" --preopt "$W/new.apk" "$OUT" "m=y,u=n" >/dev/null 2>&1
+    BOOTCLASSPATH=${BOOTCLASSPATH:-$DEXOPT_BCP} "$DEXOPT" --preopt "$W/new.apk" "$OUT" "m=y,u=n" >/dev/null 2>&1
     [ -s "$OUT" ] || { rm -f "$OUT"; refuse "dexopt gave no odex for $NAME"; }
     chmod 0644 "$OUT" 2>/dev/null
-    say "built $NAME.odex ($L_P, code $L_W, odex $(md5of "$OUT"))"
+    say "built $NAME.odex (code $A_WANT, odex $(md5of "$OUT"))"
     exit 0 ;;
 lib)
-    choose || { [ -z "$STOCK_BLOCKED" ] || refuse "cannot read this unit's stock files (nemesis livepatch stock failed while another target is mounted): not guessing from the mounted ones"; [ ! -f "$READFAIL" ] || refuse "cannot read the code of this unit's apps (no answer from the code reader, even after a retry): not judged, nothing is built or cached"; pass "no profile fits this firmware's stock code"; }
-    line_for file "$NAME" || pass "profile $PROFILE has no line for $NAME"
-    mine=$(md5of "$IN")
-    if has_line "$NAME $mine" "$KNOWN"; then refuse "$IN is a build of this add-on (md5 $mine): restore the stock files first (legacy-restore)"; fi
-    [ "$mine" = "$L_C" ] || pass "$NAME is $mine, the profile's line wants $L_C"
-    say "pin ok $NAME $mine ($L_P, profile $PROFILE)"
-    patches_here || refuse "missing patch $L_X"
+    [ -n "$A_DELTA" ] && [ -n "$A_WANT" ] || refuse "hud-ask's plan for $NAME is incomplete (delta/want): nothing is built"
     rm -f "$OUT"
-    chain "$IN" "$OUT" || { rm -f "$OUT"; refuse "the patch $L_X did not apply to $NAME"; }
+    chain "$IN" "$OUT" || { rm -f "$OUT"; refuse "the patch did not apply to $NAME"; }
     got=$(md5of "$OUT")
-    [ "$got" = "$L_W" ] || { rm -f "$OUT"; refuse "$NAME rebuilt to $got, not the profile's $L_W"; }
-    say "built $NAME ($L_P, $got)"
+    [ "$got" = "$A_WANT" ] || { rm -f "$OUT"; refuse "$NAME rebuilt to $got, not the planned $A_WANT"; }
+    say "built $NAME ($got)"
     exit 0 ;;
 recipes)
-    mine=$(md5of "$IN")
-    if has_line "$NAME $mine" "$KNOWN"; then refuse "$IN is a build of this add-on (md5 $mine): restore the stock files first (legacy-restore)"; fi
-    done_id=
-    for id in carplay-audio-formats carplay-core-frames-ef49c09b carplay-core-wifi carplay-lanes-iap2; do
-        [ -f "$RECIPES/$id.recipe" ] || continue
-        f=$(recipe_file "$id") || continue
-        [ "$f" = "$NAME" ] || continue
-        # the lane recipe is the one part nothing else depends on: whatever is wrong with it, the answer is a pass-through (10, nothing written, a line that says lanes are off), never a refusal (1 fails the whole install)
-        soft=0; [ "$id" != carplay-lanes-iap2 ] || soft=1
-        bad() { if [ "$soft" = 1 ]; then say "$1"; say "cp lanes: lib md5 ${mine%????????????????????????} not usable, lanes off"; pass "the lane part stays off"; else refuse "$1"; fi; }
-        st=$(lp_state "$id" "$IN")
-        [ "$st" != ERROR ] || { say "recipe $id: no answer from lpatch: one more try"; sleep 2; st=$(lp_state "$id" "$IN"); }
-        case "$st" in
-            PATCHABLE) ;;
-            ERROR) bad "recipe $id: lpatch gave no answer for $NAME, even after a retry (nothing is built or cached for it)" ;;
-            APPLIED) bad "$IN already carries the recipe $id (md5 $mine): it is not the stock file, restore the stock files first (legacy-restore)" ;;
-            *) say "recipe $id: $st: nothing to do"; [ "$id" != carplay-lanes-iap2 ] || say "cp lanes: lib md5 ${mine%????????????????????????} not known, lanes off"; continue ;;
-        esac
-        gs=$(recipe_gate "$id" 1)
-        if [ -n "$gs" ] && [ "$mine" != "$gs" ]; then say "recipe $id: $NAME is $mine, the recipe is for $gs: skipped"; [ "$id" != carplay-lanes-iap2 ] || say "cp lanes: lib md5 ${mine%????????????????????????} not known, lanes off"; continue; fi
-        rm -f "$OUT"
-        "$LPATCH" apply "$RECIPES/$id.recipe" "$IN" "$OUT" >/dev/null 2>&1 && [ -s "$OUT" ] && [ "$(lp_state "$id" "$OUT")" = APPLIED ] || { rm -f "$OUT"; bad "recipe $id did not apply to $NAME"; }
-        gr=$(recipe_gate "$id" 2)
-        got=$(md5of "$OUT")
-        if [ -n "$gr" ] && [ "$got" != "$gr" ]; then rm -f "$OUT"; bad "recipe $id gave $got, not the $gr it must give"; fi
-        say "built $NAME with recipe $id ($got)"
-        done_id=$id
-        break      # one recipe at most writes a file
-    done
-    [ -n "$done_id" ] || pass "no recipe applies to $NAME"
+    id=$A_RECIPE
+    [ -n "$id" ] && [ -f "$RECIPES/$id.recipe" ] || refuse "hud-ask's plan for $NAME names a recipe this package does not carry ($id)"
+    # the lane recipe is the one part nothing else depends on: whatever goes wrong with it, the answer is a pass-through (10, nothing written, a line that says lanes are off), never a refusal
+    bad() { if [ "$id" = carplay-lanes-iap2 ]; then say "$1"; say "cp lanes: not usable, lanes off"; pass "the lane part stays off"; else refuse "$1"; fi; }
+    rm -f "$OUT"
+    "$LPATCH" apply "$RECIPES/$id.recipe" "$IN" "$OUT" >/dev/null 2>&1 && [ -s "$OUT" ] && [ "$(lp_state "$id" "$OUT")" = APPLIED ] || { rm -f "$OUT"; bad "recipe $id did not apply to $NAME"; }
+    got=$(md5of "$OUT")
+    if [ -n "$A_WANT" ] && [ "$A_WANT" != none ] && [ "$got" != "$A_WANT" ]; then rm -f "$OUT"; bad "recipe $id gave $got, not the $A_WANT it must give"; fi
+    say "built $NAME with recipe $id ($got)"
     exit 0 ;;
-*) echo "hud-step: unknown mode $MODE"; exit 1 ;;
 esac

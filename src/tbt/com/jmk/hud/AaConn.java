@@ -3,20 +3,16 @@ package com.jmk.hud;
 import android.util.Log;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 
 /**
- * jmk-autoplay-hud 0.3.5 (AGPL-3.0, as this package; JMK's own code). Two settings of an Android Auto connection in the HKMC_GPM build, read from system properties once when
- * a connection is set up (GalConnectionSession.initGalReceiver; never live):
+ * jmk-autoplay-hud 0.3.5 (AGPL-3.0, as this package; JMK's own code). Two settings of an Android Auto connection in the HKMC_GPM build, read once when a connection is set up
+ * (GalConnectionSession.initGalReceiver; never live). Since 0.3.17 the values come from the local JMK service through {@link Vals} (slot a): the density to use for the wide video
+ * configuration and the audio frames of the two media streams of a wireless session; no slot, or a value of nothing = the stock.
  *
- *   persist.gen5w.aa.dpi   240 | 216 | 200 | 195 | 180: the density of the wide (1920 px) video configuration; anything else, or nothing set, = the stock 240
- *                          (0.3.7: 195 added; 200 stays, an older AutoPlay still writes it)
- *   persist.gen5w.aa.buf   1 = 36 unacknowledged audio frames instead of 24 for the two media streams (channels 4 and 20) of a wireless session; anything else = the stock
- *
- * The density hook sits at the entry of VideoSink.nearestVideoConfiguration (width, height, density, ...): ONLY the density of the 1920-wide, stock-240 configuration changes; every other
- * configuration (800 x 465, 1240 x 720, 1280 x 480 ...), the height and the real density stay as the stock makes them, so a head unit without the 1920-wide screen type (the near-square 8" ones)
- * keeps 240 whatever the property says. The buffer hook sits in AudioSink.init in front of nativeSetMaxUnackedFrames; a wired session (the stock start mode is not 2), the voice and
- * system streams and a stock number under 24 are never changed.
+ * The density hook sits at the entry of VideoSink.nearestVideoConfiguration (width, height, density, ...): ONLY the density of the wide, stock-density configuration changes; every other
+ * configuration, the height and the real density stay as the stock makes them, so a head unit without the wide screen type (the near-square 8" ones) keeps its density whatever the
+ * slot says. The buffer hook sits in AudioSink.init in front of nativeSetMaxUnackedFrames; a wired session (the stock start mode is not the wireless one), the other streams and a stock
+ * number under the slot's floor are never changed.
  *
  * Counting (JMKHUD, one plain line each, no route data): "EVT aa-conn what=start dpi=<asked|-> buf=<0|1>" per connection, "EVT aa-conn what=dpi val=<sent> asked=<asked|-> w=<width>" the first time
  * a connection's wide configuration is judged, "EVT aa-conn what=buf val=<frames> asked=<0|1> ch=<channel> mode=<start mode>" once per connection and channel.
@@ -24,16 +20,9 @@ import java.lang.reflect.Method;
  */
 public final class AaConn {
     private static final String TAG = "JMKHUD";
-    static final int LARGE = 36, WIRELESS = 2, STOCK_DPI = 240, WIDE = 1920;
 
     private AaConn() { }
 
-    /** a test puts its own reader of the properties here */
-    interface Prop {
-        String get(String key);
-    }
-
-    static volatile Prop prop;
     private static final Object LOCK = new Object();
     private static int conn;
     private static int askedDpi = -1;          // a listed value, or -1
@@ -47,6 +36,7 @@ public final class AaConn {
         try {
             int d;
             boolean b;
+            Vals.connect();
             synchronized (LOCK) {
                 conn++;
                 load();
@@ -61,27 +51,17 @@ public final class AaConn {
         }
     }
 
+    /** the connection settings of this connection (Vals slot a; none = nothing is changed) */
     private static void load() {
-        askedDpi = dpi(read("persist.gen5w.aa.dpi"));
-        askedBuf = "1".equals(read("persist.gen5w.aa.buf"));
+        Vals.A a = Vals.a();
+        askedDpi = a == null || a.dpi <= 0 ? -1 : a.dpi;
+        askedBuf = a != null && a.frames > 0;
         loaded = true;
     }
 
-    /** a listed density, else -1 */
-    static int dpi(String s) {
-        if (s == null) return -1;
-        s = s.trim();
-        if ("240".equals(s)) return 240;
-        if ("216".equals(s)) return 216;
-        if ("200".equals(s)) return 200;
-        if ("195".equals(s)) return 195;   // 0.3.7: the choice replaces 200 in AutoPlay 0.6.4; 200 stays accepted (an older AutoPlay writes it)
-        if ("180".equals(s)) return 180;
-        return -1;
-    }
-
-    /** the rule alone: only the stock 240 of the 1920-wide configuration, only to a listed value */
-    static int pickDpi(int width, int density, int asked) {
-        if (width == WIDE && density == STOCK_DPI && asked > 0) return asked;
+    /** the rule alone: only the stock density of the wide configuration, only to the density asked for */
+    static int pickDpi(Vals.A a, int width, int density, int asked) {
+        if (a != null && width == a.width && density == a.stockDpi && asked > 0) return asked;
         return density;
     }
 
@@ -90,11 +70,12 @@ public final class AaConn {
         try {
             int asked, r;
             boolean first;
+            Vals.A a = Vals.a();
             synchronized (LOCK) {
                 if (!loaded) load();
                 asked = askedDpi;
-                r = pickDpi(width, density, asked);
-                first = width == WIDE && density == STOCK_DPI && !dpiLogged;
+                r = pickDpi(a, width, density, asked);
+                first = a != null && width == a.width && density == a.stockDpi && !dpiLogged;
                 if (first) dpiLogged = true;
             }
             if (first) line("what=dpi val=" + r + " asked=" + (asked < 0 ? "-" : String.valueOf(asked)) + " w=" + width);
@@ -118,7 +99,7 @@ public final class AaConn {
                     first = true;
                 }
             }
-            int n = pickFrames(mode, channel, stock, b);
+            int n = pickFrames(Vals.a(), mode, channel, stock, b);
             if (first) line("what=buf val=" + n + " asked=" + (b ? 1 : 0) + " ch=" + channel + " mode=" + (mode >= 0 && mode <= 9 ? mode : 9));
             return n;
         } catch (Throwable t) {
@@ -127,8 +108,8 @@ public final class AaConn {
     }
 
     /** the rule alone */
-    static int pickFrames(int mode, int channel, int stock, boolean large) {
-        if (large && mode == WIRELESS && (channel == 4 || channel == 20) && stock >= 24) return LARGE;
+    static int pickFrames(Vals.A a, int mode, int channel, int stock, boolean large) {
+        if (a != null && large && a.frames > 0 && mode == a.mode && (channel == a.ch0 || channel == a.ch1) && stock >= a.floor) return a.frames;
         return stock;
     }
 
@@ -152,17 +133,6 @@ public final class AaConn {
             Log.i(TAG, "EVT aa-conn " + what + " seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
         } catch (Throwable t) {
             // never worth a failure
-        }
-    }
-
-    private static String read(String key) {
-        Prop p = prop;
-        if (p != null) return p.get(key);
-        try {
-            Method g = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class);
-            return (String) g.invoke(null, key, "");
-        } catch (Throwable t) {
-            return "";
         }
     }
 

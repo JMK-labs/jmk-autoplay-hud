@@ -15,8 +15,8 @@ and none of theirs into it. Source: https://github.com/JMK-labs/jmk-autoplay-hud
 A fork of the NEMESIS community package `projection.tbt` and HMG Leafia Plus (GPL-3.0: bridge, recipes, `lpatch`), with
 rules ported and adapted from an AGPL-3.0 Korean-firmware mod code base for the near-turn behaviour, the cluster distance
 bar and the Korean turn pictures. The full list of upstream projects, versions, licences and what was taken from each is
-in `NOTICE.md`; every ported source file carries its own header. The per-car patch data, the install journal, the
-tamper-safe restore, the settings bridge and the MAP menu side are JMK's own.
+in `NOTICE.md`; every ported source file carries its own header. The patch data, the install journal, the
+tamper-safe restore, the settings bridge and the MAP menu side are JMK's own; which patch fits which firmware is decided by Wireless AutoPlay when the package is installed.
 
 ## What it supports
 
@@ -94,8 +94,7 @@ history say which build was driven. A car whose files are not exactly a known st
 - **0.1.11**: the near-turn picture no longer flips at the window edge, and the next turn's picture no longer flashes
   when a map app sends a new maneuver with the old distance.
 
-Test commands and rebuild scripts for each of these are under `test/` and `src/tbt/`; the exact stock file hashes and
-patch-set lines are in `package/patches/` (`cars`, `bycode/*/manifest`).
+Test commands and rebuild scripts for each of these are under `test/` and `src/tbt/`.
 
 ## Install, update, uninstall
 
@@ -153,9 +152,8 @@ owner.r4bridge, delete.aa) are cleared when set, so the apps run with their defa
 
 ## Build and test (Mac)
 
-    python3 build_nemesis_package.py                  # dist/jmk-autoplay-hud-<v>.zip (all sets)
-    python3 build_nemesis_package.py --sets neev_kr   # dist/jmk-autoplay-hud-<v>-kr.zip (small, for the car link)
-    bash test/scripts-test.sh                         # the hooks in a fake root (lpatch, dexopt, pm stubbed)
-    bash test/check-scripts.sh                        # syntax (mksh if present, else bash/sh/ksh), banned commands, patch data
+    python3 lp/build_lp_package.py                    # dist/test/jmk-autoplay-hud-<v>-lp.zip (--release: dist/release)
+    bash test/check-scripts.sh                        # syntax (mksh if present, else bash/sh/ksh), banned commands
+    bash lp/test/hud-step-ask-test.sh                 # the install step against a stand-in for Wireless AutoPlay (no stock files needed)
 
 Test zips stay in `dist/` (never `dist/release`, never the public repo).

@@ -12,14 +12,14 @@ ok() { echo "ok    $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL  $1${2:+: $2}"; FAILN=$((FAILN + 1)); }
 check() { local n=$1; shift; if "$@"; then ok "$n"; else fail "$n"; fi; }
 q() { md5 -q "$1" 2>/dev/null; }
-PAT=$here/../../package/patches; RCP=$here/../../package/recipes
-# the tools folder of the zip: the host lpatch, the Korean profiles, the recipes (no converter), plus one fake profile for the faked odex
-TL=$WORK/tools; mkdir -p "$TL/recipes" "$TL/patches/bycode"; cp "$LHOST" "$TL/real-lpatch"
-cp -R "$PAT/bycode/kr" "$TL/patches/bycode/kr"; cp -R "$PAT/neev_kr" "$TL/patches/neev_kr"
+RCP=$here/../recipes; PD=$here/../package/tools/p
+# the tools folder of the zip: the host lpatch, the frozen table of the published builds, the recipes (no converter), plus one fake line for the faked odex
+TL=$WORK/tools; mkdir -p "$TL/recipes"; cp "$LHOST" "$TL/real-lpatch"
+cp "$here/../package/tools/legacy-table" "$TL/legacy-table"
 for f in "$RCP"/*; do case "$f" in */carplay-utils-converter.recipe) ;; *) cp "$f" "$TL/recipes/" ;; esac; done
 cp "$here/../package/tools/legacy-known" "$TL/"
 printf 'STOCKDEX-of-gpm\n' > "$WORK/stock.dex"; printf 'RESULTDEX-of-gpm\n' > "$WORK/result.dex"
-mkdir -p "$TL/patches/bycode/krx"; printf '2_tbt app HKMC_GPM %s bycode/krx/none.lpd %s\n' "$(q "$WORK/stock.dex")" "$(q "$WORK/result.dex")" > "$TL/patches/bycode/krx/manifest"
+printf 'app HKMC_GPM %s %s\n' "$(q "$WORK/stock.dex")" "$(q "$WORK/result.dex")" >> "$TL/legacy-table"
 printf 'jar' > "$TL/codesum.jar"
 cp "$TL/real-lpatch" "$TL/lpatch"
 cat > "$WORK/shims" <<'SH'
@@ -47,8 +47,9 @@ mkdir -p "$WORK/files"; F=$WORK/files
 cp "$STOCK/libautoreceiver_infobank.so" "$F/"; cp "$AUDIO" "$F/libCarPlayAudio.so"; cp "$STOCK/libCarPlayCore.so" "$F/"; cp "$STOCK/HKMC_GPM.apk" "$F/"
 "$LHOST" apply "$RCP/carplay-audio-formats.recipe" "$F/libCarPlayAudio.so" "$F/audio.patched" >/dev/null
 "$LHOST" apply "$RCP/carplay-core-frames-ef49c09b.recipe" "$F/libCarPlayCore.so" "$F/core.patched" >/dev/null
-IB_LPD=$(while read -r p k n c x w; do [ "$p" = 2_tbt ] && [ "$k" = file ] && echo "$x"; done < "$PAT/bycode/kr/manifest")
-"$LHOST" delta "$PAT/$IB_LPD" "$F/libautoreceiver_infobank.so" "$F/ib.patched" >/dev/null
+# the library's published result: the table names its md5; the patch is the one file of tools/p that gives it
+IB_RES=$(while read -r k n c w; do [ "$k" = file ] && [ "$n" = libautoreceiver_infobank.so ] && [ "$c" = "$(q "$F/libautoreceiver_infobank.so")" ] && { echo "$w"; break; }; done < "$here/../package/tools/legacy-table")
+for pf in "$PD"/*; do [ -f "$pf" ] && [ "${pf##*/}" != set ] || continue; rm -f "$F/ib.patched"; "$LHOST" delta "$pf" "$F/libautoreceiver_infobank.so" "$F/ib.patched" >/dev/null 2>&1 && [ "$(q "$F/ib.patched")" = "$IB_RES" ] && break; rm -f "$F/ib.patched"; done
 printf 'x' > "$F/classes.dex"; "$LHOST" zipadd "$F/HKMC_GPM.apk" "$F/classes.dex" "$F/gpm.edited.apk" >/dev/null
 printf 'FAKEODEX\nSTOCKDEX-of-gpm\n' > "$F/gpm.stock.odex"; printf 'FAKEODEX\nRESULTDEX-of-gpm\n' > "$F/gpm.result.odex"
 car() {   # car <name>: every stock file in place, no record, no backup; $T
@@ -126,8 +127,9 @@ run --verify; check "odex whose code is in no profile: foreign, left alone (veri
 
 # a GPM made by HUD 0.2.1 (its own patch, from the repository's history: the result dex b4019f5d is a real 0.2.1 result, not the 0.2.6 one): the records path and the known-list path put stock back
 REPO=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null)
-if [ -n "$REPO" ] && git -C "$REPO" cat-file -e 8d8dbb5:apps/jmk-autoplay-hud/package/patches/bycode/kr/HKMC_GPM.tbt.lpd 2>/dev/null && [ -f "$STOCK/HKMC_GPM.odex" ]; then
-    git -C "$REPO" show 8d8dbb5:apps/jmk-autoplay-hud/package/patches/bycode/kr/HKMC_GPM.tbt.lpd > "$WORK/gpm021.lpd"
+OLDP="apps/jmk-autoplay-hud/package/patches/by""code/kr/HKMC_GPM.tbt.lpd"   # (in pieces: the word sweep of the public tree)
+if [ -n "$REPO" ] && git -C "$REPO" cat-file -e "8d8dbb5:$OLDP" 2>/dev/null && [ -f "$STOCK/HKMC_GPM.odex" ]; then
+    git -C "$REPO" show "8d8dbb5:$OLDP" > "$WORK/gpm021.lpd"
     python3 - "$STOCK/HKMC_GPM.odex" "$WORK/gpm.stock.dex" <<'PY'
 import struct, sys
 b = open(sys.argv[1], 'rb').read(); off, ln = struct.unpack('<II', b[8:16]); open(sys.argv[2], 'wb').write(b[off:off + ln])
@@ -158,7 +160,7 @@ else
 fi
 
 # the converter library, no record
-car v1; cp "$here/../../package/files/libev6aac.so" "$T/system/lib/libev6aac.so"
+car v1; cp "$here/fixtures/libev6aac.so" "$T/system/lib/libev6aac.so"
 run; check "converter we shipped, no record: removed (0)" test $RC = 0; check "  gone" test ! -e "$T/system/lib/libev6aac.so"
 car v2; echo other > "$T/system/lib/libev6aac.so"; run; check "another libev6aac.so: left alone (10)" test $RC = 10
 

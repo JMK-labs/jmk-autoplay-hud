@@ -1,5 +1,5 @@
 # jmk-autoplay-hud (LivePatch build): the status file the JMK MAP menu's daemon reads (AGPL-3.0, see LICENSE and NOTICE.md). Sourced after lp-common.sh and lp-settings.sh.
-# ver= state=locked|reboot|active|failed set=<profile> patched=<tags> reason= knobs=<config keys with a switch> warn= converter=needed|native|unknown
+# ver= state=locked|reboot|active|failed set=<profile> patched=<tags> reason= knobs=<config keys with a switch> warn= converter=needed|native|unknown vals=<format of the values this add-on reads from the local JMK service>
 # Nothing is compared with records any more: LivePatch holds the files, `nemesis livepatch status` says which targets are mounted.
 STATUS=$STORE/status
 BOOT_FILE=$STORE/boot                  # the boot that ran the install (state=reboot until another boot)
@@ -17,7 +17,7 @@ tag_of() {
         libCarPlayCore.so) echo core ;; libiap2session.so) echo iap2s ;; *) echo "$1" ;;
     esac
 }
-# lp_profile: "profile=<p> parts=<..> apps=<a,b> libs=<l>" from the tool (the same choice every step makes), exit 10 = no profile fits
+# lp_profile: "profile=<p> parts=<..> apps=<a,b> libs=<l> knobs=<keys> via=<..>" from the tool (Wireless AutoPlay's answer: the same choice every step makes), exit 10 = no profile fits
 lp_profile() { sh "$PKG/tools/hud-step" profile 2>/dev/null; }
 pv() {   # pv <key> <profile line>
     local w; for w in $2; do case "$w" in "$1="*) echo "${w#*=}"; return 0 ;; esac; done; return 1
@@ -40,7 +40,7 @@ write_status() {   # write_status <state> <reason> [warn]
     conv=${conv#converter=}; conv=${conv%% *}
     {
         echo "ver=$VER"; echo "state=$1"; echo "set=$PROFILE"; echo "patched=$PATCHED"; echo "reason=$2"
-        echo "knobs=$KNOBS"; echo "warn=$3"; echo "converter=${conv:-unknown}"
+        echo "knobs=$KNOBS"; echo "warn=$3"; echo "converter=${conv:-unknown}"; echo "vals=1"
     } > "$tmp" 2>/dev/null || return 1
     chmod 0644 "$tmp"
     mv "$tmp" "$STATUS"
@@ -60,7 +60,8 @@ decide() {
         case "$prof" in *"could not be read"*) PROFILE=; STATE=failed; REASON="the stock files could not be read (nemesis livepatch stock failed): the firmware was not judged"; return 0 ;; esac
         PROFILE=; STATE=locked; REASON="no patch for this firmware: its stock code is in no profile"; return 0
     fi
-    for k in $(knob_keys "$PROFILE"); do KNOBS="$KNOBS,$k"; done; KNOBS=${KNOBS#,}
+    KNOB_KEYS=; k=${prof#*" knobs="}; [ "$k" = "$prof" ] || KNOB_KEYS=${k%" via="*}   # the keys hold spaces between them; the value ends at " via="
+    for k in $KNOB_KEYS; do KNOBS="$KNOBS,$k"; done; KNOBS=${KNOBS#,}
     if [ -z "$LPST" ]; then STATE=failed; REASON="nemesis livepatch status gave nothing"; return 0; fi
     apps=$(pv apps "$prof"); libs=$(pv libs "$prof")
     IFS=,; set -- $apps; IFS=" 	
