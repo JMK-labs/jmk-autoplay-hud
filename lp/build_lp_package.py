@@ -76,7 +76,7 @@ FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '0.3.18'    # this build's version
+LP_VERSION = '0.3.19'    # this build's version
 LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
 
@@ -119,12 +119,12 @@ def sections(tg):
 
 
 def car_code_gate(entries):
-    """0.3.12: a release zip with a field car id in it is refused (planner 2026-12-01: 0.3.11 shipped five 4-character ids in a comment). The files of the zip go to a temp
+    """0.3.12: a release zip with a field car id in it is refused (2026-12-01: 0.3.11 shipped five 4-character ids in a comment). The files of the zip go to a temp
     folder and tools/jmk-autoplay-hud/car-code-gate.sh (8-character codes, the known codes, 4-character ids) runs on it. The gate lives in the main tree (JMK_MAIN_TREE, default this checkout's
     tools/); a public rebuild from the source tarball has none and says so."""
     import subprocess
     import tempfile
-    cands = [Path(os.environ.get('JMK_MAIN_TREE', '/Users/jmk/dev/ioniq5-dev')) / 'tools' / 'jmk-autoplay-hud' / 'car-code-gate.sh',
+    cands = ([Path(os.environ['JMK_MAIN_TREE']) / 'tools' / 'jmk-autoplay-hud' / 'car-code-gate.sh'] if os.environ.get('JMK_MAIN_TREE') else []) + [
              PROJECT.parent.parent / 'tools' / 'jmk-autoplay-hud' / 'car-code-gate.sh']
     gate = next((c for c in cands if c.is_file()), None)
     if gate is None:

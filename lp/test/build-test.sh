@@ -7,7 +7,7 @@ ok() { echo "ok    $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL  $1${2:+: $2}"; FAILN=$((FAILN + 1)); }
 check() { local n=$1; shift; if "$@"; then ok "$n"; else fail "$n"; fi; }
 OUT=$(cd "$PROJECT" && JMK_BUILT_DATE=2026-11-28 python3 lp/build_lp_package.py 2>&1) || { echo "$OUT"; fail "build"; exit 1; }
-ZIP=$PROJECT/dist/test/jmk-autoplay-hud-0.3.18-lp.zip
+ZIP=$PROJECT/dist/test/jmk-autoplay-hud-0.3.19-lp.zip
 check "built and signed" test -f "$ZIP"
 OUT2=$(cd "$PROJECT" && JMK_BUILT_DATE=2026-11-28 python3 lp/build_lp_package.py 2>&1)
 check "deterministic (same sha twice)" test "$(echo "$OUT" | grep sha256)" = "$(echo "$OUT2" | grep sha256)"
@@ -23,7 +23,7 @@ check "every patch file of tools/p is named by 12 hex of its own sha256" bash -c
 check "tools/legacy-table is the frozen one (53 lines, pinned sha256, no V040 line)" bash -c "[ \$(grep -vc '^#' '$U/tools/legacy-table') = 53 ] && [ \$(shasum -a 256 '$U/tools/legacy-table' | cut -d' ' -f1) = e34306c8d97d879d6d597f6d1f9f13bc6c129caf29b05e0cc162b528e020aa7e ]"
 NEM=$U/NEMESIS.data
 check "os is Korean only" grep -q '^os="\*.KOR.\*"' "$NEM"
-check "depends has the LivePatch version, AutoPlay 0.6.12 or newer and the three refusals" grep -q '^depends="jmk-autoplay@>=0.6.12,usb-handler@>=1.17.1,!danpung,!enhanced.projection,!wireless.carplay.aa"' "$NEM"
+check "depends has the LivePatch version, AutoPlay 0.6.15 or newer and the three refusals" grep -q '^depends="jmk-autoplay@>=0.6.15,usb-handler@>=1.17.1,!danpung,!enhanced.projection,!wireless.carplay.aa"' "$NEM"
 check "9 patch sections (5 odex, infobank, core, audio, the lane lib)" test "$(grep -c '^\[patch\.' "$NEM")" = 9
 check "every patch section is an exec step of tools/hud-step and optional" bash -c "[ \$(grep -c '^tool=tools/hud-step' '$NEM') = 9 ] && [ \$(grep -c '^optional=1' '$NEM') = 9 ] && [ \$(grep -c '^engine=exec' '$NEM') = 9 ]"
 check "no [file.N] (no new file in /system)" bash -c "! grep -q '^\[file\.' '$NEM'"

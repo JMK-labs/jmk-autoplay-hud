@@ -85,7 +85,7 @@ check "no code of this package in the other apps/ packages" [ -z "$leak" ]
 [ -n "$leak" ] && echo "$leak" | while IFS= read -r l; do echo "      $l"; done
 
 # 0.3.12: the car-code gate refuses a 4-character car id in a comment (0.3.11 shipped five in Lanes.java); it lives in the main tree, so the check needs it
-CCG=${JMK_MAIN_TREE:-/Users/jmk/dev/ioniq5-dev}/tools/jmk-autoplay-hud/car-code-gate.sh
+CCG=${JMK_MAIN_TREE:-/nonexistent}/tools/jmk-autoplay-hud/car-code-gate.sh
 if [ -f "$CCG" ] && [ -f "$(dirname "$CCG")/car-code-known4.txt" ]; then
     G4=$(mktemp -d); printf '// real messages of %s and %s\n' "4FH"B "IYX"I > "$G4/a.java"; mkdir "$G4/ok"; printf '// real messages of CARCODE23 and CARCODE24\n' > "$G4/ok/b.java"
     check "0.3.12 car-code gate: a 4-character car id in a comment fails" eval '! bash "$CCG" "$G4" >/dev/null 2>&1'
@@ -110,7 +110,7 @@ check "0.3.13 ... and passes on the short form" python3 "$here/propnames.py" "$P
 rm -rf "$PN"
 
 # 0.3.17: the values and tables the local JMK service hands over are not in the public tree (the gate lives in the main tree: its deny list is the real values)
-NG=${JMK_MAIN_TREE:-/Users/jmk/dev/ioniq5-dev}/tools/jmk-autoplay-hud/hud-number-gate.sh
+NG=${JMK_MAIN_TREE:-/nonexistent}/tools/jmk-autoplay-hud/hud-number-gate.sh
 if [ -f "$NG" ]; then
     check "0.3.17 number gate: none of the real values, tables or words of the moved rules is in the public source, tests, README or NOTICE" bash "$NG" "$P"
 else
