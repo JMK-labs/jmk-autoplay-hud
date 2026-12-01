@@ -9,7 +9,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 DEX=${1:-${JMK_SL_DEX:-}}
 root="$(cd "$here/../../../.." && pwd)"
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}; platform=$sdk/platforms/android-19/android.jar; d8=$sdk/build-tools/35.0.0/d8
-jars=${SMALI_JARS:-$root/tools/bin}; [ -f "$jars/baksmali-2.5.2.jar" ] || jars=${JMK_MAIN_TREE:-/Users/jmk/dev/ioniq5-dev}/tools/bin
+jars=${SMALI_JARS:-$root/tools/bin}; [ -f "$jars/baksmali-2.5.2.jar" ] || jars=${JMK_MAIN_TREE:-$root}/tools/bin
 [ -f "$DEX" ] || { echo "skip: no DiPO result dex (the connector test not run)"; exit 0; }
 W=$(mktemp -d "${TMPDIR:-/tmp}/jmk-sl.XXXXXX"); trap 'rm -rf "$W"' EXIT
 PASS=0; FAILN=0

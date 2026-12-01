@@ -14,6 +14,11 @@
 #   EVT aa-conn what=<start|dpi|buf> ...  seq=<n> pid=<p>                                  (0.3.5: the Android Auto connection settings of the HKMC_GPM build; report "aa connection settings":
 #       what=start dpi=<n|-> buf=<0|1>  |  what=dpi val=<n> asked=<n|-> w=<n>  |  what=buf val=<n> asked=<0|1> ch=<n> mode=<n>; lines the same + n=)
 #   EVT cp-resub-first gen=<n> ms=<n> seq=<n> pid=<p>                                        (the first route-guidance message after it; report "cp resub: route guidance", lines "res= n=" and "first= n=")
+#   EVT text-cmp res=<same|prefix|diff> hl=<n> cl=<n> cap=<0|1> hr=<0|1> cr=<0|1> hb=<0|1> cb=<0|1> [at=<n> sfx=<n> d=<n> dx=<n> ka=<k> kb=<k>] seq=<n> pid=<p>   (0.3.19: the road name of the HUD list frame (h) against the one handed to the cluster (c) in the same step:
+#       same, prefix (the cluster's carries the maneuver word in front) or diff (at = first differing index, sfx = common ending, d = differing places, dx = code distance of the first pair, ka / kb = their kinds); cap = the frame text was cut at 78 bytes; hr / cr = ends in a doubled
+#       block; hb / cb = holds a replacement / control character. Numbers and classes only, never a character; report "hud text compare" with res= cap= rep= bad= n=; the lines themselves ride in the ring and the 제보 files)
+#   (0.3.19, only on SP2PE.* products: the stock cluster service's debug line "updateTPCrossroadName()::crossroadname is <text>" from the system buffer; read by the same one logcat child, never put in the ring, only its
+#       LENGTH is kept: compared with the last "Text: cross" length of the step (3 s); key xchk.<eq|short|long>.<difference>; report "hud cluster text check": "product=<ro.build.product>" and lines "res= d= n=")
 #   Text: <turn|cross|dest|hud> chars=<n> utf16=<n> utf8=<n>                                (0.3.4: the length of a text handed to the cluster interface, written since 0.2.2 by TextLog (no seq / pid: the
 #                                                                                           report counts which lengths were seen, not how often); report "text lengths", lines "site= chars= utf16= utf8="; at most 80 per day)
 # This service reads them with ONE streaming logcat child (restarted only when it exits), adds them up per day in $EVT_DIR/<YYYYMMDD>/<key>, and sends
@@ -84,6 +89,7 @@ evt_text() {
         case "$w" in ''|*[!0-9-]*) return 0 ;; esac
         [ ${#w} -le 4 ] || return 0
     done
+    [ "$site" != cross ] || { XC_CH=$ch; XC_U8=$u8; XC_AT=$SECONDS; }   # 0.3.19: the cluster text length of this step, for the stock service's line (xc_line)
     day=$(evt_day) || return 0
     mkdir -p "$EVT_DIR/$day" 2>/dev/null || return 0
     f=$EVT_DIR/$day/text.$site.$ch.$u16.$u8
@@ -280,7 +286,7 @@ EOT
 evt_line() {
     case "$1" in *JMKHUD*"Text: "*) evt_text "${1#*Text: }"; return 0 ;; esac
     case "$1" in *JMKHUD*"cp lane: cleared stale lanes of maneuver "*) evt_lstale "$1"; return 0 ;; esac   # 0.3.16: how often the stale lane clear ran (a log line, not an EVT line)
-    local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode= crd= rel= lane= pic= slot= got=
+    local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode= crd= rel= lane= pic= slot= got= tcap= thr= tcr= thb= tcb=
     case "$1" in
         *"EVT trigger "*) kind=trig; rest=${1#*EVT trigger } ;;
         *"EVT guide "*) kind=guide; rest=${1#*EVT guide } ;;
@@ -295,17 +301,18 @@ evt_line() {
         *"EVT cp-lanes "*) kind=lanes; rest=${1#*EVT cp-lanes } ;;
         *"EVT vals "*) kind=vals; rest=${1#*EVT vals } ;;   # 0.3.17: which value slots were read, and whether they were usable (a count per slot)
         *"EVT facility "*) kind=facility; rest=${1#*EVT facility } ;;   # 0.3.13: which facility pictures are drawn (a count, no place)
+        *"EVT text-cmp "*) kind=textcmp; rest=${1#*EVT text-cmp } ;;   # 0.3.19: the HUD frame's road name against the cluster's (numbers and classes only), a count per result
         *"EVT release "*) kind=release; rest=${1#*EVT release } ;;   # 0.3.12: the passed-maneuver release (would = the rule fired with the switch off, done = the cluster and HUD were cleared)
         *"EVT cp-raw "*) kind=raw; rest=${1#*EVT cp-raw } ;;
         *) return 0 ;;
     esac
     for w in $rest; do
-        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; lane=*) lane=${w#lane=} ;; pic=*) pic=${w#pic=} ;; slot=*) slot=${w#slot=} ;; got=*) got=${w#got=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; state=*) gst=${w#state=} ;; kind=*) gk=${w#kind=} ;; m=*) gm=${w#m=} ;; rel=*) rel=${w#rel=} ;; exit=*) gx=${w#exit=} ;; road=*) crd=${w#road=} ;; code=*) tcode=${w#code=} ;; age=*) tage=${w#age=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
+        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; lane=*) lane=${w#lane=} ;; pic=*) pic=${w#pic=} ;; slot=*) slot=${w#slot=} ;; got=*) got=${w#got=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; cap=*) tcap=${w#cap=} ;; hr=*) thr=${w#hr=} ;; cr=*) tcr=${w#cr=} ;; hb=*) thb=${w#hb=} ;; cb=*) tcb=${w#cb=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; state=*) gst=${w#state=} ;; kind=*) gk=${w#kind=} ;; m=*) gm=${w#m=} ;; rel=*) rel=${w#rel=} ;; exit=*) gx=${w#exit=} ;; road=*) crd=${w#road=} ;; code=*) tcode=${w#code=} ;; age=*) tage=${w#age=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
     done
     case "$seq" in ''|*[!0-9]*) return 0 ;; esac
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
-    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig|release|facility|vals) ;; *) evt_plain "$proj" || return 0 ;; esac
+    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig|release|facility|vals|textcmp) ;; *) evt_plain "$proj" || return 0 ;; esac
     mkdir -p "$EVT_SEEN" 2>/dev/null
     f=$EVT_SEEN/$(boot_token)-$pid
     [ -f "$f" ] && read -r last < "$f"
@@ -365,6 +372,14 @@ evt_line() {
             case "$slot" in a|l|r|s|w|x) ;; *) return 0 ;; esac
             case "$got" in 0|1) ;; *) return 0 ;; esac
             evt_add "vals.$slot.got$got" 1
+            return 0 ;;
+        textcmp)   # 0.3.19: the HUD frame's road name against the cluster's: same, prefix (the maneuver word in front) or diff; cap = the frame text was clipped; rep = a text ends in a doubled block; bad = a replacement / control character (no phone, no text)
+            case "$res" in same|prefix|diff) ;; *) return 0 ;; esac
+            case "$tcap" in 0|1) ;; *) return 0 ;; esac
+            case "$thr$tcr$thb$tcb" in [01][01][01][01]) ;; *) return 0 ;; esac
+            rp=0; [ "$thr" = 1 ] || [ "$tcr" = 1 ] && rp=1
+            bd=0; [ "$thb" = 1 ] || [ "$tcb" = 1 ] && bd=1
+            evt_add "textcmp.$res.$tcap.$rp.$bd" 1
             return 0 ;;
         facility)   # 0.3.13: the facility pictures drawn, per picture number and phone
             case "$pic" in 81|82|84|85|87|88|90|91) ;; *) return 0 ;; esac
@@ -491,6 +506,10 @@ evt_lines() {
             echo "proj=$rest n=$n"
         elif [ "$2" = vals ]; then
             echo "slot=${rest%%.*} got=${rest#*.got} n=$n"
+        elif [ "$2" = xchk ]; then
+            xr_=${rest#*.}; echo "res=${rest%%.*} d=$xr_ n=$n"
+        elif [ "$2" = textcmp ]; then
+            tc_=${rest#*.}; tr_=${tc_#*.}; echo "res=${rest%%.*} cap=${tc_%%.*} rep=${tr_%%.*} bad=${tr_#*.} n=$n"
         elif [ "$2" = facility ]; then
             echo "pic=${rest%%.*} proj=${rest#*.} n=$n"
         elif [ "$2" = release ]; then
@@ -531,7 +550,7 @@ evt_send() {
     [ -d "$box" ] || return 1
     case "$VER" in ''|*[!0-9.]*) return 1 ;; esac
     y=${day%????}; mm=${day#????}; dd=${mm#??}; mm=${mm%??}; d=$y-$mm-$dd
-    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
+    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
     while IFS= read -r l; do [ -n "$l" ] && body="$body\\n$l"; done <<EOT
 $lines
 EOT
@@ -555,7 +574,7 @@ evt_flush() {
         day=${dd##*/}
         case "$day" in ''|*[!0-9]*|seen) continue ;; esac
         [ "$day" -lt "$today" ] || continue
-        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals gdur lstale; do
+        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals textcmp xchk gdur lstale; do
             if [ -f "$dd/.sent-$kind" ]; then
                 [ -f "$box/$ID-hud-$day-$kind.json" ] && continue
                 for f in "$dd"/$kind.*; do [ -f "$f" ] && rm -f "$f"; done
@@ -565,6 +584,8 @@ evt_flush() {
                 continue
             fi
             lines=$(evt_lines "$dd" $kind)
+            [ $kind != xchk ] || [ -z "$lines" ] || lines="product=$(getprop ro.build.product)
+$lines"
             if [ $kind = lanes ]; then l=$(evt_raw_summary "$dd"); [ -z "$l" ] || lines="${lines:+$lines
 }$l"; fi
             [ -n "$lines" ] || continue
@@ -583,10 +604,39 @@ evt_reader_alive() {
     evt_pid_alive "$pid" || return 1
     [ -n "$R" ] || grep -q 'svc/hud.sh' "/proc/$pid/cmdline" 2>/dev/null   # on the car: that pid is still our service's subshell (a pid of an earlier boot may belong to anything)
 }
+# xc_line <one logcat line of the stock cluster service (tag ClusterService)>: the length of the road name the stock service says it got ("updateTPCrossroadName()::crossroadname is <text>") against
+# the length our "Text: cross" line gave for the same step (0.3.19, GitHub #8). Only a LENGTH is kept: the text is measured in memory and never written, logged or counted; the line never reaches the ring.
+# A line is compared once, and only when a "Text: cross" line came 3 s before (the length did not change = no new "Text: cross" line = no sample). Count key xchk.<eq|short|long>.<difference, -9..9 or far>.
+# The difference is in characters when the shell counts characters and in UTF-8 bytes when it counts bytes (told by a three-byte test character).
+xc_line() {
+    local t m probe d res
+    case "$1" in *"updateTPCrossroadName()::crossroadname is "*) ;; *) return 0 ;; esac
+    [ -n "$XC_AT" ] && [ $((SECONDS - XC_AT)) -le 3 ] || return 0
+    t=${1#*"crossroadname is "}
+    m=${#t}
+    probe=$'\xea\xb0\x80'
+    if [ ${#probe} = 3 ]; then d=$((m - XC_U8)); else d=$((m - XC_CH)); fi
+    XC_AT=
+    if [ $d = 0 ]; then res=eq; elif [ $d -lt 0 ]; then res=short; else res=long; fi
+    if [ $d -lt -9 ] || [ $d -gt 9 ]; then d=far; fi
+    evt_day >/dev/null || return 0
+    evt_add "xchk.$res.$d" 1
+    return 0
+}
+# the one logcat command (0.3.19, GitHub #8): on a Seltos facelift (SP2PE) the same one child also reads the stock cluster service's debug line from the system buffer (xc_line); every other car reads what it read before
+evt_logcat_cmd() {
+    [ -z "$JMK_HUD_EVT_CMD" ] || { echo "$JMK_HUD_EVT_CMD"; return 0; }
+    case "$(getprop ro.build.product)" in
+        SP2PE.*) echo "logcat -v time -b main -b system -s JMKHUD:I ClusterService:D" ;;
+        *) echo "logcat -v time -s JMKHUD:I" ;;
+    esac
+}
 evt_reader_start() {
     evt_reader_alive && return 0          # never a second reader (an update that did not stop the old one, a double start)
     rm -f "$EVT_LPID"
-    ( ( ${JMK_HUD_EVT_CMD:-logcat -v time -s JMKHUD:I} 2>/dev/null & echo $! > "$EVT_LPID"; wait ) | while IFS= read -r l || [ -n "$l" ]; do ring_line "$l"; evt_line "$l"; done ) &
+    local cmd
+    cmd=$(evt_logcat_cmd)
+    ( ( $cmd 2>/dev/null & echo $! > "$EVT_LPID"; wait ) | while IFS= read -r l || [ -n "$l" ]; do case "$l" in *"/ClusterService"*) xc_line "$l" ;; *) ring_line "$l"; evt_line "$l" ;; esac; done ) &
     echo $! > "$EVT_PID"
 }
 # stop: logcat itself first (the read loop then ends on EOF), then the outer subshell; on the car a pid is only killed when its command line is ours
