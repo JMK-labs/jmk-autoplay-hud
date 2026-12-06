@@ -81,3 +81,42 @@ real_uninstall() {
     if [ -f "$st" ]; then while IFS= read -r l || [ -n "$l" ]; do [ "$l" = "id=$ID" ] && return 1; done < "$st"; fi
     return 0
 }
+
+# leftover_restore (HUD add-on >= 0.5.1; PROCESS-FLOWS 6i): files of the LEGACY HUD (0.1.x - 0.2.x) can be left in /system although the legacy package is gone: NEMESIS removed the old version in an update whose preuninstall
+# keeps the patched files ("the new postinstall checks them"), and the new install then found an odex whose code no profile knows. This puts the stock files back first, with the SAME script the migration runs
+# (legacy-restore.sh: judged by the records, the made list and the stock copy's md5, never by the odex code; no provable stock copy = exit 21 and NOTHING written), so the unknown-code question that follows sees stock.
+# Not run when: no legacy record of ours is on the unit; LivePatch holds any of our files (a reinstall of this build: those files are LivePatch results, never judged as legacy) or its status cannot be read.
+# It never refuses an install itself: the gate after it decides what is left. One install report per version and outcome (leftover-restored, leftover-refused, leftover-failed).
+LEFTOVER_PATHS="/system/app/HKMC_GPM.odex /system/app/HKMC_DiPO.odex /system/app/Iap2ServerApp.odex /system/app/HKMC_Navi_ExSL.odex /system/app/PhoneProjection.odex"
+lp_holds_ours() {
+    local st l p
+    st=$("$NEMESIS_BIN" livepatch status 2>/dev/null)
+    [ -n "$st" ] || return 0
+    while IFS= read -r l || [ -n "$l" ]; do
+        for p in $LEFTOVER_PATHS; do
+            case "$l" in *"$p"*) case "$l" in *unmounted*) ;; *mounted*|*farmed*) return 0 ;; esac ;; esac
+        done
+    done <<EOT
+$st
+EOT
+    return 1
+}
+leftover_restore() {
+    local out rc last
+    [ -f "$PKG/scripts/legacy-restore.sh" ] || return 0
+    [ -s "$STORE/stock" ] || [ -s "$R/data/nemesis/$ID.made" ] || [ -f "$R/data/nemesis/backups/$ID.stock/index" ] || return 0
+    if lp_holds_ours; then log "leftover check: LivePatch holds files of ours (or its status is not readable): the legacy restore is not run"; return 0; fi
+    out=$(sh "$PKG/scripts/legacy-restore.sh" --check 2>&1); rc=$?
+    case $rc in 0|10) log "leftover check: no legacy output of ours is left in /system"; return 0 ;; esac
+    log "leftover check: legacy output of ours is left in /system without the legacy HUD: putting the stock files back first"
+    out=$(sh "$PKG/scripts/legacy-restore.sh" 2>&1); rc=$?
+    last=${out##*
+}
+    log "leftover restore: $last (exit $rc)"
+    case $rc in
+        0) report leftover-restored "exit 0" ;;
+        21) report leftover-refused "exit 21: no stock copy proves out, nothing was written" ;;
+        *) report leftover-failed "exit $rc" ;;
+    esac
+    return 0
+}
