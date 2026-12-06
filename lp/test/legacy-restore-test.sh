@@ -15,8 +15,28 @@ md5() { command md5 -r "$1" 2>/dev/null; }
 getprop() { local l; while IFS= read -r l; do case "$l" in "$1="*) echo "${l#*=}"; return 0 ;; esac; done < "$PROPFILE"; echo; }
 pm() {
     echo "pm $*" >> "$JMK_HUD_TEST_ROOT/pm.log"
-    case "$1 $2" in "list packages") case " $PM_PKGS " in *" $4 "*) echo "package:$4" ;; esac; return 0 ;; esac
-    [ "$1" = disable ] && [ -n "$PM_FAIL" ] && return 1
+    local st=$JMK_HUD_TEST_ROOT/pm.disabled lst=$JMK_HUD_TEST_ROOT/data/nemesis/jmk-autoplay-hud/stopped
+    case "$1 $2" in "list packages")
+        case " $PM_PKGS " in *" $4 "*) case " $PM_OWNER_OFF " in *" $4 "*) ;; *) grep -qx "$4" "$st" 2>/dev/null || echo "package:$4" ;; esac ;; esac
+        return 0 ;;
+    esac
+    case "$1" in
+        disable)
+            [ -n "$PM_FAIL" ] && return 1
+            { [ -f "$lst" ] && grep -qx "$2" "$lst"; } && echo "listed-before $2" >> "$JMK_HUD_TEST_ROOT/pm.log"
+            echo "$2" >> "$st"
+            [ "$2" = "$PM_KILL_AT" ] && kill -9 $$
+            [ "$2" = "$PM_TERM_AT" ] && kill -TERM $$
+            [ "$2" = "$PM_PIPE_AT" ] && kill -PIPE $$
+            return 0 ;;
+        enable) grep -vx "$2" "$st" > "$st.n" 2>/dev/null; mv "$st.n" "$st" 2>/dev/null; return 0 ;;
+    esac
+    return 0
+}
+df() {   # the 4.4 toolbox table with a decimal Free column; DF_OLD=1: the older "<n> available" form; nothing set: nothing printed
+    [ -n "$DF_AVAIL" ] || return 0
+    if [ -n "$DF_OLD" ]; then echo "/system: 800M total, 700M used, $DF_AVAIL available, 4096 block size"
+    else echo "Filesystem               Size   Used   Free   Blksize"; echo "/system                  800.0M  500.0M  $DF_AVAIL   4096"; fi
     return 0
 }
 app_process() { return 1; }
@@ -85,7 +105,7 @@ check "archive: apk stock" same "$T/system/app/HKMC_GPM.apk" "S:gpm.apk"
 
 # 4. no copy anywhere: failure 1, nothing written
 patched_car t4; rm -f "$T/data/nemesis/backups/jmk-autoplay-hud/HKMC_GPM.apk"
-run; check "no stock copy: exit 1" test $RC = 1
+run; check "no stock copy: exit 21" test $RC = 21
 check "no stock copy: says so" has "not-stock HKMC_GPM.apk"
 check "no stock copy: nothing written" same "$T/system/app/HKMC_GPM.odex" "O:gpm.odex"
 
@@ -110,7 +130,7 @@ run; check "already stock: exit 10" test $RC = 10
 
 # 9. a recorded file that is neither stock nor ours on the same firmware: not-stock (cannot be told) -> 1
 patched_car t9; mk "$T/system/app/HKMC_DiPO.apk" "OTHERTOOL:dipo"
-run; check "unknown patched apk: exit 1" test $RC = 1
+run; check "unknown patched apk: exit 21" test $RC = 21
 check "unknown patched apk: line" has "not-stock HKMC_DiPO.apk"
 check "unknown: nothing written" same "$T/system/app/HKMC_GPM.apk" "O:gpm.apk"
 
@@ -118,7 +138,7 @@ check "unknown: nothing written" same "$T/system/app/HKMC_GPM.apk" "O:gpm.apk"
 patched_car t10; : > "$T/data/nemesis/jmk-autoplay-hud/applied"; : > "$T/data/nemesis/jmk-autoplay-hud.made"
 printf 'HKMC_GPM.apk %s\nHKMC_GPM.odex %s\n' "$(q "$T/system/app/HKMC_GPM.apk")" "$(q "$T/system/app/HKMC_GPM.odex")" > "$WORK/known10"
 mk "$T/data/nemesis/jmk-autoplay-hud.made" ""
-run; check "no applied/made line and not known: cannot be told, exit 1, nothing written" test $RC = 1
+run; check "no applied/made line and not known: cannot be told, exit 21, nothing written" test $RC = 21
 check "  and nothing written" same "$T/system/app/HKMC_GPM.apk" "O:gpm.apk"
 JMK_LR_KNOWN=$WORK/known10; export JMK_LR_KNOWN
 patched_car t10b; : > "$T/data/nemesis/jmk-autoplay-hud/applied"; mk "$T/data/nemesis/jmk-autoplay-hud.made" "HKMC_DiPO.apk x"
@@ -133,7 +153,7 @@ run; check "pm disable fails: still exit 0" test $RC = 0; PM_FAIL=
 # 13. an odex of ours that no stock copy can replace (an old legacy build's file: recorded as ours, its stock copy gone, nothing in the backup / archive dirs proves one): exit 1, nothing written,
 #     so the runner stops before any uninstall (evaluator state "unknown_legacy")
 patched_car t13; rm -f "$T/data/nemesis/backups/jmk-autoplay-hud/HKMC_GPM.odex"
-run; check "odex of ours without a stock copy: exit 1" test $RC = 1
+run; check "odex of ours without a stock copy: exit 21" test $RC = 21
 check "  line names the odex" has "not-stock HKMC_GPM.odex"
 check "  the odex is untouched" same "$T/system/app/HKMC_GPM.odex" "O:gpm.odex"
 check "  the apk is untouched too (nothing is written when one file cannot go back)" same "$T/system/app/HKMC_GPM.apk" "O:gpm.apk"
@@ -141,8 +161,86 @@ check "  the converter is still there" test -e "$T/system/lib/libev6aac.so"
 check "  no app was stopped" bash -c "! grep -q 'pm disable' '$T/pm.log'"
 runv; check "  verify says not stock (1)" test $RC = 1
 patched_car t13b; rm -f "$T/data/nemesis/backups/jmk-autoplay-hud/HKMC_GPM.odex" "$T/data/nemesis/backups/jmk-autoplay-hud/HKMC_GPM.apk"; mk "$T/data/nemesis/backups/jmk-autoplay-hud/HKMC_GPM.odex" "S:some-other-odex"
-run; check "odex of ours and the only copy is not its stock (md5 differs from the record): exit 1, nothing written" test $RC = 1
+run; check "odex of ours and the only copy is not its stock (md5 differs from the record): exit 21, nothing written" test $RC = 21
 check "  odex untouched" same "$T/system/app/HKMC_GPM.odex" "O:gpm.odex"
+
+# 14. the apps held for the swap are LISTED (written before the first pm disable), and every way out starts the listed ones again
+LST() { echo "$T/data/nemesis/jmk-autoplay-hud/stopped"; }
+dis() { [ -f "$T/pm.disabled" ] && [ -s "$T/pm.disabled" ] && cat "$T/pm.disabled"; }
+patched_car t14; run
+check "hold list: every pm disable came after its package was listed" bash -c "[ \$(grep -c '^pm disable' '$T/pm.log') = \$(grep -c '^listed-before' '$T/pm.log') ] && grep -q '^listed-before com.google.android.projection.sink' '$T/pm.log'"
+check "hold list: gone after a normal run, nothing left stopped" bash -c "[ ! -e '$(LST)' ] && [ -z \"\$(cat '$T/pm.disabled' 2>/dev/null)\" ]"
+# a kill (no trap can run) between the hold and the release: the list names the stopped apps; the next run starts them again, then restores
+patched_car t14k; export PM_KILL_AT=com.daudio.app.dipo
+run; check "kill between hold and release: the run died (not 0)" test $RC != 0 -a $RC != 1 -a $RC != 10
+check "  the list names both held apps" bash -c "grep -qx com.google.android.projection.sink '$(LST)' && grep -qx com.daudio.app.dipo '$(LST)'"
+check "  both are stopped (the state a power cut leaves)" bash -c "grep -qx com.google.android.projection.sink '$T/pm.disabled' && grep -qx com.daudio.app.dipo '$T/pm.disabled'"
+check "  the files were not touched yet" same "$T/system/app/HKMC_GPM.apk" "O:gpm.apk"
+PM_KILL_AT=; unset PM_KILL_AT
+run; check "  next run: exit 0" test $RC = 0
+check "  next run said it started the left-over apps" has "apps left stopped by an earlier run"
+check "  nothing is stopped, the list is gone" bash -c "[ ! -e '$(LST)' ] && [ -z \"\$(cat '$T/pm.disabled' 2>/dev/null)\" ]"
+check "  the files went back" same "$T/system/app/HKMC_GPM.apk" "S:gpm.apk"
+# a TERM (the runner's time limit) between the hold and the release: the exit trap starts them again
+patched_car t14t; export PM_TERM_AT=com.daudio.app.dipo
+run; check "TERM between hold and release: exit 70" test $RC = 70
+check "  nothing is left stopped, the list is gone" bash -c "[ ! -e '$(LST)' ] && [ -z \"\$(cat '$T/pm.disabled' 2>/dev/null)\" ]"
+check "  no file was swapped" same "$T/system/app/HKMC_GPM.apk" "O:gpm.apk"
+unset PM_TERM_AT
+# the runner's time limit kills its own wrapper (signal 9, no HUP/INT/TERM); the script lives on until its next output line meets the closed pipe: SIGPIPE. The trap takes PIPE too (here the signal is sent
+# at the moment the second app is stopped: under sh and under mksh, the car's shell; a real broken pipe under mksh was checked by hand: the trap runs, exit 70)
+for SHELLX in sh $(command -v mksh); do
+    patched_car t14p; export PM_PIPE_AT=com.daudio.app.dipo
+    OUT=$(JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims $SHELLX "$SC/legacy-restore.sh" 2>&1); RC=$?
+    check "SIGPIPE between hold and release ($SHELLX): the script ended through the trap (exit 70)" test $RC = 70
+    check "  nothing is left stopped, the list is gone" bash -c "[ ! -e '$(LST)' ] && [ -z \"\$(cat '$T/pm.disabled' 2>/dev/null)\" ]"
+    check "  the files were not swapped" same "$T/system/app/HKMC_GPM.apk" "O:gpm.apk"
+    unset PM_PIPE_AT
+done
+# an app the owner disabled is never listed and never started
+patched_car t14o; export PM_OWNER_OFF=com.google.android.projection.sink
+run; check "owner-disabled GPM app: restore exit 0" test $RC = 0
+check "  it was never stopped or started by us" bash -c "! grep -E '^pm (enable|disable) com.google.android.projection.sink' '$T/pm.log'"
+check "  the run said 'disabled by the owner'" has "not held com.google.android.projection.sink (absent, or disabled by the owner)"
+# a left-over list from a crashed run touches ONLY the listed packages (the owner's disabled app stays as it is)
+patched_car t14l; export PM_OWNER_OFF=com.mnsoft.navi; echo com.daudio.app.dipo > "$(LST)"; echo com.mnsoft.navi >> "$T/pm.disabled"
+run; check "left-over list: exit 0" test $RC = 0
+check "  the listed package was started" grep -q '^pm enable com.daudio.app.dipo' "$T/pm.log"
+check "  the owner's disabled app was not touched" bash -c "! grep -E '^pm (enable|disable) com.mnsoft.navi' '$T/pm.log' && grep -qx com.mnsoft.navi '$T/pm.disabled'"
+check "  the list is gone" test ! -e "$(LST)"
+unset PM_OWNER_OFF
+# the check and verify modes write nothing, they do not touch a left-over list
+patched_car t14c; echo com.daudio.app.dipo > "$(LST)"; run --check; runv
+check "--check / --verify leave the list and the apps alone" bash -c "[ -f '$(LST)' ] && ! grep -q '^pm enable' '$T/pm.log'"
+
+# 15. a put that fails stops the run there: what was put back stays, the rest is listed, the held apps are started again, the next run goes on; room in /system is looked at first
+patched_car t15; mkdir "$T/system/app/HKMC_GPM.odex.jmkhud"   # the odex's temp path is a directory: its put fails after the apk went back
+run; check "a put fails: exit 1" test $RC = 1
+check "  the apk before it went back" same "$T/system/app/HKMC_GPM.apk" "S:gpm.apk"
+check "  the odex that failed is still ours" same "$T/system/app/HKMC_GPM.odex" "O:gpm.odex"
+check "  the run stopped there: the converter (after it) is still in place" test -e "$T/system/lib/libev6aac.so"
+check "  the left list names the odex and the converter" bash -c "grep -qx HKMC_GPM.odex '$T/data/nemesis/jmk-autoplay-hud/restore-left' && grep -qx libev6aac.so '$T/data/nemesis/jmk-autoplay-hud/restore-left'"
+check "  the last line says it stopped and to run again" has "stopped at the first file that did not go back"
+check "  the held apps were started again and the hold list is gone" bash -c "grep -q '^pm enable com.google.android.projection.sink' '$T/pm.log' && [ ! -e '$(LST)' ] && [ -z \"\$(cat '$T/pm.disabled' 2>/dev/null)\" ]"
+rm -r "$T/system/app/HKMC_GPM.odex.jmkhud"
+run; check "the next run goes on and finishes (0)" test $RC = 0
+check "  the odex is stock now" same "$T/system/app/HKMC_GPM.odex" "S:gpm.odex"
+check "  the converter is gone, the left list too" bash -c "[ ! -e '$T/system/lib/libev6aac.so' ] && [ ! -e '$T/data/nemesis/jmk-autoplay-hud/restore-left' ]"
+patched_car t15s; export DF_AVAIL=0K
+run; check "no room in /system: exit 1, nothing written" test $RC = 1; check "  the sentence says so" has "/system에 빈 공간이 부족해"
+check "  the files are untouched, no app was stopped" bash -c "[ \"\$(cat '$T/system/app/HKMC_GPM.apk')\" = O:gpm.apk ] && ! grep -q '^pm disable' '$T/pm.log'"
+export DF_AVAIL=500M; run; check "room enough: restores (0)" test $RC = 0
+export DF_AVAIL=300.0M; patched_car t15d; run; check "the 4.4 table, Free 300.0M: read (room enough, restores)" test $RC = 0; check "  the log says how many bytes" has "free room in /system: 314572800 bytes"
+export DF_AVAIL=0.5M; patched_car t15e; run; check "the 4.4 table, Free 0.5M: too little (exit 1)" test $RC = 1
+export DF_AVAIL=1.5G; patched_car t15g; run; check "the 4.4 table, Free 1.5G: 1610612736 bytes" has "free room in /system: 1610612736 bytes"
+export DF_AVAIL=221M DF_OLD=1; patched_car t15o; run; check "the older '221M available' form is read too" has "free room in /system: 231735296 bytes"; unset DF_OLD
+export DF_AVAIL=4096K; patched_car t15k; run; check "K: 4194304 bytes" has "free room in /system: 4194304 bytes"
+unset DF_AVAIL; patched_car t15u; run; check "df says nothing readable: not judged, restores (0)" test $RC = 0
+patched_car t15b; rm -f "$T/data/nemesis/backups/jmk-autoplay-hud/HKMC_GPM.odex" "$T/data/nemesis/backups/jmk-autoplay-hud/HKMC_GPM.apk"
+run; check "no backup: exit 21 (a refusal, not a failure to try again)" test $RC = 21
+check "  the last line is the Korean sentence: nothing changed, send the log" test "$(echo "$OUT" | tail -1)" = "legacy-restore: 순정 파일의 백업이 없거나 손상돼 예전 HUD를 되돌릴 수 없습니다. 아무것도 바꾸지 않았고 예전 HUD는 그대로입니다. 설정 › 업데이트의 '기록 보내기'를 눌러 알려 주세요."
+check "  nothing was written or stopped" bash -c "[ \"\$(cat '$T/system/app/HKMC_GPM.apk')\" = O:gpm.apk ] && ! grep -q '^pm disable' '$T/pm.log'"
+runv; check "  --verify still says 1 (a legacy car is not stock)" test $RC = 1
 
 # 12. script runs under bash too (the car's shell is mksh)
 patched_car t12; OUT=$(JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims bash "$SC/legacy-restore.sh" 2>&1); RC=$?

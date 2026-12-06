@@ -12,6 +12,7 @@ import java.lang.reflect.Field;
  *
  *   EVT aa-end where=<status|release|stop> st=<0..99|-> had=<0|1> seq=<n> pid=<p>
  *
+ * 0.3.21: stop() is the end of the projection session (Guide.sessionEnd before Guide.end, as CarPlay's session end); release() ends the frame record (Out.end).
  * Nothing here ever throws; no route data is written.
  */
 public final class AaEnd {
@@ -26,13 +27,16 @@ public final class AaEnd {
 
     /** releaseGuidance(): the blank frames are about to go out */
     public static void release(Object mgr) {
+        boolean had = had(mgr);
         line("release", "-", mgr);
+        Out.end("aa", "release", had ? "cleared" : "none", "blank", had);   // 0.3.21: releaseGuidance clears the cluster frame, its sub info and the HUD in one call
         Guide.end();
     }
 
     /** stop() */
     public static void stop(Object mgr) {
         line("stop", "-", mgr);
+        Guide.sessionEnd();   // 0.3.21: the projection session ended: an Android Auto drop gets its own capture label (drop-moving), not end-moving
         Guide.end();
     }
 

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# jmk-autoplay-hud 0.3.21: the JVM tests of the classes under src/tbt/bar and src/tbt/turns (their own test folders say "check-scripts.sh runs it"; since the scripts moved, nothing did).
+# (test/near is the 0.1.11 Near of src/tbt/com with Leafia's 457 m window: not this Near, not run.) A test that needs its own stubs names their folder (Name:dir:stubdir).
+# Each test is compiled on its own with its sources found through -sourcepath (src/tbt/bar first: the 0.1.11 Near of src/tbt/com is never taken) and the stubs of test/jvm/stub.
+#   bash apps/jmk-autoplay-hud/test/jvm/run-jvm.sh [Name ...]     (default: all below)
+here="$(cd "$(dirname "$0")" && pwd)"; P="$(cd "$here/../.." && pwd)"; S=$P/src/tbt
+tests=${*:-"OutTest:frame:frame/stub TrigTest:trig LaneFarTest:trig:rawlanes/stub LaneHoldTest:trig:rawlanes/stub WordTest:word TurnsTest:turns ReleaseTest:release GuideTest:guide BarTest:bar SpeedWindowTest:bar ValsTest:vals TextLogTest:textcmp:textcmp/stub CalloutOpenTest:callout:callout/stub"}
+rc=0; n=0
+for t in $tests; do
+    name=${t%%:*}; dir=${t#*:}; extra=; case "$dir" in *:*) extra=$P/test/${dir#*:}; dir=${dir%%:*} ;; esac
+    W=$(mktemp -d "${TMPDIR:-/tmp}/jmk-hud-jvm.XXXXXX"); mkdir -p "$W/com/com/jmk/hud"
+    for c in "$S"/com/jmk/hud/*.java; do case "$c" in */Near.java) ;; *) cp "$c" "$W/com/com/jmk/hud/" ;; esac; done   # src/tbt/com without its 0.1.11 Near
+    if ! javac -nowarn -encoding UTF-8 -source 7 -target 7 -Xlint:-options -d "$W/cls" -sourcepath "${extra:+$extra:}$S/bar:$S/turns:$W/com:$P/src/callout:$S/stubs:$here/stub" \
+            $( [ -n "$extra" ] && find "$extra" -name '*.java') $(find "$here/stub" -name '*.java' | while IFS= read -r f; do [ -n "$extra" ] && [ -f "$extra/${f#$here/stub/}" ] || echo "$f"; done) "$P/test/$dir/com/jmk/hud/$name.java" 2> "$W/err"; then
+        echo "FAIL $name: does not compile"; sed -n 1,12p "$W/err"; rc=1; rm -rf "$W"; continue
+    fi
+    out=$(cd "$W" && java -cp "$W/cls" com.jmk.hud.$name 2>/dev/null); last=$(echo "$out" | tail -1); n=$((n + 1))
+    case "$last" in *" 0 bad"*|*" 0 failed"*|*passed*) ok=1 ;; *) ok=0 ;; esac
+    case "$last" in *FAIL*|*" FAILED"*|"") ok=0 ;; esac
+    [ $ok = 1 ] && echo "ok   $name: $last" || { echo "FAIL $name: $(echo "$out" | grep -E 'FAIL' | head -5)$last"; rc=1; }
+    rm -rf "$W"
+done
+echo "---- $n JVM tests, $([ $rc = 0 ] && echo all passed || echo FAILED)"
+exit $rc

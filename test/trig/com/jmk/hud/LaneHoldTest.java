@@ -14,7 +14,7 @@ public final class LaneHoldTest {
     /** slot l with arbitrary values (wait, stale on, far on, cur, index floor, hold off, lead); SLH: the hold on */
     static final String SL = "1;800;1;1;0;4;0;1100", SLH = "1;800;1;1;0;4;1;1100", SL_NOFAR = "1;800;1;0;0;4;0;1100", SL_NOSTALE = "1;800;0;1;0;4;0;1100";
     static int fails;
-    static String log = "";
+    static String log = "", lastHold = "", holdAll = "", allErr = "";
     static final HashMap<String, String> P = new HashMap<String, String>();
 
     static void check(String what, boolean ok) {
@@ -74,12 +74,25 @@ public final class LaneHoldTest {
         int r;
         try { r = RawLanes.decode(m); } finally { System.setErr(old); }
         log = b.toString();
+        for (String l : log.split("\n")) if (l.contains("cp lane: hold ")) { lastHold = l; holdAll += l + "\n"; }
         return r;
     }
 
     static int count(String s, String k) { int n = 0, i = 0; while ((i = s.indexOf(k, i)) >= 0) { n++; i += k.length(); } return n; }
 
+    /** the stub Log writes to System.err: collect every "cp lane: hold" line a call produced */
+    static void errHold() {
+        final java.io.PrintStream real = System.err;
+        System.setErr(new PrintStream(new java.io.OutputStream() {
+            StringBuilder line = new StringBuilder();
+            public void write(int c) {
+                if (c == '\n') { String l = line.toString(); line.setLength(0); allErr += l + "\n"; if (l.contains("cp lane: hold ")) { lastHold = l; holdAll += l + "\n"; } real.println(l); } else line.append((char) c);
+            }
+        }, true));
+    }
+
     public static void main(String[] x) {
+        errHold();
         Vals.set(null, SL, null, null, null, null);
         Trig.env = new Trig.Env() {
             public int kmh() { return 50; }
@@ -146,6 +159,63 @@ public final class LaneHoldTest {
         Trig.clock += 10000L;
         n = run(lanes(6, 1));
         check("switch back off: drawn again", n == 1);
+
+        // 0.3.22: the lane message of the NEXT maneuver is kept while it is held, and drawn when the current index reaches it within the lead
+        Trig.curReset(); P.clear();
+        Vals.set(null, SLH, null, null, null, null);          // hold on, lead 1100 ms
+        RawLanes.clock = 100000L; com.daudio.app.dipo.e.u.calls = 0;
+        RawLanes.cur(cur(16, 4, true), 1);
+        Iap2NotiMsg next = lanes(5, 1);
+        n = run(next);
+        check("lead: the next maneuver's lanes (idx 5, cur 4) are held (0)", n == 0 && log.contains("held") && count(log, "hold held idx=5 cur=4") == 1);
+        RawLanes.clock = 100600L;
+        allErr = "";
+        RawLanes.cur(cur(16, 5, true), 1);
+        check("  the index reaches 5 after 600 ms (inside the lead): the stock lane entry is called once with that message", com.daudio.app.dipo.e.u.calls == 1 && com.daudio.app.dipo.e.u.lastMsg == next);
+        check("  it came out as one drawn lane (not held again)", com.daudio.app.dipo.e.u.lastLanes == 1);
+        check("  the line: hold replay idx=5 cur=5 age=600", log.length() >= 0 && lastHold.contains("hold replay idx=5 cur=5 age=600"));
+        check("  7: the replay is not counted again: no 'cp lane: idx=' line, no raw count line, one 'sent again'", count(allErr, "cp lane: idx=") == 0 && count(allErr, "sent again") == 1 && count(allErr, " layout=a held") == 0);
+        RawLanes.cur(cur(16, 5, true), 1);
+        check("  the same index again plays nothing more", com.daudio.app.dipo.e.u.calls == 1);
+        // too late: the lead (1100 ms) has gone by
+        RawLanes.cur(cur(16, 4, true), 1); RawLanes.clock = 200000L;
+        n = run(lanes(5, 1));
+        RawLanes.clock = 201600L; com.daudio.app.dipo.e.u.calls = 0;
+        RawLanes.cur(cur(16, 5, true), 1);
+        check("lead: the index reached idx 5 after 1600 ms (past the lead): nothing is played", com.daudio.app.dipo.e.u.calls == 0 && lastHold.contains("hold expire idx=5 cur=5 age=1600"));
+        // a newer held message takes the place of the older one (the older never showed)
+        RawLanes.cur(cur(16, 4, true), 1); RawLanes.clock = 300000L;
+        n = run(lanes(5, 1));
+        RawLanes.clock = 300200L;
+        Iap2NotiMsg newer = lanes(6, 1);
+        n = run(newer);
+        check("lead: a newer held message (idx 6) replaces the older (idx 5): the older is counted as expire", lastHold.contains("hold held idx=6 cur=4") && holdAll.contains("hold expire idx=5 cur=4"));
+        RawLanes.cur(cur(16, 5, true), 1);
+        check("  the index 5 is not the kept one's (6): it waits, nothing is played", com.daudio.app.dipo.e.u.calls == 0);
+        RawLanes.clock = 300400L;
+        RawLanes.cur(cur(16, 6, true), 1);
+        check("  the index reaches 6 inside the lead: the newer message is played", com.daudio.app.dipo.e.u.calls == 1 && com.daudio.app.dipo.e.u.lastMsg == newer);
+        // a lane of an older maneuver is dropped at once, never kept
+        RawLanes.cur(cur(16, 6, true), 1); com.daudio.app.dipo.e.u.calls = 0;
+        n = run(lanes(5, 1));
+        check("lead: a lane of an older maneuver (idx 5, cur 6) is dropped, never kept", n == 0 && lastHold.contains("hold drop idx=5 cur=6"));
+        RawLanes.cur(cur(16, 7, true), 1);
+        check("  nothing is played later", com.daudio.app.dipo.e.u.calls == 0);
+        // the guidance ends: nothing is kept
+        RawLanes.cur(cur(16, 7, true), 1); n = run(lanes(8, 1)); RawLanes.holdReset();
+        com.daudio.app.dipo.e.u.calls = 0; RawLanes.cur(cur(16, 8, true), 1);
+        check("lead: the end of the guidance forgets the kept message", com.daudio.app.dipo.e.u.calls == 0);
+        // no slot hold: observed only, nothing kept
+        Vals.set(null, SL, null, null, null, null);
+        RawLanes.cur(cur(16, 4, true), 1); com.daudio.app.dipo.e.u.calls = 0;
+        n = run(lanes(5, 1));
+        RawLanes.cur(cur(16, 5, true), 1);
+        check("lead: with the hold off nothing is held or played again (the lane is drawn as before)", n == 1 && com.daudio.app.dipo.e.u.calls == 0);
+        // lead 0 (no slot l at all): nothing is played
+        Vals.set(null, SLH, null, null, null, null);
+        RawLanes.clock = -1L;
+        P.clear(); Trig.curReset();
+        RawLanes.cur(cur(16, 4, true), 1); RawLanes.cur(cur(17, 3, true), 1); RawLanes.cur(cur(18, 1, true), 1);   // the state the checks below expect again
 
         // a message without an index (an older phone, or no item 1): never held, whatever the switch says
         Vals.set(null, SLH, null, null, null, null);

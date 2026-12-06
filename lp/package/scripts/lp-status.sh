@@ -33,6 +33,16 @@ $LPST
 EOT
     echo none
 }
+# first_boot_after_install: this boot is the one the install ran in (LivePatch mounts the outputs only at the NEXT boot): nothing is reported as failed in it
+first_boot_after_install() { [ -f "$BOOT_FILE" ] && [ "$(boot_token)" = "$(cat "$BOOT_FILE" 2>/dev/null)" ]; }
+# fail_detail: the boot-failed report's detail = the reason + the head line of `nemesis livepatch status` + each target's state (no quote or backslash: the report writer refuses those)
+fail_detail() {
+    local d="$REASON | livepatch: ${LP_HEAD:-none} | targets:${TARGETS:- none}" o= c
+    case "$d" in *'"'*|*'\'*)   # the tool shell lacks the usual text tools: drop the two characters one by one
+        while [ -n "$d" ]; do c=${d%"${d#?}"}; d=${d#?}; case "$c" in '"'|'\') ;; *) o=$o$c ;; esac; done; d=$o ;;
+    esac
+    echo "$d"
+}
 write_status() {   # write_status <state> <reason> [warn]
     local tmp=$STATUS.tmp conv
     mkdir -p "$STORE" 2>/dev/null
@@ -40,17 +50,22 @@ write_status() {   # write_status <state> <reason> [warn]
     conv=${conv#converter=}; conv=${conv%% *}
     {
         echo "ver=$VER"; echo "state=$1"; echo "set=$PROFILE"; echo "patched=$PATCHED"; echo "reason=$2"
-        echo "knobs=$KNOBS"; echo "warn=$3"; echo "converter=${conv:-unknown}"; echo "vals=1"
+        echo "knobs=$KNOBS"; echo "warn=$3"; echo "converter=${conv:-unknown}"; echo "vals=1"; echo "lhold=1"
     } > "$tmp" 2>/dev/null || return 1
     chmod 0644 "$tmp"
     mv "$tmp" "$STATUS"
 }
 # decide: sets STATE REASON PROFILE PATCHED KNOBS from the tool's profile and LivePatch's own status
 STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=
+LP_HEAD=; TARGETS=     # for the boot-failed report: the first line of `livepatch status` (wrapper= safe=) and each target's state word
 decide() {
-    local prof rc a l apps libs miss= unm= t k st
-    STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=
+    local prof rc a l apps libs miss= unm= t k st ts
+    STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=; LP_HEAD=; TARGETS=
     LPST=$("$NEMESIS_BIN" livepatch status 2>/dev/null)
+    while IFS= read -r l || [ -n "$l" ]; do case "$l" in *wrapper=*) LP_HEAD=$l; break ;; esac; [ -n "$LP_HEAD" ] || LP_HEAD=$l; done <<EOT
+$LPST
+EOT
+    LP_HEAD=${LP_HEAD:0:80}
     case "$LPST" in *safe=1*) SAFE=1; STATE=failed; REASON="NEMESIS LivePatch safe mode is on: the stock files are shown"; return 0 ;; esac
     SAFE=0
     prof=$(lp_profile); rc=$?
@@ -67,7 +82,8 @@ decide() {
     IFS=,; set -- $apps; IFS=" 	
 "
     for a in "$@"; do
-        case "$(target_state "/system/app/$a.odex")" in
+        ts=$(target_state "/system/app/$a.odex"); TARGETS="$TARGETS $a=$ts"
+        case "$ts" in
             mounted) PATCHED="$PATCHED,$(tag_of "$a")" ;;
             unmounted) unm="$unm $a" ;;
             *) miss="$miss $a" ;;
@@ -75,13 +91,13 @@ decide() {
     done
     IFS=,; set -- $libs; IFS=" 	
 "
-    for a in "$@"; do [ "$(target_state "/system/lib/$a")" = mounted ] && PATCHED="$PATCHED,$(tag_of "$a")"; done
+    for a in "$@"; do ts=$(target_state "/system/lib/$a"); TARGETS="$TARGETS $a=$ts"; [ "$ts" = mounted ] && PATCHED="$PATCHED,$(tag_of "$a")"; done
     for a in libCarPlayCore.so libCarPlayAudio.so libiap2session.so; do [ "$(target_state "/system/lib/$a")" = mounted ] && PATCHED="$PATCHED,$(tag_of "$a")"; done
     PATCHED=${PATCHED#,}
     # In the boot that ran the install every row is listed "unmounted" (or not at all): LivePatch mounts the outputs at the NEXT boot ("changed; reboot to apply"), so that is the state "reboot",
-    # not a failure (0.3.4 fix: the false "boot-failed" reports of 0.3.1-0.3.3, CARCODE1 2026-11-28 04:25). After another boot an unmounted or missing target is real.
+    # not a failure (0.3.4 fix: the false "boot-failed" reports of 0.3.1-0.3.3). After another boot an unmounted or missing target is real.
     if [ -n "$unm" ]; then
-        if [ -f "$BOOT_FILE" ] && [ "$(boot_token)" = "$(cat "$BOOT_FILE" 2>/dev/null)" ]; then STATE=reboot; REASON=""; else STATE=failed; REASON="LivePatch took these down at boot (the firmware changed?):$unm"; fi
+        if [ -f "$BOOT_FILE" ] && [ "$(boot_token)" = "$(cat "$BOOT_FILE" 2>/dev/null)" ]; then STATE=reboot; REASON=""; else STATE=failed; REASON="LivePatch took these down at boot:$unm"; fi
         return 0
     fi
     if [ -n "$miss" ]; then

@@ -27,6 +27,96 @@ public final class RawLanes {
     private static int lastSig = Integer.MIN_VALUE, lastIdx = -2, lastCur = -2, lastCnt = -2, lastShown = -2;
     private static long lastLogAt;
 
+    // ------------------------------------------------------------------------------------------------ 0.3.22: the lane hold with a lead
+    /**
+     * The lanes of the maneuver AFTER the current one (the app sends them a moment before the current index moves): a held message (idx above the current index) is kept, one only. When the
+     * current index reaches its idx within the lead (slot l; ms), the message is decoded again by the stock applyLanes (now it is the current maneuver's: drawn). Past the lead, a newer
+     * lane message, the end of the guidance or an index that went by it: dropped (counted). Nothing is kept for a lane of an older maneuver (idx below the current index): dropped at once.
+     * Log (counted by the settings service as lstale.<what>): "cp lane: hold <held|replay|expire|drop> idx=<n> cur=<n> age=<ms>", at most 300 a session.
+     */
+    private static Object pendMsg;
+    private static int pendIdx = -1;
+    private static long pendAt;
+    private static volatile boolean replaying;
+    /** the message played again was held once more (the far rule still says hold): it is no replay */
+    private static volatile boolean replayHeld;
+    private static int holdLogs;
+    private static final String SIG_METHOD = "applyLanes";
+
+    /** tests set the clock (ms; -1 = the real one) */
+    static long clock = -1L;
+
+    private static long nowMs() { return clock >= 0 ? clock : System.nanoTime() / 1000000L; }
+
+    private static void holdLog(String what, int i, int cur, long age) {
+        try {
+            if (holdLogs >= 300) return;
+            holdLogs++;
+            Log.i(TAG, "cp lane: hold " + what + " idx=" + i + " cur=" + cur + " age=" + age);
+        } catch (Throwable t) {
+            // a log line is never worth a failure
+        }
+    }
+
+    /** a lane message of another maneuver was held: keep the next maneuver's, drop the others */
+    private static synchronized void pend(Object msg, int i, int cur) {
+        if (replaying) return;   // the message being played again is not held again
+        if (i < 0 || cur < 0) return;
+        if (pendMsg != null) {
+            holdLog("expire", pendIdx, cur, nowMs() - pendAt);   // a newer message takes its place, the older one never showed
+            pendMsg = null;
+        }
+        if (i > cur) {
+            pendMsg = msg;
+            pendIdx = i;
+            pendAt = nowMs();
+            holdLog("held", i, cur, 0);
+        } else {
+            holdLog("drop", i, cur, 0);
+        }
+    }
+
+    /** the current maneuver index is v (0x5201 item 16): play the kept message again when it is the one that is current now and still young */
+    static void onCur(int v) {
+        Object m;
+        int pi;
+        long age;
+        synchronized (RawLanes.class) {
+            if (pendMsg == null) return;
+            if (v < pendIdx) return;   // not there yet: it waits (the lead counts from its arrival)
+            m = pendMsg;
+            pi = pendIdx;
+            age = nowMs() - pendAt;
+            pendMsg = null;
+            pendIdx = -1;
+        }
+        int lead = Evt.laneLead();
+        if (v != pi || lead <= 0 || age > lead) {
+            holdLog("expire", pi, v, age);
+            return;
+        }
+        try {
+            replaying = true;
+            replayHeld = false;
+            Class<?> u = Class.forName("com.daudio.app.dipo.e.u");
+            u.getMethod(SIG_METHOD, Object.class).invoke(null, m);
+            holdLog(replayHeld ? "drop" : "replay", pi, v, age);
+        } catch (Throwable t) {
+            holdLog("expire", pi, v, age);
+            Evt.err("lane-replay", t);
+        } finally {
+            replaying = false;
+        }
+    }
+
+    /** the guidance ended or the route is not set: nothing is kept */
+    static synchronized void holdReset() {
+        if (pendMsg != null) holdLog("expire", pendIdx, -1, nowMs() - pendAt);
+        pendMsg = null;
+        pendIdx = -1;
+        holdLogs = 0;
+    }
+
     private static final int[] STATUS = new int[MAX];
     private static final int[][] ANGLES = new int[MAX][];
     private static final int[][] HL = new int[MAX][];
@@ -44,6 +134,10 @@ public final class RawLanes {
      */
     public static void cur(Object msg, int kind) {
         try {
+            if (kind == 2) {   // 0.3.20: the maneuver message (0x5202) is counted by Idx (nothing else happens with it)
+                Idx.man(msg);
+                return;
+            }
             if (kind != 1 || !(msg instanceof Iap2NotiMsg)) return;
             Iap2NotiMsg.Iap2ObjGroup g = ((Iap2NotiMsg) msg).getItemGroup();
             if (g == null) return;
@@ -56,6 +150,7 @@ public final class RawLanes {
                 int v = num(it);
                 if (v < 0) continue;
                 Evt.laneEvent(id == 16 ? 4 : id == 17 ? 5 : 6, v, 0, false);
+                if (id == 16) onCur(v);   // 0.3.22: the kept lane message of the next maneuver
             }
         } catch (Throwable t) {
             Evt.err("cur-hook", t);
@@ -104,21 +199,26 @@ public final class RawLanes {
         }
         try {
             String lay = la && lb ? "ab" : la ? "a" : lb ? "b" : "-";
+            boolean rp = replaying;   // the kept message played again: its first pass was counted, only the hold decision is taken again
             if (bad != null) {
                 Log.i(TAG, "cp lanes: raw n=" + top + " items=" + items + " lanes=" + lanes + " bad " + bad);
                 Evt.raw(false, lay, code(bad));
                 return -1;
             }
-            if (lanes > 0 && observe(lanes)) {
+            if (lanes > 0 && observe(lanes, rp)) {
+                if (rp) replayHeld = true;
+                pend(msg, idx, Evt.curLane());   // 0.3.22: the next maneuver's lanes wait for the index (lead)
                 // 0.3.10: a held lane message (the far-maneuver rule, or the broad hold when its switch is on) is "no lanes": the stock side then sends the empty frame, which clears any lane
                 // picture still shown (before: -1 = nothing sent, the old picture stayed)
-                Log.i(TAG, "cp lanes: raw n=" + top + " items=" + items + " lanes=" + lanes + " layout=" + lay + " held");
-                Evt.raw(true, lay, null);
+                if (!rp) {
+                    Log.i(TAG, "cp lanes: raw n=" + top + " items=" + items + " lanes=" + lanes + " layout=" + lay + " held");
+                    Evt.raw(true, lay, null);
+                }
                 Evt.laneCleared();
                 return 0;
             }
-            Log.i(TAG, "cp lanes: raw n=" + top + " items=" + items + " lanes=" + lanes + " layout=" + lay + " sent");
-            Evt.raw(true, lay, null);
+            Log.i(TAG, "cp lanes: raw n=" + top + " items=" + items + " lanes=" + lanes + " layout=" + lay + (rp ? " sent again" : " sent"));
+            if (!rp) Evt.raw(true, lay, null);
             if (lanes > 0) Evt.laneSent(idx);
         } catch (Throwable t) {
             // a log line is never worth a failure
@@ -130,7 +230,7 @@ public final class RawLanes {
      * 0.3.8: the lane message as the capture triggers and the log see it. One line "cp lane: idx= cur= n= st=.. hl=.. count= shown=" (0.3.9: count and shown are 0x5201 items 17 and 18, - when not seen) (at most one per 5 s unless the lanes, the index or the
      * maneuver's changed): no route text. The hold of the display (the index is not the current maneuver's) is OBSERVED unless slot l of the local JMK service (Vals) says hold; true = hold it.
      */
-    private static boolean observe(int lanes) {
+    private static boolean observe(int lanes, boolean again) {
         try {
             int cur = Evt.curLane(), cnt = Evt.curInfo(1), shown = Evt.curInfo(2), sig = 17;
             boolean good = false, mismatch = idx >= 0 && cur >= 0 && idx != cur;
@@ -149,6 +249,7 @@ public final class RawLanes {
             }
             long t = System.nanoTime() / 1000000L;
             boolean far = Evt.holdFar(idx, cur), hold = far || (mismatch && Evt.holdOn());
+            if (again) return hold;   // played again: the lines and the counts of the first pass stand
             if (sig != lastSig || idx != lastIdx || cur != lastCur || cnt != lastCnt || shown != lastShown || t - lastLogAt >= 5000L) {
                 lastSig = sig; lastIdx = idx; lastCur = cur; lastCnt = cnt; lastShown = shown; lastLogAt = t;
                 Log.i(TAG, "cp lane: idx=" + (idx < 0 ? "-" : String.valueOf(idx)) + " cur=" + (cur < 0 ? "-" : String.valueOf(cur)) + " n=" + lanes + " st=" + st + " hl=" + hl + " count=" + (cnt < 0 ? "-" : String.valueOf(cnt)) + " shown=" + (shown < 0 ? "-" : String.valueOf(shown))

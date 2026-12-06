@@ -15,7 +15,12 @@ public final class Evt {
 
     /** The display ended. why: phone-stop, session-end, source-change, restart or other (then trig names the hook). proj: cp or aa. */
     public static void end(String why, String proj, String trig) {
-        try {
+        end(why, proj, trig, true);
+    }
+
+    /** 0.3.21: count = false: nothing was showing (a second or third run of the end funnel in one disconnect): no count line, the resets below still run */
+    public static void end(String why, String proj, String trig, boolean count) {
+        if (count) try {
             if (!ok(why)) why = "other";
             String line = "EVT tbt-end why=" + why + " proj=" + (ok(proj) ? proj : "cp");
             if ("other".equals(why)) line += " trig=" + (ok(trig) ? trig : "unknown");
@@ -24,6 +29,8 @@ public final class Evt {
             err("evt", t);   // 0.3.8: never worth a failure, but counted (the capture trigger hook-error)
         }
         guideEnd();   // 0.3.6: the guidance ended, so does the MAP menu's tile
+        Idx.reset();
+        RawLanes.holdReset();   // 0.3.22: the lane message kept for the next maneuver belongs to the guidance that ended   // 0.3.20: the highest maneuver index belongs to the route that ended
     }
 
     /** CarPlay sent the lane message (0x5204): one line per session with the count so far, never per message. */
@@ -240,6 +247,17 @@ public final class Evt {
             m.invoke(null);
         } catch (Throwable t) {
             // no LaneStale in this build
+        }
+    }
+
+    /** 0.3.22: the lead of the lane hold in ms (slot l; 0 = none or no Trig: nothing is played again) */
+    static int laneLead() {
+        try {
+            java.lang.reflect.Method m = Class.forName("com.jmk.hud.Trig").getDeclaredMethod("laneLead");
+            m.setAccessible(true);
+            return ((Integer) m.invoke(null)).intValue();
+        } catch (Throwable t) {
+            return 0;
         }
     }
 

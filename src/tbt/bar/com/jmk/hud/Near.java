@@ -111,6 +111,10 @@ public final class Near {
             int d = aaD(event);
             curD = d;
             if (meters < 0) return meters;
+            // 0.3.21: rule C (Out) decides first; a dropped update changes nothing here and Out.aaGo drops its outputs (neither unit sees it)
+            if (!Out.aaDecide(event, side, meters, now())) return meters;
+            Out.metres(meters);
+            HudList.dist(meters);   // 0.3.21: Android Auto's HUD list frame goes out again for a new distance, as CarPlay's (0.3.20)
             if (event != aaEvent || side != aaSide || (aaLast >= 0 && meters > aaLast + NEW_TURN_JUMP)) AA_ON[0] = false;
             aaEvent = event;
             aaSide = side;
@@ -131,6 +135,8 @@ public final class Near {
         aaSide = -1;
         aaLast = -1;
         AA_ON[0] = false;
+        HudList.reset();   // 0.3.21
+        Out.aaReset();     // 0.3.21: rule C starts over
         Guide.end();
     }
 
@@ -183,6 +189,17 @@ public final class Near {
         return list.length == 0 ? -1 : list[0];
     }
 
+    /** 0.3.20: the length of the current maneuver list of DiPO's route guidance (field bd), -1 if none (for the log only) */
+    static int listLen(Object c) {
+        try {
+            index(c);   // finds the field
+            Object v = bdField.get(c);
+            return v instanceof int[] ? ((int[]) v).length : -1;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
     /**
      * LeafiaCpStandard.format: c = the component's route guidance (DiPO e/c), facts = LeafiaCpStandard.facts
      * ({maneuver type, driving side, junction, exit angle, angle known, route guidance state, metres}), meters = this
@@ -201,9 +218,12 @@ public final class Near {
             if (facts[5] != ROUTE_SET) {   // arrived, loading, locating, rerouting, proceed to route: a new start
                 s.forget();
                 Trig.curReset();   // 0.3.8: the current lane index belongs to the route that ended
+                HudList.reset();   // 0.3.20
                 Guide.end();
                 return meters;
             }
+            HudList.dist(meters);   // 0.3.20: this update's distance (-1: none) for the HUD list frame
+            Out.metres(meters);     // 0.3.21: the frame record
             if (meters < 0) return meters;   // no distance in this update: Leafia's far layout, nothing learnt
             int r = cpTake(s, index(c), facts[0], meters, now());
             Bar.note(r, curD);
@@ -262,6 +282,7 @@ public final class Near {
             Cp s = CP.get(c);
             if (s != null) s.forget();
             Trig.curReset();
+            HudList.reset();   // 0.3.20
         } catch (Throwable t) {
             Trig.err("near-forget", t);
         }

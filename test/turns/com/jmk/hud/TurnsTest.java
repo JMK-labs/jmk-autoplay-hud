@@ -40,9 +40,9 @@ public final class TurnsTest {
      * hook; their numbers pass through all the same.
      */
     static final int[][] AA_FAR = {
-        { 7, R, 173, 161 }, { 7, L, 174, 162 }, { 7, NONE, 172, 160 },        // ON_RAMP
+        { 7, R, 173, 66 }, { 7, L, 174, 71 }, { 7, NONE, 172, 65 },          // ON_RAMP (0.3.22: by the near layout's direction 45 / 315 / 0)
         { 8, R, 81, 164 }, { 8, L, 82, 165 }, { 8, NONE, 86, 163 },           // OFF_RAMP
-        { 9, R, 173, 173 }, { 9, L, 174, 174 },                               // FORK: as before
+        { 9, R, 173, 66 }, { 9, L, 174, 71 },                                 // FORK (0.3.22: 22.5 / 337.5 degrees: the slight arrows)
         { 16, NONE, 176, 176 },                                               // FERRY_BOAT
         { 3, R, 66, 66 }, { 3, L, 71, 71 }, { 4, R, 67, 67 }, { 4, L, 70, 70 }, { 5, R, 68, 68 }, { 5, L, 69, 69 },
         { 2, NONE, 65, 65 }, { 14, NONE, 65, 65 }, { 10, NONE, 65, 65 }, { 6, L, 72, 72 }, { 6, R, 73, 73 },
@@ -109,17 +109,18 @@ public final class TurnsTest {
         { 18, 0, 0, 0, 0, 1, 0, 72, 72, "leafia" }, { 26, 0, 0, 0, 0, 1, 0, 72, 72, "leafia" },
         { 20, 0, 0, 0, 0, 1, 0, 70, 70, "leafia" }, { 21, 0, 0, 0, 0, 1, 0, 67, 67, "leafia" },
         // ramps: the stock numbers
-        { 9, 0, 0, 0, 0, 1, 172, 172, 160, "stock" },
-        { 9, 0, 0, 20, 1, 1, 0, 0, 160, "kp-fallback" },
-        { 9, 1, 0, 0, 0, 1, 0, 0, 160, "kp-fallback" },
+        { 9, 0, 0, 0, 0, 1, 172, 172, 65, "near-angle" },   // 0.3.22: an on-ramp follows the near layout (13 at the exit angle, 0 without one)
+        { 9, 0, 0, 20, 1, 1, 0, 0, 65, "near-angle" }, { 9, 0, 0, 45, 1, 1, 0, 0, 66, "near-angle" }, { 9, 0, 0, -45, 1, 1, 0, 0, 71, "near-angle" },
+        { 9, 0, 0, 90, 1, 1, 0, 0, 67, "near-angle" }, { 9, 0, 0, -90, 1, 1, 172, 172, 70, "near-angle" }, { 9, 0, 0, 14, 1, 1, 172, 172, 65, "near-angle" },
+        { 9, 1, 0, 0, 0, 1, 0, 0, 65, "near-angle" }, { 9, 0, 1, 0, 0, 1, 172, 172, 160, "stock" },   // with an intersection (junction 1) the stock row stays
         { 22, 0, 0, 0, 0, 1, 82, 82, 165, "stock" }, { 23, 0, 0, 0, 0, 1, 81, 81, 164, "stock" },
         { 22, 1, 0, 0, 0, 1, 0, 82, 165, "gap" }, { 23, 1, 0, 0, 0, 1, 0, 81, 164, "gap" },
         { 22, 0, 0, -30, 1, 1, 0, 82, 165, "gap" }, { 23, 0, 0, 30, 1, 1, 0, 81, 164, "gap" },
         { 8, 0, 0, 40, 1, 1, 0, 81, 164, "gap" }, { 8, 0, 0, -40, 1, 1, 0, 82, 165, "gap" },
         { 8, 0, 0, 0, 0, 1, 0, 0, 163, "kp-fallback" },
         { 51, 0, 0, 0, 0, 1, 0, 0, 163, "kp-fallback" }, { 51, 0, 0, 30, 1, 1, 0, 0, 163, "kp-fallback" },
-        { 52, 0, 0, 0, 0, 1, 174, 174, 174, "table" }, { 53, 0, 0, 0, 0, 1, 173, 173, 173, "table" },
-        { 52, 0, 0, -20, 1, 1, 0, 0, 65, "kp-fallback" },   // off the stock row with a small angle: straight by the angle
+        { 52, 0, 0, 0, 0, 1, 174, 174, 71, "near-angle" }, { 53, 0, 0, 0, 0, 1, 173, 173, 66, "near-angle" },   // 0.3.22: the slight arrows (as the near layout 13 at 338 / 22)
+        { 52, 0, 0, -20, 1, 1, 0, 0, 71, "near-angle" },   // 0.3.22: change expressway left is the slight arrow whatever the angle
         // keep left / right
         { 13, 0, 0, 0, 0, 1, 0, 174, 71, "gap" }, { 14, 0, 0, 0, 0, 1, 0, 173, 66, "gap" },
         { 13, 0, 0, -20, 1, 1, 0, 174, 71, "gap" }, { 14, 0, 0, 20, 1, 1, 0, 173, 66, "gap" },
@@ -146,6 +147,7 @@ public final class TurnsTest {
         { 15, 0, 0, 0, 0, 1, 176, 176, 176, "table" },
         { 16, 0, 0, 0, 0, 1, 0, 0, 176, "kp-fallback" }, { 17, 0, 0, 0, 0, 1, 0, 0, 176, "kp-fallback" },
         { 0, 0, 0, 0, 0, 1, 0, 0, 8, "kp-fallback" }, { 60, 0, 0, 0, 0, 1, 0, 0, 8, "kp-fallback" },
+        { 0, 0, 0, 30, 1, 1, 0, 0, 8, "kp-fallback" }, { 0, 0, 0, -100, 1, 1, 0, 0, 8, "kp-fallback" }, { 0, 1, 1, 140, 1, 1, 0, 0, 8, "kp-fallback" },   // 0.3.20: 0 is no picture whatever the angle (0.3.19: 69 for -100)
         { 60, 0, 0, -100, 1, 1, 0, 0, 70, "kp-fallback" }, { 60, 0, 0, 40, 1, 1, 0, 0, 66, "kp-fallback" },
         { 60, 0, 0, 170, 1, 1, 0, 0, 72, "kp-fallback" }, { 60, 0, 0, 10, 1, 1, 0, 0, 65, "kp-fallback" },
         { 26, 1, 0, 0, 0, 1, 0, 0, 73, "kp-fallback" },
@@ -164,16 +166,19 @@ public final class TurnsTest {
         { 9, 0, 0, 30, 0, 1, -1, 0, 13, 0, "near-onramp" },
         { 9, 0, 1, 0, 0, 1, -1, 0, -1, 0, "none" },
         { 9, 0, 0, 0, 0, 2, 3, 0, 3, 0, "leafia" },
-        { 52, 0, 0, 0, 0, 1, -1, 0, 25, 270, "near-fork" },
-        { 53, 0, 0, 0, 0, 1, -1, 0, 25, 90, "near-fork" },
+        { 52, 0, 0, 0, 0, 1, -1, 0, 13, 338, "near-fork" },
+        { 53, 0, 0, 0, 0, 1, -1, 0, 13, 22, "near-fork" },
         { 51, 0, 0, 0, 0, 1, -1, 0, 17, 90, "near-highway" },
         { 51, 0, 0, 25, 1, 1, -1, 0, 17, 90, "near-highway" },
         { 51, 0, 0, -25, 1, 1, -1, 0, 18, 270, "near-highway" },
         { 51, 1, 0, 0, 0, 1, -1, 0, 18, 270, "near-highway" },
-        { 53, 0, 0, -25, 1, 1, -1, 0, 25, 90, "near-fork" },
+        { 53, 0, 0, -25, 1, 1, -1, 0, 13, 22, "near-fork" },
         // as before
         { 8, 0, 0, 40, 1, 1, 17, 40, 17, 40, "leafia" }, { 8, 0, 0, -40, 1, 1, 18, 320, 18, 320, "leafia" },
-        { 8, 0, 0, 0, 0, 1, -1, 0, -1, 0, "none" },
+        { 8, 0, 0, 0, 0, 1, -1, 0, 17, 90, "near-highway" },       // 0.3.20: an off-ramp reads like 51 (0.3.19: none)
+        { 8, 0, 0, 25, 1, 1, -1, 0, 17, 90, "near-highway" }, { 8, 0, 0, -25, 1, 1, -1, 0, 18, 270, "near-highway" },
+        { 8, 1, 0, 0, 0, 1, -1, 0, 18, 270, "near-highway" },
+        { 8, 0, 0, 0, 0, 2, -1, 0, -1, 0, "none" },                 // state 2: none, as the other rules
         { 22, 0, 0, 0, 0, 1, 18, 270, 18, 270, "leafia" }, { 23, 0, 0, 0, 0, 1, 17, 90, 17, 90, "leafia" },
         { 13, 0, 0, 0, 0, 1, 13, 315, 13, 315, "leafia" }, { 14, 0, 0, 0, 0, 1, 13, 45, 13, 45, "leafia" },
         { 1, 0, 0, 0, 0, 1, 13, 270, 13, 270, "leafia" }, { 2, 0, 0, 100, 1, 1, 13, 100, 13, 100, "leafia" },
@@ -192,8 +197,9 @@ public final class TurnsTest {
         // ---------------------------------------------------------------- Android Auto, far
         for (int[] r : AA_FAR) {
             eq("aa far ev " + r[0] + " side " + r[1] + " before " + r[2], r[3], Turns.aaFar(r[0], r[1], r[2]));
-            boolean ramp = (r[0] == 7 || r[0] == 8) && r[3] != r[2];
-            str("aa far rule ev " + r[0] + " icon " + r[3], ramp ? "stock" : "leafia", Turns.aaFarRule(r[0], r[3]));
+            boolean angle = (r[0] == 7 || r[0] == 9) && r[3] != r[2];   // 0.3.22: on-ramp and fork follow the near layout's direction
+            boolean ramp = r[0] == 8 && r[3] != r[2];
+            str("aa far rule ev " + r[0] + " icon " + r[3], angle ? "near-angle" : ramp ? "stock" : "leafia", Turns.aaFarRule(r[0], r[3]));
         }
         // ---------------------------------------------------------------- Android Auto, near
         for (int[] r : AA_NEAR) {
@@ -253,9 +259,10 @@ public final class TurnsTest {
             for (int icon = 1; icon <= 210; icon++) {
                 int f = Turns.cpFar(type, 0, 0, 0, false, 1, icon, icon, why);
                 boolean changed = (type == 9 && icon == 172) || (type == 22 && icon == 82) || (type == 23 && icon == 81);
-                if ((f != icon) != changed) is("cp table number " + icon + " of type " + type + " (right-hand traffic) stays", false);
+                boolean angle = type == 9 || type == 52 || type == 53;   // 0.3.22: these follow the near layout's direction, not the table (rows above)
+                if (!angle && (f != icon) != changed) is("cp table number " + icon + " of type " + type + " (right-hand traffic) stays", false);
                 int g = Turns.cpFar(type, 0, 1, 0, false, 1, icon, icon, why);
-                if ((g != icon) != changed) is("cp table number " + icon + " of type " + type + " (roundabout, right-hand traffic) stays", false);
+                if (type != 52 && type != 53 && (g != icon) != changed) is("cp table number " + icon + " of type " + type + " (roundabout, right-hand traffic) stays", false);
             }
         }
         ok++;
@@ -277,6 +284,15 @@ public final class TurnsTest {
             str(w + ": rule", (String) r[10], String.valueOf(why[0]));
             if (before != null) is(w + ": Leafia's layout is the same object", got == before);
         }
+
+        // ---------------------------------------------------------------- 0.3.20: the near layout of a facility picture
+        eq("nearFacility 81", 43, Turns.nearFacility(81)); eq("nearFacility 87", 43, Turns.nearFacility(87));
+        eq("nearFacility 82", 44, Turns.nearFacility(82)); eq("nearFacility 88", 44, Turns.nearFacility(88));
+        eq("nearFacility 84", 45, Turns.nearFacility(84)); eq("nearFacility 90", 45, Turns.nearFacility(90));
+        eq("nearFacility 85", 46, Turns.nearFacility(85)); eq("nearFacility 91", 46, Turns.nearFacility(91));
+        for (int far : new int[] { 0, 8, 65, 66, 67, 70, 83, 86, 89, 92, 160, 164, 165 }) eq("nearFacility " + far + " is none", 0, Turns.nearFacility(far));
+        str("cp line, near facility", "cp type 50 side 0 junction 0 exit none state 1 -> far 81 (facility) / near 43 @0 (near-facility)",
+                Turns.cpLine(new int[] { 50, 0, 0, 0, 0, 1, 300 }, 81, "facility", 43, 0f, "near-facility"));
 
         // ---------------------------------------------------------------- the log lines
         str("aa line, far only", "aa ev 7 side 1 angle -1 -> far 162 (stock) / near none",
