@@ -5,7 +5,7 @@
 #     until a firmware update makes the converter state NATIVE (report "install: needs-converter"; the same check is scripts/converter-check.sh)
 #  2. NEMESIS older than 1.17.1, or its LivePatch wrapper not active / safe mode on (when `nemesis livepatch status` says so)
 #  3. JMK Wireless AutoPlay missing, or another phone-projection package next to us
-#  4. (last) a HUD odex of this unit whose code no profile knows (tools/hud-step unknown): report "install: hud-unknown-code" "app=<name> code=<8hex>"
+#  4. (last) a HUD odex of this unit whose code no profile knows (0.5.1: after the legacy output of ours that an update left in /system was put back, leftover_restore) (tools/hud-step unknown): report "install: hud-unknown-code" "app=<name> code=<8hex>"
 # 1 is refused always. 2-4 only in a FIRST install: an update (the command is `nemesis install --update`, or the old version's preuninstall left a fresh update mark) runs this AFTER NEMESIS removed the old
 # add-on, so a refusal would leave no add-on at all; scripts/preflight.sh (MAP runs it before anything is removed) asked the same questions (scripts/lp-gates.sh), here an update only logs what they would say.
 . ./scripts/lp-common.sh
@@ -40,5 +40,7 @@ gate gate_autoplay_present
 gate gate_other_projection
 # 4. a HUD odex whose code is in no profile (neither a stock code nor a result of ours): refused before anything is written. One rule: another port's output and the stock of a
 #    firmware without a profile are both "unknown", and the text does not say which. A code that cannot be read is not judged (exit other than 11 = not refused).
+# 0.5.1: legacy output of ours left in /system without the legacy package (an update that kept the patched files) is put back first, so the question below sees stock (lp-common.sh leftover_restore)
+leftover_restore
 gate gate_hud_unknown "$PKG/tools/hud-step" 0
 exit 0

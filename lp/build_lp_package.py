@@ -84,7 +84,7 @@ FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '0.5.0'    # this build's version (the work called 0.3.22 ships under 0.5.0: the floor of AutoPlay is 1.0.0)
+LP_VERSION = '0.5.1'    # this build's version (the work called 0.3.22 ships under 0.5.0: the floor of AutoPlay is 1.0.0)
 LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(\.\d+)?$')   # 0.3.20: a test build may carry a fourth number (0.3.19.1); a release has three
 
