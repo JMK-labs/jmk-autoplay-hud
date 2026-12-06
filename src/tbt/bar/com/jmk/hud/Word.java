@@ -149,7 +149,7 @@ public final class Word {
         if (word == null || w == null) return name;
         if (name == null || name.length() == 0) return word;
         String s = word + " " + name;
-        return s.length() <= w.max ? s : name;
+        return s.length() <= Math.min(w.max, Out.HUD_CHARS) ? s : name;   // 0.3.21: one rule for the cluster and the HUD (the HUD list frame's own limit)
     }
 
     private static String slug(Vals.W w, String s) {
@@ -171,6 +171,10 @@ public final class Word {
     // ------------------------------------------------------------------------------------------------ the hooks
     /** DiPO bridge build: the road name of the cluster interface, with the stock update's own arguments (u, key, message). */
     public static String cp(Object u, Object a, Object b, String name) {
+        return Out.clText(name, cp0(u, a, b, name));   // 0.3.21: the HUD list frame gets the same text for the same name (Out.hudText)
+    }
+
+    private static String cp0(Object u, Object a, Object b, String name) {
         try {
             LaneStale.seen(u);   // 0.3.10: the DiPO update instance (its cluster object, for the stale lane clear)
             int[] f = facts.get(u, a, b);
@@ -181,12 +185,13 @@ public final class Word {
                 lastDesc = null;
                 return name;
             }
-            countDesc(f, name);
+            countDesc(f, text, name);
             if (!on()) return name;
             if (f[5] != Near.ROUTE_SET) return name;
             int[] info = new int[2];
             int fi = Facility.icon(f[0], f[2], f[4] != 0 ? f[3] : 0, text, name, info);
             facIcon = fi;
+            Words.note(f, text, name, "1".equals(String.valueOf(Trig.env.prop("persist.gen5w.hud.textdump")).trim()), Trig.now());   // 0.3.20: the wording words (a test aid; no file, no effect)
             if (fi != lastFacCount) {   // 0.3.13: one counting line per change of the facility picture (a count of the number only, no place)
                 lastFacCount = fi;
                 if (fi != 0) log("EVT facility pic=" + fi + " proj=cp seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
@@ -209,6 +214,10 @@ public final class Word {
 
     /** HKMC_GPM build: the road name of the cluster interface, with the manager's own event and side of this step. */
     public static String aa(int event, int side, String name) {
+        return Out.clTextAa(name, aa0(event, side, name));   // 0.3.21: as cp
+    }
+
+    private static String aa0(int event, int side, String name) {
         try {
             if (!on()) return name;
             Vals.W wv = Vals.w();
@@ -248,7 +257,7 @@ public final class Word {
         }
     }
 
-    private static void countDesc(int[] f, String name) {
+    private static void countDesc(int[] f, String text, String name) {
         String k = lastDesc;
         lastDesc = null;
         if (k == null) {
@@ -265,7 +274,7 @@ public final class Word {
             a = Math.round(a / 15f) * 15;
         }
         String road = descKind(name);   // 0.3.10: the class of the road name as well (the other project's matcher reads description and road name), and the app token
-        String line = "EVT cp-desc kind=" + k + " road=" + (road == null ? "none" : road) + " app=" + appToken() + " type=" + f[0] + " angle=" + (known ? String.valueOf(a) : "none");
+        String line = "EVT cp-desc kind=" + k + " road=" + (road == null ? "none" : road) + " app=" + appToken() + " type=" + f[0] + " angle=" + (known ? String.valueOf(a) : "none") + Words.tail(text, name, Trig.now());   // 0.3.20: w= r= masks of the listed words in THIS message's description / road name (only with a word file)
         if (line.equals(lastCount)) return;
         lastCount = line;
         log(line + " seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
@@ -300,6 +309,7 @@ public final class Word {
         facIcon = 0;
         lastCount = "";
         lastFacCount = 0;
+        Words.reset();
         onAt = -100000L;
         onSeen = false;
         on = false;

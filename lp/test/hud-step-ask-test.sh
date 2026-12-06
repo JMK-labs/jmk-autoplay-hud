@@ -23,7 +23,18 @@ case "$1" in
     check) if grep -q applied "$3"; then echo "RESULT x status=APPLIED"; else echo "SPOT x status=original"; echo "RESULT x status=PATCHABLE"; fi ;;
 esac
 L
-printf '#!/bin/sh\n[ "$1" = --preopt ] && cp "$2" "$3"\n' > "$R/system/bin/dexopt"
+cat > "$R/system/bin/dexopt" <<'D'
+#!/bin/bash
+# the fake dexopt: DEXOPT_MODE ok (a header and enough bytes), fail (writes a part, exits 1), cut (exits 0 with a file too small), nomagic (exits 0, not an odex), empty (exits 0, nothing)
+[ "$1" = --preopt ] || exit 0
+case "$DEXOPT_MODE" in
+    fail) printf 'dey\n036\0partial' > "$3"; exit 1 ;;
+    cut) printf 'dey\n036\0' > "$3"; exit 0 ;;
+    nomagic) cp "$2" "$3"; exit 0 ;;
+    empty) : > "$3"; exit 0 ;;
+    *) { printf 'dey\n036\0'; cat "$2"; head -c 200 /dev/zero; } > "$3"; exit 0 ;;
+esac
+D
 cat > "$AP/bin/hud-ask" <<'H'
 #!/bin/sh
 # the fake: FAKE_MODE says what it does; the plan lines are those of the real one (PROCESS-FLOWS 5j)
@@ -76,6 +87,13 @@ FAKE_MODE= FAKE_WANT=$want_dex run odex HKMC_GPM; check "odex: build answer -> 0
 check "  the code the chain made (both pieces in order) is in the apk" grep -q '^+bbbbbbbbbbbb$' "$WORK/out"
 check "  hud-ask was asked once: plan <set> odex <name> <in>, with the work and tools folders" bash -c "[ \$(grep -c . '$WORK/fake.log') = 1 ] && grep -q '^plan h18 odex HKMC_GPM $WORK/in.odex --work .* --tools ' '$WORK/fake.log'"
 check "  the log keeps hud-ask's lines" grep -q 'hud-ask: pin ok HKMC_GPM' "$LOGF"
+# a dexopt that fails or leaves a cut-off file: the target stays stock (10), nothing is written, the log says why; never a cached half odex
+for dm in fail cut nomagic empty; do
+    DEXOPT_MODE=$dm FAKE_MODE= FAKE_WANT=$want_dex run odex HKMC_GPM; check "dexopt $dm: exit 10 (the target stays stock), no out" test $RC = 10 -a ! -e "$WORK/out"
+done
+DEXOPT_MODE=fail FAKE_MODE= FAKE_WANT=$want_dex run odex HKMC_GPM; check "  the log line names the dexopt exit code" bash -c "grep -q 'dexopt failed for HKMC_GPM (exit 1): this target stays stock' '$R/data/nemesis/livepatch-jmk-autoplay-hud.log'"
+DEXOPT_MODE=cut FAKE_MODE= FAKE_WANT=$want_dex run odex HKMC_GPM; check "  a cut-off odex says so" bash -c "grep -q 'is truncated' '$R/data/nemesis/livepatch-jmk-autoplay-hud.log'"
+DEXOPT_MODE=ok FAKE_MODE= FAKE_WANT=$want_dex run odex HKMC_GPM; check "dexopt ok again: built (0)" test $RC = 0 -a -s "$WORK/out"
 FAKE_WANT=0000 run odex HKMC_GPM; check "odex: the chain gives another md5 than planned -> 1, no out" test $RC = 1 -a ! -e "$WORK/out"
 FAKE_MODE= FAKE_WANT=$want_so FAKE_DELTA=aaaaaaaaaaaa run lib libx.so "$WORK/in.so"; check "lib: build answer -> 0, the delta applied" test $RC = 0 -a "$(sum "$WORK/out")" = "$want_so"
 FAKE_WANT=$want_so FAKE_DELTA=cccccccccccc run lib libx.so "$WORK/in.so"; check "lib: a piece lpatch refuses -> 1, no out" test $RC = 1 -a ! -e "$WORK/out"

@@ -19,6 +19,8 @@
 #       block; hb / cb = holds a replacement / control character. Numbers and classes only, never a character; report "hud text compare" with res= cap= rep= bad= n=; the lines themselves ride in the ring and the 제보 files)
 #   (0.3.19, only on SP2PE.* products: the stock cluster service's debug line "updateTPCrossroadName()::crossroadname is <text>" from the system buffer; read by the same one logcat child, never put in the ring, only its
 #       LENGTH is kept: compared with the last "Text: cross" length of the step (3 s); key xchk.<eq|short|long>.<difference>; report "hud cluster text check": "product=<ro.build.product>" and lines "res= d= n=")
+#   EVT out-sum proj=<cp|aa> frames=<n> dir=<n> hudpic=<n> text=<n> end=<n> rej=<n> late=<n> seq=<n> pid=<p>   (0.3.21: the frame record of the cluster and the HUD, at each end and every 500 frames:
+#       key out.<proj>.<what> adds the number; report "hud out checks", lines "proj= what=<frames|dir|hudpic|text|end|rej|late> n="; the "EVT out" / "out-c" / "out-end" lines are not counted, they ride in the ring)
 #   Text: <turn|cross|dest|hud> chars=<n> utf16=<n> utf8=<n>                                (0.3.4: the length of a text handed to the cluster interface, written since 0.2.2 by TextLog (no seq / pid: the
 #                                                                                           report counts which lengths were seen, not how often); report "text lengths", lines "site= chars= utf16= utf8="; at most 80 per day)
 # This service reads them with ONE streaming logcat child (restarted only when it exits), adds them up per day in $EVT_DIR/<YYYYMMDD>/<key>, and sends
@@ -66,17 +68,31 @@ guide_time() {   # guide_time <proj>
     fi
     GUIDE_LAST=$1; GUIDE_LAST_S=$SECONDS
 }
-evt_lstale() {   # evt_lstale <whole line>
+# evt_mark <whole line> <name>: the time of a logcat line (month-day h:m:s.ms) newer than the last one counted for <name> (a replayed buffer counts nothing); 0 = count it
+evt_mark() {
     local ts= last= f
     case "$1" in [0-9][0-9]-[0-9][0-9]\ [0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]\ *) ts=${1%%[A-Z]/*}; ts=${ts% } ;; esac
     mkdir -p "$EVT_SEEN" 2>/dev/null
-    f=$EVT_SEEN/lstale-last
+    f=$EVT_SEEN/$2-last
     if [ -n "$ts" ]; then
         [ -f "$f" ] && read -r last < "$f"
-        if [ -n "$last" ] && ! [ "$ts" \> "$last" ]; then return 0; fi
+        if [ -n "$last" ] && ! [ "$ts" \> "$last" ]; then return 1; fi
         echo "$ts" > "$f"
     fi
+    return 0
+}
+evt_lstale() {   # evt_lstale <whole line>
+    evt_mark "$1" lstale || return 0
     evt_add "lstale.cp" 1
+}
+# 0.3.22: the lane hold with a lead writes "cp lane: hold <held|replay|expire|drop> idx=<n> cur=<n> age=<ms>" (a log line, no seq): one count per day and word (lstale.<word>); replay = the kept
+# lane message of the next maneuver was drawn when its index came, expire = it never showed (the lead went by, a newer one, the guidance ended), drop = a lane of an older maneuver, held = kept
+evt_lhold() {   # evt_lhold <whole line>
+    local r=${1#*cp lane: hold } w
+    w=${r%% *}
+    case "$w" in held|replay|expire|drop) ;; *) return 0 ;; esac
+    evt_mark "$1" "lhold-$w" || return 0
+    evt_add "lstale.$w" 1
 }
 # evt_text <rest of a "Text: " line>: one flag file per (site, chars, utf16, utf8) and day, at most 80 per day (a replayed buffer sets the same flag again)
 evt_text() {
@@ -166,7 +182,7 @@ ring_line() {   # ring_line <one logcat line, -v time or -v brief>
 trig_cap() {
     case "$1" in
         frozen|stuck-near|type-unknown|hook-error) echo 3 ;;
-        jump|reuse|end-moving|flicker|lane-hold|lane-grey|lane-flip|drop-moving) echo 2 ;;
+        jump|reuse|step|end-moving|flicker|lane-hold|lane-grey|lane-flip|drop-moving) echo 2 ;;
     esac
 }
 trig_num() { case "$1" in ''|*[!0-9]*) echo 0 ;; *) [ ${#1} -le 10 ] && echo "$1" || echo 0 ;; esac; }
@@ -286,6 +302,7 @@ EOT
 evt_line() {
     case "$1" in *JMKHUD*"Text: "*) evt_text "${1#*Text: }"; return 0 ;; esac
     case "$1" in *JMKHUD*"cp lane: cleared stale lanes of maneuver "*) evt_lstale "$1"; return 0 ;; esac   # 0.3.16: how often the stale lane clear ran (a log line, not an EVT line)
+    case "$1" in *JMKHUD*"cp lane: hold "*) evt_lhold "$1"; return 0 ;; esac   # 0.3.22: the lane hold with a lead (a log line, not an EVT line)
     local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode= crd= rel= lane= pic= slot= got= tcap= thr= tcr= thb= tcb=
     case "$1" in
         *"EVT trigger "*) kind=trig; rest=${1#*EVT trigger } ;;
@@ -304,6 +321,7 @@ evt_line() {
         *"EVT text-cmp "*) kind=textcmp; rest=${1#*EVT text-cmp } ;;   # 0.3.19: the HUD frame's road name against the cluster's (numbers and classes only), a count per result
         *"EVT release "*) kind=release; rest=${1#*EVT release } ;;   # 0.3.12: the passed-maneuver release (would = the rule fired with the switch off, done = the cluster and HUD were cleared)
         *"EVT cp-raw "*) kind=raw; rest=${1#*EVT cp-raw } ;;
+        *"EVT out-sum "*) kind=outsum; rest=${1#*EVT out-sum } ;;   # 0.3.21: the frame record's sums (frames and the four checks, rule C's drops)
         *) return 0 ;;
     esac
     for w in $rest; do
@@ -312,7 +330,7 @@ evt_line() {
     case "$seq" in ''|*[!0-9]*) return 0 ;; esac
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
-    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig|release|facility|vals|textcmp) ;; *) evt_plain "$proj" || return 0 ;; esac
+    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig|release|facility|vals|textcmp|outsum) ;; *) evt_plain "$proj" || return 0 ;; esac
     mkdir -p "$EVT_SEEN" 2>/dev/null
     f=$EVT_SEEN/$(boot_token)-$pid
     [ -f "$f" ] && read -r last < "$f"
@@ -394,6 +412,17 @@ evt_line() {
             return 0 ;;
         arspeed)
             case "$res" in ok|fail) evt_add "arspeed.$res" 1 ;; esac
+            return 0 ;;
+        outsum)   # 0.3.21: frames=<n> dir= hudpic= text= end= rej= late=: each number added to out.<proj>.<what> (a number of 1..6 digits; 0 adds nothing)
+            case "$proj" in cp|aa) ;; *) return 0 ;; esac
+            for w in $rest; do
+                case "$w" in frames=*|dir=*|hudpic=*|text=*|end=*|rej=*|late=*) ;; *) continue ;; esac
+                n=${w#*=}
+                case "$n" in ''|*[!0-9]*) continue ;; esac
+                [ ${#n} -le 6 ] || continue
+                [ "$n" -gt 0 ] || continue
+                evt_add "out.$proj.${w%%=*}" "$n"
+            done
             return 0 ;;
         resub)
             evt_plain "$res" || res=err
@@ -503,9 +532,13 @@ evt_lines() {
         elif [ "$2" = gdur ]; then
             echo "proj=$rest s=$n"
         elif [ "$2" = lstale ]; then
-            echo "proj=$rest n=$n"
+            case "$rest" in cp) echo "proj=$rest n=$n" ;; *) echo "what=$rest n=$n" ;; esac   # 0.3.22: lstale.<held|replay|expire|drop> are the lane hold's counts
         elif [ "$2" = vals ]; then
             echo "slot=${rest%%.*} got=${rest#*.got} n=$n"
+        elif [ "$2" = out ]; then
+            echo "proj=${rest%%.*} what=${rest#*.} n=$n"
+        elif [ "$2" = xcls ]; then
+            xs_=${rest#*.}; xf_=${xs_#*.}; echo "src=${rest%%.*} chars=${xs_%%.*} first=${xf_%%.*} last=${xf_#*.} n=$n"
         elif [ "$2" = xchk ]; then
             xr_=${rest#*.}; echo "res=${rest%%.*} d=$xr_ n=$n"
         elif [ "$2" = textcmp ]; then
@@ -550,7 +583,7 @@ evt_send() {
     [ -d "$box" ] || return 1
     case "$VER" in ''|*[!0-9.]*) return 1 ;; esac
     y=${day%????}; mm=${day#????}; dd=${mm#??}; mm=${mm%??}; d=$y-$mm-$dd
-    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
+    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; xcls) msg="hud cluster text ends" ;; out) msg="hud out checks" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
     while IFS= read -r l; do [ -n "$l" ] && body="$body\\n$l"; done <<EOT
 $lines
 EOT
@@ -574,7 +607,7 @@ evt_flush() {
         day=${dd##*/}
         case "$day" in ''|*[!0-9]*|seen) continue ;; esac
         [ "$day" -lt "$today" ] || continue
-        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals textcmp xchk gdur lstale; do
+        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals textcmp xchk xcls out gdur lstale; do
             if [ -f "$dd/.sent-$kind" ]; then
                 [ -f "$box/$ID-hud-$day-$kind.json" ] && continue
                 for f in "$dd"/$kind.*; do [ -f "$f" ] && rm -f "$f"; done
@@ -584,8 +617,8 @@ evt_flush() {
                 continue
             fi
             lines=$(evt_lines "$dd" $kind)
-            [ $kind != xchk ] || [ -z "$lines" ] || lines="product=$(getprop ro.build.product)
-$lines"
+            case $kind in xchk|xcls) [ -z "$lines" ] || lines="product=$(getprop ro.build.product)
+$lines" ;; esac
             if [ $kind = lanes ]; then l=$(evt_raw_summary "$dd"); [ -z "$l" ] || lines="${lines:+$lines
 }$l"; fi
             [ -n "$lines" ] || continue
@@ -608,14 +641,61 @@ evt_reader_alive() {
 # the length our "Text: cross" line gave for the same step (0.3.19, GitHub #8). Only a LENGTH is kept: the text is measured in memory and never written, logged or counted; the line never reaches the ring.
 # A line is compared once, and only when a "Text: cross" line came 3 s before (the length did not change = no new "Text: cross" line = no sample). Count key xchk.<eq|short|long>.<difference, -9..9 or far>.
 # The difference is in characters when the shell counts characters and in UTF-8 bytes when it counts bytes (told by a three-byte test character).
+# 0.3.21 (GitHub #8, a MEASUREMENT only: no padding, no fix): the ends of every such line, ours and not ours. Kept: the character count, the class of the first and of the last character
+# (hangul / digit / space / control / other; in a shell that counts bytes a character is its lead byte, hangul = lead byte EA..ED). src=jmk: a "Text: cross" line of ours came within 3 s
+# before (our CarPlay / Android Auto call); src=other: none did (the stock navigation's call). Key xcls.<src>.<chars, 99 = 99 or more>.<first>.<last>, at most 60 keys a day;
+# report "hud cluster text ends": "product=<ro.build.product>" and lines "src= chars= first= last= n=". The text itself is never written, logged or counted.
+XC_CTL=$'\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f'
+XC_CONT=$'\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9a\x9b\x9c\x9d\x9e\x9f\xa0\xa1\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xab\xac\xad\xae\xaf\xb0\xb1\xb2\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xba\xbb\xbc\xbd\xbe\xbf'
+xc_class() {   # xc_class <one character (or its lead byte)> -> XC_K
+    case "$1" in
+        [0-9]) XC_K=digit; return 0 ;;
+        ' ') XC_K=space; return 0 ;;
+    esac
+    case "$XC_CTL" in *"$1"*) XC_K=control; return 0 ;; esac
+    if [ "$XC_BYTES" = 1 ]; then
+        case "$1" in $'\xea'|$'\xeb'|$'\xec'|$'\xed') XC_K=hangul; return 0 ;; esac
+    else
+        case "$1" in [가-힣]) XC_K=hangul; return 0 ;; esac
+    fi
+    XC_K=other
+}
+xc_ends() {    # xc_ends <text> -> XC_N (characters), XC_F, XC_L (classes; none for an empty text)
+    local s=$1 b n=0
+    XC_F=none; XC_L=none
+    while [ -n "$s" ]; do
+        b=${s%"${s#?}"}; s=${s#?}
+        if [ "$XC_BYTES" = 1 ]; then case "$XC_CONT" in *"$b"*) continue ;; esac; fi
+        n=$((n + 1)); xc_class "$b"
+        [ $n = 1 ] && XC_F=$XC_K
+        XC_L=$XC_K
+        [ $n -lt 400 ] || break
+    done
+    XC_N=$n
+}
+xc_measure() {   # xc_measure <text> <jmk|other>
+    local day f n=0 c b
+    xc_ends "$1"
+    c=$XC_N; [ "$c" -lt 99 ] || c=99
+    day=$(evt_day) || return 0
+    f=$EVT_DIR/$day/xcls.$2.$c.$XC_F.$XC_L
+    if [ ! -f "$f" ]; then
+        for b in "$EVT_DIR/$day"/xcls.*; do [ -f "$b" ] && n=$((n + 1)); done
+        [ $n -lt 60 ] || return 0
+    fi
+    evt_add "xcls.$2.$c.$XC_F.$XC_L" 1
+}
 xc_line() {
-    local t m probe d res
+    local t m probe d res src=other
     case "$1" in *"updateTPCrossroadName()::crossroadname is "*) ;; *) return 0 ;; esac
-    [ -n "$XC_AT" ] && [ $((SECONDS - XC_AT)) -le 3 ] || return 0
+    probe=$'\xea\xb0\x80'
+    XC_BYTES=0; [ ${#probe} = 3 ] && XC_BYTES=1
+    [ -n "$XC_AT" ] && [ $((SECONDS - XC_AT)) -le 3 ] && src=jmk
+    xc_measure "${1#*"crossroadname is "}" $src   # 0.3.21: before the length compare below, which takes only our own steps
+    [ $src = jmk ] || return 0
     t=${1#*"crossroadname is "}
     m=${#t}
-    probe=$'\xea\xb0\x80'
-    if [ ${#probe} = 3 ]; then d=$((m - XC_U8)); else d=$((m - XC_CH)); fi
+    if [ $XC_BYTES = 1 ]; then d=$((m - XC_U8)); else d=$((m - XC_CH)); fi
     XC_AT=
     if [ $d = 0 ]; then res=eq; elif [ $d -lt 0 ]; then res=short; else res=long; fi
     if [ $d -lt -9 ] || [ $d -gt 9 ]; then d=far; fi

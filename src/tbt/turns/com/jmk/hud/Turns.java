@@ -10,22 +10,24 @@ package com.jmk.hud;
  * (display 13 turn point with a direction, 17 / 18 expressway exit right / left, ... sent inside the window D).
  *
  * Android Auto (event, side: 1 left, 2 right):
- *   far   ON_RAMP  right / left / none   173 / 174 / 172 -> 161 / 162 / 160   (expressway entry, the stock numbers)
+ *   far   ON_RAMP  right / left / none   173 / 174 / 172 -> 66 / 71 / 65     (0.3.22, owner's pick 1: the far picture follows the near layout's direction, angleFar; before: 161 / 162 / 160)
+ *         FORK     right / left          173 / 174 -> 66 / 71                   (0.3.22; before: as the manager's, 173 / 174)
  *         OFF_RAMP right / left / none    81 /  82 /  86 -> 164 / 165 / 163   (expressway exit; 81 / 82 are the stock
  *                                                                              overpass / ground divergence pictures)
  *   near  ON_RAMP  right / left / none   none -> 13 at 45 / 315 / 0 degrees   (a ramp reads as a 45 degree arrow)
  *         FORK     right / left          25 (Y) -> 13 at 22.5 / 337.5 degrees, side-street bits 3 / 16386 (the way
  *                                        out and the other road: right fork bits 1 and 0, left fork bits 14 and 1)
  * CarPlay (iAP2 maneuver type, driving side, junction type, exit angle):
- *   far   the stock table's own numbers where the build had others: on-ramp 9 172 -> 160, expressway exit left / right
+ *   far   0.3.22: on-ramp 9 at an intersection-free spot and change expressway 52 / 53 follow the near layout's direction: 9 -> angleFar(exit angle), 52 / 53 -> 71 / 66;
+ *         the stock table's own numbers where the build had others: on-ramp 9 172 -> 160 (only with an intersection), expressway exit left / right
  *         22 / 23 82 / 81 -> 165 / 164, left-hand traffic roundabout rows 96..107 -> 192..203;
  *         where the stock table has no row: an exit with an angle (near 17 / 18) 81 / 82 -> 164 / 165, exit 8 or
  *         change expressway 51 without one -> 163, keep left / right 13 / 14 174 / 173 -> 71 / 66, a left / right /
  *         sharp / slight turn (1, 2, 47-50) at an angle the table does not list -> slight up to 67 degrees, turn up
  *         to 112, sharp past that (a type that says sharp or slight keeps that), anything else the build left without
  *         a number -> a number by type or angle, 8 (no icon) at the least: the previous arrow never stays.
- *   near  on-ramp 9: none -> 13 at the exit angle (0 without one); change expressway 52 / 53 (0.3.4): none -> 25 (the fork) at 270 / 90
- *         whatever the angle (the pick of an AGPL-3.0 Korean-firmware mod code base, 0.9.3 generation); 51: none -> 17 / 18 by its angle.
+ *   near  on-ramp 9: none -> 13 at the exit angle (0 without one); change expressway 52 / 53: none -> 13 at 338 / 22 degrees (0.3.22, as Android Auto's fork; 0.3.4 to 0.3.21: 25 (the fork) at
+ *         270 / 90, the pick of an AGPL-3.0 Korean-firmware mod code base, 0.9.3 generation); 51: none -> 17 / 18 by its angle.
  *
  * Ported from an AGPL-3.0 Korean-firmware mod code base (turn pictures, 2.4.8 generation),
  * AGPL-3.0: the Android Auto ramp type, the near display and other-road bit, which rows the stock
@@ -47,12 +49,27 @@ public final class Turns {
     /** the near layout "turn point with a direction", expressway exit right / left, and "no icon" */
     static final int NEAR_TURN = 13, NEAR_EXIT_RIGHT = 17, NEAR_EXIT_LEFT = 18, NEAR_FORK = 25, NO_ICON = 8;
 
+    /**
+     * 0.3.22: the far picture of a turn by the direction of its near layout (the angle rule of {@link #fallback}): up to 22 degrees straight (65), up to 67 slight 66 / 71 (right / left),
+     * up to 112 turn 67 / 70, past that sharp 68 / 69. e: the angle as -179..180 (right is +; the left side is negative).
+     */
+    static int angleFar(int e) {
+        int d = Math.abs(e);
+        if (d > 180) d = 360 - d;
+        if (d <= 22) return 65;
+        int sharp = d <= 67 ? 0 : d <= 112 ? 1 : 2;
+        return e < 0 ? 71 - sharp : 66 + sharp;
+    }
+
     /** the far icon of a ramp: the number the build's manager chose (US numbers) -> the Korean stock number */
     public static int aaFar(int event, int side, int icon) {
         if (event == AA_ON_RAMP) {
-            if (icon == 173) return 161;
-            if (icon == 174) return 162;
-            if (icon == 172) return 160;
+            if (icon == 173) return angleFar(45);
+            if (icon == 174) return angleFar(-45);
+            if (icon == 172) return angleFar(0);
+        } else if (event == AA_FORK) {
+            if (icon == 173) return angleFar(23);   // 22.5 degrees: slight (past the 22 of straight)
+            if (icon == 174) return angleFar(-23);
         } else if (event == AA_OFF_RAMP) {
             if (icon == 81) return 164;
             if (icon == 82) return 165;
@@ -63,6 +80,7 @@ public final class Turns {
 
     /** which rule gave Android Auto's far icon (for the log) */
     static String aaFarRule(int event, int far) {
+        if ((event == AA_ON_RAMP && (far == 65 || far == 66 || far == 71)) || (event == AA_FORK && (far == 66 || far == 71))) return "near-angle";
         if (event == AA_ON_RAMP && far >= 160 && far <= 162) return "stock";
         if (event == AA_OFF_RAMP && far >= 163 && far <= 165) return "stock";
         return "leafia";
@@ -191,6 +209,7 @@ public final class Turns {
      */
     static int fallback(int type, int side, int junction, int exit) {
         switch (type) {
+            case 0: return NO_ICON;               // 0.3.20: no maneuver / off route: no picture whatever the angle (0.3.19 drew 69 for an angle)
             case 11: return NO_ICON;              // start of the route: no turn
             case 8: case 51: return 163;          // exit ramp, change expressway: expressway exit, straight
             case 9: return 160;                   // on-ramp
@@ -252,6 +271,14 @@ public final class Turns {
      */
     public static int cpFar(int type, int side, int junction, int exit, boolean known, int state, int table, int leafia,
                             String[] why) {
+        if (leafia != 3 && type == 9 && junction == 0) {   // 0.3.22: an on-ramp's far picture follows the near layout's direction (13 at the exit angle, 0 without one)
+            why[0] = "near-angle";
+            return angleFar(known ? signed(exit) : 0);
+        }
+        if (leafia != 3 && (type == 52 || type == 53)) {   // 0.3.22: change expressway left / right: the slight arrow, as the near layout (13 at 338 / 22)
+            why[0] = "near-angle";
+            return type == 52 ? 71 : 66;
+        }
         if (table != 0) {
             int s = cpStock(type, side, junction, table);
             why[0] = s != table ? "stock" : "table";
@@ -300,14 +327,29 @@ public final class Turns {
         }
         if (type == 52 || type == 53) {
             why[0] = "near-fork";
-            return new int[] { NEAR_FORK, type == 52 ? 270 : 90 };
+            return new int[] { NEAR_TURN, type == 52 ? 338 : 22 };   // 0.3.22: the slight arrow of Android Auto's fork (13 at 22.5 / 337.5), not the Y (25) of 0.3.4 to 0.3.21
         }
-        if (type == 51) {
+        if (type == 51 || type == 8) {   // 0.3.20: an off-ramp (8) reads like the change of expressway (51): the exit layout (KP, 1.8.0)
             boolean left = e < 0 || (e == 0 && side == 1);
             why[0] = "near-highway";
             return left ? new int[] { NEAR_EXIT_LEFT, 270 } : new int[] { NEAR_EXIT_RIGHT, 90 };
         }
         return null;
+    }
+
+    /**
+     * 0.3.20: the near layout of a facility picture (far 81 82 84 85 87 88 90 91): the stock cluster's own display type of that
+     * overpass / underpass, the same side as the far picture: OVERPASS_RIGHT 43, OVERPASS_LEFT 44, UNDERPASS_RIGHT 45, UNDERPASS_LEFT 46
+     * (Navigation$DisplayType). 0: not a facility picture.
+     */
+    public static int nearFacility(int far) {
+        switch (far) {
+            case 81: case 87: return 43;
+            case 82: case 88: return 44;
+            case 84: case 90: return 45;
+            case 85: case 91: return 46;
+            default: return 0;
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ the log lines

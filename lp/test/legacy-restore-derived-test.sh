@@ -91,14 +91,14 @@ car a2; cp "$F/audio.patched" "$T/system/lib/libCarPlayAudio.so"; mkdir -p "$(A)
 run; check "archive copy only: exit 0" test $RC = 0; check "  stock back" same "$T/system/lib/libCarPlayAudio.so" "$F/libCarPlayAudio.so"
 # a wrong copy (another library) in the backup: not accepted
 car a3; cp "$F/audio.patched" "$T/system/lib/libCarPlayAudio.so"; cp "$F/libCarPlayCore.so" "$(B)/libCarPlayAudio.so"
-run; check "wrong copy: exit 1" test $RC = 1; check "  says no copy matches" has "not-stock libCarPlayAudio.so"
+run; check "wrong copy: exit 21" test $RC = 21; check "  says no copy matches" has "not-stock libCarPlayAudio.so"
 check "  nothing written" same "$T/system/lib/libCarPlayAudio.so" "$F/audio.patched"
 # no copy anywhere
 car a4; cp "$F/audio.patched" "$T/system/lib/libCarPlayAudio.so"
-run; check "no copy: exit 1" test $RC = 1
+run; check "no copy: exit 21" test $RC = 21
 # a damaged archive copy (name is the md5 of something else)
 car a5; cp "$F/audio.patched" "$T/system/lib/libCarPlayAudio.so"; mkdir -p "$(A)"; cp "$F/libCarPlayAudio.so" "$(A)/libCarPlayAudio.so.00000000000000000000000000000000"
-run; check "archive copy named by another md5 is skipped: exit 1" test $RC = 1
+run; check "archive copy named by another md5 is skipped: exit 21" test $RC = 21
 
 # core: the frames recipe result
 car c1; cp "$F/core.patched" "$T/system/lib/libCarPlayCore.so"; cp "$F/libCarPlayCore.so" "$(B)/libCarPlayCore.so"
@@ -107,19 +107,19 @@ run; check "core edited, no record: restored (0)" test $RC = 0; check "  stock b
 car i1; cp "$F/ib.patched" "$T/system/lib/libautoreceiver_infobank.so"; cp "$F/libautoreceiver_infobank.so" "$(B)/libautoreceiver_infobank.so"
 run; check "infobank edited, no record: restored (0)" test $RC = 0; check "  stock back" same "$T/system/lib/libautoreceiver_infobank.so" "$F/libautoreceiver_infobank.so"
 car i2; cp "$F/ib.patched" "$T/system/lib/libautoreceiver_infobank.so"; cp "$F/libCarPlayAudio.so" "$(B)/libautoreceiver_infobank.so"
-run; check "infobank: a copy that does not give the live file: exit 1" test $RC = 1
+run; check "infobank: a copy that does not give the live file: exit 21" test $RC = 21
 
 # apk: a classes.dex entry means edited; a copy with one is not stock
 car k1; cp "$F/gpm.edited.apk" "$T/system/app/HKMC_GPM.apk"; cp "$F/HKMC_GPM.apk" "$(B)/HKMC_GPM.apk"
 run; check "apk edited, no record: restored (0)" test $RC = 0; check "  stock back" same "$T/system/app/HKMC_GPM.apk" "$F/HKMC_GPM.apk"
 car k2; cp "$F/gpm.edited.apk" "$T/system/app/HKMC_GPM.apk"; cp "$F/gpm.edited.apk" "$(B)/HKMC_GPM.apk"
-run; check "apk: the only copy is itself edited: exit 1" test $RC = 1
+run; check "apk: the only copy is itself edited: exit 21" test $RC = 21
 
 # odex (faked): judged by the code inside, the copy accepted through the same profile line; an archive odex only with this firmware's index line
 car o1; cp "$F/gpm.result.odex" "$T/system/app/HKMC_GPM.odex"; cp "$F/gpm.stock.odex" "$(B)/HKMC_GPM.odex"
 run; check "odex with a result code, no record: restored (0)" test $RC = 0; check "  stock odex back" same "$T/system/app/HKMC_GPM.odex" "$F/gpm.stock.odex"
 car o2; cp "$F/gpm.result.odex" "$T/system/app/HKMC_GPM.odex"; mkdir -p "$(A)"; m=$(q "$F/gpm.stock.odex"); cp "$F/gpm.stock.odex" "$(A)/HKMC_GPM.odex.$m"
-run; check "odex: archive copy without this firmware's index line: exit 1" test $RC = 1
+run; check "odex: archive copy without this firmware's index line: exit 21" test $RC = 21
 echo "HKMC_GPM.odex $m FP1" > "$(A)/index"
 run; check "odex: archive copy with the index line: restored (0)" test $RC = 0
 printf 'FAKEODEX\nSOMETHING-ELSE\n' > "$T/system/app/HKMC_GPM.odex"
@@ -151,7 +151,7 @@ PY
     # no records at all: the apk is judged ours by its known 0.2.1 dex and its stock copy is proven, but the odex follows the derive rule, which knows only the CURRENT profile results (the 0.2.1 odex's
     # code is not one of them): no copy can be proved for it, so the restore refuses (1) and writes nothing - the runner stops before any uninstall (the documented lost-records gap)
     car r2; cp "$WORK/gpm021.apk" "$T/system/app/HKMC_GPM.apk"; cp "$WORK/gpm021.odex" "$T/system/app/HKMC_GPM.odex"; cp "$F/HKMC_GPM.apk" "$(B)/HKMC_GPM.apk"; cp "$F/gpm.stock.odex" "$(B)/HKMC_GPM.odex"
-    run; check "0.2.1-made GPM, records lost: refused (exit 1)" test $RC = 1
+    run; check "0.2.1-made GPM, records lost: refused (exit 21)" test $RC = 21
     check "  the odex line is not-stock" has "not-stock HKMC_GPM.odex"
     check "  nothing written: the apk is still the 0.2.1 one" same "$T/system/app/HKMC_GPM.apk" "$WORK/gpm021.apk"
     check "  nothing written: the odex is still the 0.2.1 one" same "$T/system/app/HKMC_GPM.odex" "$WORK/gpm021.odex"
@@ -166,5 +166,5 @@ car v2; echo other > "$T/system/lib/libev6aac.so"; run; check "another libev6aac
 
 # several at once, one without a copy: nothing is written
 car m1; cp "$F/audio.patched" "$T/system/lib/libCarPlayAudio.so"; cp "$F/core.patched" "$T/system/lib/libCarPlayCore.so"; cp "$F/libCarPlayAudio.so" "$(B)/libCarPlayAudio.so"
-run; check "two edited, one copy missing: exit 1" test $RC = 1; check "  the one with a copy is not written either" same "$T/system/lib/libCarPlayAudio.so" "$F/audio.patched"
+run; check "two edited, one copy missing: exit 21" test $RC = 21; check "  the one with a copy is not written either" same "$T/system/lib/libCarPlayAudio.so" "$F/audio.patched"
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

@@ -38,6 +38,14 @@ public final class AaEndTest {
         o = err(new Runnable() { public void run() { AaEnd.release(null); AaEnd.release(new Object()); } });
         check("a null or foreign manager: had=0, no exception", o.contains("had=0") && o.indexOf("had=1") < 0);
         check("lines of one process count up", o.indexOf("seq=") >= 0);
+        // 0.3.21: stop is the session's end: a live guidance at speed gives drop-moving (not end-moving)
+        Trig.env = new Trig.Env() { public int kmh() { return 60; } public String prop(String k) { return null; } };
+        Trig.clock = 100000L;
+        Trig.update("aa", "left", 300, 4 * 16 + 1, -1, 4);
+        o = err(new Runnable() { public void run() { AaEnd.stop(shown); } });
+        check("stop: the session end tells the triggers (drop-moving at 60 km/h)", o.contains("EVT trigger code=drop-moving proj=aa"));
+        o = err(new Runnable() { public void run() { AaEnd.release(shown); } });
+        check("release: the frame record's end line (cluster and HUD cleared in one call)", o.contains("EVT out-end proj=aa why=release cl=cleared hud=blank"));
         System.out.println(fails == 0 ? "aaend: passed" : "aaend: FAILED " + fails);
         System.exit(fails == 0 ? 0 : 1);
     }

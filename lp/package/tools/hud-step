@@ -152,6 +152,20 @@ lp_state() {   # lp_state <recipe id> <file>: PATCHABLE | APPLIED | ... | ERROR
     echo "$st"
 }
 
+# fsize <file>: its size in bytes (the number just before the date in `ls -l`: toolbox prints "mode owner group size date time name", a host prints a month name; empty when it cannot be told)
+fsize() {
+    local w prev=
+    set -f
+    for w in $(ls -ld "$1" 2>/dev/null); do
+        case "$w" in
+            [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) set +f; echo "$prev"; return 0 ;;
+        esac
+        prev=$w
+    done
+    set +f
+    return 1
+}
+
 case "$MODE" in
 odex)
     [ -n "$A_DELTA" ] && [ -n "$A_WANT" ] && [ -s "$A_DEX" ] && [ -s "$A_APK" ] || refuse "hud-ask's plan for $NAME is incomplete (delta/want/dex/apk): nothing is built"
@@ -161,8 +175,15 @@ odex)
     "$LPATCH" zipadd "$A_APK" "$W/classes.dex" "$W/new.apk" >/dev/null 2>&1 && [ -s "$W/new.apk" ] || refuse "could not put the code into $NAME.apk"
     [ -x "$DEXOPT" ] || refuse "dexopt is missing ($DEXOPT)"
     rm -f "$OUT"
-    BOOTCLASSPATH=${BOOTCLASSPATH:-$DEXOPT_BCP} "$DEXOPT" --preopt "$W/new.apk" "$OUT" "m=y,u=n" >/dev/null 2>&1
-    [ -s "$OUT" ] || { rm -f "$OUT"; refuse "dexopt gave no odex for $NAME"; }
+    BOOTCLASSPATH=${BOOTCLASSPATH:-$DEXOPT_BCP} "$DEXOPT" --preopt "$W/new.apk" "$OUT" "m=y,u=n" >/dev/null 2>&1; drc=$?
+    # an odex that is truncated (a full disk) must never be cached and mounted over a stock app: the exit code, the odex magic and a size that holds at least the code it was made from are judged;
+    # any failure leaves this target stock (exit 10, nothing written, a log line that says why)
+    if [ $drc -ne 0 ]; then rm -f "$OUT"; say "dexopt failed for $NAME (exit $drc): this target stays stock"; pass "dexopt did not finish for $NAME"; fi
+    [ -s "$OUT" ] || { rm -f "$OUT"; say "dexopt gave no odex for $NAME: this target stays stock"; pass "dexopt gave no odex for $NAME"; }
+    magic=$(dd if="$OUT" bs=1 count=3 2>/dev/null)
+    [ "$magic" = dey ] || { rm -f "$OUT"; say "the odex of $NAME has no odex header: this target stays stock"; pass "the odex of $NAME is not an odex"; }
+    osz=$(fsize "$OUT"); dsz=$(fsize "$W/classes.dex")
+    case "$osz$dsz" in ''|*[!0-9]*) ;; *) [ "$osz" -ge $((dsz + 40)) ] || { rm -f "$OUT"; say "the odex of $NAME is truncated ($osz bytes, its code alone is $dsz): this target stays stock"; pass "the odex of $NAME is truncated"; } ;; esac
     chmod 0644 "$OUT" 2>/dev/null
     say "built $NAME.odex (code $A_WANT, odex $(md5of "$OUT"))"
     exit 0 ;;

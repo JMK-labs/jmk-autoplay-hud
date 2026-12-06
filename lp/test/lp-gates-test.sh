@@ -83,7 +83,7 @@ check "the shipped lpatch's usage lists its commands (check apply md5 delta zipa
 used=$(grep -hoE '"\$(LPATCH|REAL_LPATCH)" [a-z]+' "$here/../package/tools/hud-step" "$here/../package/scripts/"*.sh | sed 's/.* //' | sort -u)
 bad=; for w in $used; do case " $allowed " in *" $w "*) ;; *) bad="$bad $w" ;; esac; done
 check "every lpatch command the scripts call is one the shipped ARM build has" test -z "$bad"; [ -z "$bad" ] || echo "      not in the shipped usage:$bad"
-# the migration's preflight: AutoPlay present and >= 0.6.15, decided before any restore or uninstall; writes nothing
+# the migration's preflight: AutoPlay present and >= 1.0.0, decided before any restore or uninstall; writes nothing
 pf() {   # pf <pkg-list text> [installed NEMESIS.data version]: OUT, RC
     car pf A 1.17.1; rm -rf "$T/data/nemesis/apps/jmk-autoplay"
     export PL=$1
@@ -93,31 +93,114 @@ case "$1" in pkg-list) [ -z "$PL" ] || echo "$PL" ;; esac
 N
     chmod +x "$T/system/xbin/nemesis"
     if [ -n "$2" ]; then mkdir -p "$T/data/nemesis/apps/jmk-autoplay"; echo "package-version=$2" > "$T/data/nemesis/apps/jmk-autoplay/NEMESIS.data"; fi
+    stub "echo \"${HS_ANSWER:-unknown=none}\"" "${HS_RC:-0}"
     before=$(find "$T" -type f | sort | xargs md5 -r 2>/dev/null | md5 -q 2>/dev/null)
-    OUT=$(cd "$PK" && JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims ${PF_SH:-sh} ./scripts/preflight.sh 2>&1); RC=$?
+    OUT=$(cd "$PK" && JMK_LEGACY_VER=$LEGACY_VER JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims ${PF_SH:-sh} ./scripts/preflight.sh 2>&1); RC=$?
     after=$(find "$T" -type f | sort | xargs md5 -r 2>/dev/null | md5 -q 2>/dev/null)
     WROTE=0; [ "$before" = "$after" ] || WROTE=1
 }
 for PF_SH in sh $(command -v mksh); do
     s=${PF_SH##*/}
-    pf "usb-handler|USB|1|service|1.17.1|x"; check "preflight($s): AutoPlay absent -> refused, one line" test "$RC" = 1 -a "$OUT" != "${OUT#Wireless AutoPlay 0.6.15 이상이 먼저 필요합니다}"
+    pf "usb-handler|USB|1|service|1.17.1|x"; check "preflight($s): AutoPlay absent -> refused, one line" test "$RC" = 1 -a "$OUT" != "${OUT#Wireless AutoPlay 1.0.0 이상이 먼저 필요합니다}"
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.5.9|x"; check "preflight($s): 0.5.9 -> refused" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.11|x"; check "preflight($s): 0.6.11 -> refused" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.12|x"; check "preflight($s): 0.6.12 -> refused (no h19 set)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.14|x"; check "preflight($s): 0.6.14 -> refused (no h19 set)" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.15|x"; check "preflight($s): 0.6.15 -> go on" test "$RC" = 0
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.10.0|x"; check "preflight($s): 0.10.0 -> go on (numeric compare)" test "$RC" = 0
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.15|x"; check "preflight($s): 0.6.15 -> refused (it carries the h19 set only)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.17|x"; check "preflight($s): 0.6.17 -> refused" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.17|x"; check "preflight($s): the LAST line of a refusal is the sentence (MAP shows it)" test "${OUT##*
+}" = "Wireless AutoPlay 1.0.0 이상이 먼저 필요합니다 (jmk-autoplay 0.6.17 is older than 1.0.0)"
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.18|x"; check "preflight($s): 0.6.18 -> refused (it carries the sets up to h24, not this package's h26)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.19|x"; check "preflight($s): 0.6.19 -> refused (below 1.0.0)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.99.9|x"; check "preflight($s): 0.99.9 -> refused" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.10.0|x"; check "preflight($s): 0.10.0 -> refused (numeric compare, not text)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.0.0|x"; check "preflight($s): 1.0.0 -> go on" test "$RC" = 0
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.0.1|x"; check "preflight($s): 1.0.1 -> go on" test "$RC" = 0
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.10.0|x"; check "preflight($s): 1.10.0 -> go on (numeric compare)" test "$RC" = 0
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.0|x"; check "preflight($s): 1.0 -> go on" test "$RC" = 0
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application||x"; check "preflight($s): no version in the list -> refused" test "$RC" = 1
     pf "" 0.6.11; check "preflight($s): no list, installed NEMESIS.data 0.6.11 -> refused" test "$RC" = 1
-    pf "" 0.6.15; check "preflight($s): no list, installed NEMESIS.data 0.6.15 -> go on" test "$RC" = 0
+    pf "" 1.0.0; check "preflight($s): no list, installed NEMESIS.data 1.0.0 -> go on" test "$RC" = 0
     pf "" ; check "preflight($s): no list and no package -> refused" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.5.0|x"; check "preflight($s): touches nothing" test "$WROTE" = 0
 done
-check "migrate.meta names the preflight; depends carries the same floor" bash -c "grep -q '^preflight=scripts/preflight.sh' '$here/../package/migrate.meta.in' && grep -q '^depends=\"jmk-autoplay@>=0.6.15,' '$here/../package/NEMESIS.data.in'"
+# 0.3.20 (fable's install-paths review 2 and 3): the preinstall's refusals are asked in the preflight too, before anything is removed; hud-ask must answer
+PF_SH=sh; s=sh
+nem() {   # nem <version> <livepatch status>: the nemesis stub of pf() with a version and a status
+    cat > "$T/system/xbin/nemesis" <<N
+#!/bin/sh
+case "\$1" in pkg-list) echo "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.0.0|x" ;; version) echo "NEMESIS $1" ;; livepatch) echo "$2" ;; esac
+N
+    chmod +x "$T/system/xbin/nemesis"
+}
+pfx() {   # pfx <nemesis version> <livepatch status> [extra package dirs...]: pf() with AutoPlay 1.0.0 and the stub above, the extra dirs under apps/
+    local nv=$1 ls=$2; shift 2
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.0.0|x"
+    mkdir -p "$T/data/nemesis/apps/jmk-autoplay"; for d in "$@"; do mkdir -p "$T/data/nemesis/apps/$d"; done
+    nem "$nv" "$ls"
+    OUT=$(cd "$PK" && JMK_LEGACY_VER=$LEGACY_VER JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims sh ./scripts/preflight.sh 2>&1); RC=$?
+}
+LEGACY_VER=
+pfx 1.17.1 "wrapper=1 safe=0"; check "preflight gates: all fine -> go on" test "$RC" = 0
+pfx 1.17.0 "wrapper=1 safe=0"; check "preflight gates: NEMESIS 1.17.0 refused" test "$RC" = 1
+pfx 1.17.3 "wrapper=1 safe=0"; check "preflight gates: NEMESIS 1.17.3 passes" test "$RC" = 0
+pfx 1.17.1 "wrapper=1 safe=1"; check "preflight gates: safe mode refused" test "$RC" = 1 -a "$OUT" != "${OUT#*lp-safe-on}"
+pfx 1.17.1 "wrapper=0 safe=0"; check "preflight gates: wrapper off refused" test "$RC" = 1
+pfx 1.17.1 "wrapper=1 safe=0" danpung; check "preflight gates: danpung refused" test "$RC" = 1
+pfx 1.17.1 "wrapper=1 safe=0" projection.carplay-aa projection.turn-by-turn projection.wifi-recovery; check "preflight gates: NEMESIS's own projection.* packages are not another projection app" test "$RC" = 0
+pfx 1.17.1 "wrapper=1 safe=0" some.carplay.tool wireless.future; check "preflight gates: a name that only looks like a projection package is not refused (exact ids, owner's no-guessing rule)" test "$RC" = 0
+HS_ANSWER="app=HKMC_GPM code=97012354" HS_RC=11 pfx 1.17.1 "wrapper=1 safe=0"; check "preflight gates: unknown HUD code refused" test "$RC" = 1 -a "$OUT" != "${OUT#*app=HKMC_GPM code=97012354}"
+HS_ANSWER="no answer from hud-ask" HS_RC=1 pfx 1.17.1 "wrapper=1 safe=0"; check "preflight gates: hud-ask gives no answer (hud-step exit 1) -> refused before anything is removed" test "$RC" = 1 -a "$OUT" != "${OUT#*hud-ask-failed}"
+cp "$PK/migrate.meta.in" "$PK/migrate.meta"; sed -i.bak 's/@LEGACY_BELOW@/0.3.1/' "$PK/migrate.meta" 2>/dev/null; rm -f "$PK/migrate.meta.bak"
+LEGACY_VER=0.2.6; HS_ANSWER="no answer from hud-ask" HS_RC=1 pfx 1.17.1 "wrapper=1 safe=0"; check "preflight gates: legacy 0.2.6 < legacy_below 0.3.1: not asked" test "$RC" = 0
+LEGACY_VER=0.3.19; HS_ANSWER="no answer from hud-ask" HS_RC=1 pfx 1.17.1 "wrapper=1 safe=0"; check "preflight gates: an installed LivePatch 0.3.19 (an update) is asked, no answer -> refused" test "$RC" = 1
+LEGACY_VER=0.3.19; HS_ANSWER="app=HKMC_GPM code=97012354" HS_RC=11 pfx 1.17.1 "wrapper=1 safe=0"; check "preflight gates: an update on an unknown code refused" test "$RC" = 1
+rm -f "$PK/migrate.meta"; LEGACY_VER=
+# the preinstall in an UPDATE (the old version's preuninstall left the mark): only the converter refuses; the rest is logged
+upd() { mkdir -p "$T/data/nemesis"; echo "0.3.19 $(date +%s)" > "$T/data/nemesis/jmk-autoplay-hud.update"; }
+car w NATIVE 1.17.1 "wrapper=1 safe=1"; upd; pre; check "preinstall update: safe mode is not refused (the add-on would be lost)" test $RC = 0; check "  logged as would refuse" has "update: would refuse (lp-safe-on"
+check "  no install report for it" bash -c "! ls '$T'/data/local/tmp/jmk-map-menu/outbox/ | grep -q lp-safe-on"
+car w2 NATIVE 1.17.1 "wrapper=0 safe=0"; upd; pre; check "preinstall update: wrapper off is not refused" test $RC = 0
+car w3 NATIVE; rmdir "$T/data/nemesis/apps/jmk-autoplay"; upd; pre; check "preinstall update: no AutoPlay folder is not refused" test $RC = 0
+car w4 NATIVE; mkdir "$T/data/nemesis/apps/danpung"; upd; pre; check "preinstall update: another projection package is not refused" test $RC = 0
+car w5 NATIVE; stub 'echo "app=HKMC_GPM code=97012354"' 11; upd; pre; check "preinstall update: unknown code 11 is not refused" test $RC = 0; check "  logged with the code" has "app=HKMC_GPM code=97012354"
+car w6 NATIVE 1.16.2; upd; pre; check "preinstall update: old NEMESIS is not refused here" test $RC = 0
+car w7 PATCHABLE; upd; pre; check "preinstall update: the converter still refuses (a hardware fact, not a state)" test $RC = 1
+car w8 NATIVE 1.17.1 "wrapper=1 safe=1"; pre; check "preinstall first install (no mark): safe mode still refused" test $RC = 1
+car w9 NATIVE; stub 'echo "unknown=none"' 0; mkdir "$T/data/nemesis/apps/projection.carplay-aa"; pre; check "preinstall first install: NEMESIS's projection.carplay-aa is not another projection app" test $RC = 0
+# 0.3.20 round: the update is known by the COMMAND (--update in the parent's command line: a direct update from any older version, which left no mark), the mark is read once and only when fresh,
+# and the sentence is the LAST line of every refusal
+car x1 NATIVE 1.17.1 "wrapper=1 safe=1"; echo "nemesis install --update x.zip" > "$T/parent.cmdline"; pre; check "preinstall update by the command (no mark at all): safe mode is not refused" test $RC = 0
+# the real /proc/<pid>/cmdline shape: words separated by NUL (printf '\0'), no newline; the preinstall runs under sh and under mksh (the car's shell)
+for PRE_SH in sh $(command -v mksh); do
+    car xn NATIVE 1.17.1 "wrapper=1 safe=1"; printf 'nemesis\0install\0--update\0/data/local/tmp/x.zip\0' > "$T/parent.cmdline"
+    OUT=$(cd "$PK" && PKG="$PK" JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims $PRE_SH ./scripts/preinstall.sh 2>&1); RC=$?
+    check "preinstall ($PRE_SH): a NUL-separated cmdline with --update is an update (safe mode not refused)" test $RC = 0
+    car xm NATIVE 1.17.1 "wrapper=1 safe=1"; printf 'nemesis\0install\0/data/local/tmp/x.zip\0' > "$T/parent.cmdline"
+    OUT=$(cd "$PK" && PKG="$PK" JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims $PRE_SH ./scripts/preinstall.sh 2>&1); RC=$?
+    check "preinstall ($PRE_SH): a NUL-separated cmdline without --update is a first install (refused)" test $RC = 1
+done
+car x2 NATIVE 1.17.1 "wrapper=1 safe=1"; echo "nemesis install x.zip" > "$T/parent.cmdline"; pre; check "preinstall: a plain install command with no mark is a first install: refused" test $RC = 1
+check "  the sentence is the last line" test "${OUT##*
+}" != "${OUT##*
+*detail:}" -a "$(echo "$OUT" | tail -1 | grep -c 'FAIL: ')" = 1 2>/dev/null
+car x3 NATIVE 1.17.1 "wrapper=1 safe=1"; mkdir -p "$T/data/nemesis"; echo "0.3.19 1" > "$T/data/nemesis/jmk-autoplay-hud.update"; pre; check "preinstall: a STALE mark (a failed update long ago) is not an update: refused" test $RC = 1
+check "  the stale mark is gone" test ! -e "$T/data/nemesis/jmk-autoplay-hud.update"
+car x4 NATIVE 1.17.1 "wrapper=1 safe=1"; upd; pre; check "preinstall: a fresh mark is an update" test $RC = 0
+check "  the mark is consumed (read once)" test ! -e "$T/data/nemesis/jmk-autoplay-hud.update"
+pre; check "  a second install right after it is a first install: refused" test $RC = 1
+car x5 NATIVE; mkdir "$T/data/nemesis/apps/danpung"; pre; check "preinstall first install: another projection package refused, the sentence last" test $RC = 1 -a "$(echo "$OUT" | tail -1 | grep -c 'another phone-projection package')" = 1
+car x6 NATIVE; stub 'echo "app=HKMC_GPM code=97012354"' 11; pre; check "preinstall first install: unknown code refused, the sentence last" test $RC = 1 -a "$(echo "$OUT" | tail -1 | grep -c '확인되지 않은')" = 1
+car x7 NATIVE 1.17.1 "wrapper=1 safe=0"; stub 'echo "unknown=none"' 0; pre; check "preinstall: every passing gate says so in the log" bash -c "grep -c 'gate gate_.*: ok' '$T/data/nemesis/jmk-autoplay-hud.log' | grep -qx 5"
+HS_ANSWER="no answer from hud-ask" HS_RC=1 pfx 1.17.1 "wrapper=1 safe=0"; check "preflight: hud-ask without an answer: the LAST line is the plain sentence (no English, no hud-ask output)" test "$(echo "$OUT" | tail -1)" = "Wireless AutoPlay가 응답하지 않아 설치를 멈췄습니다. 재부팅 뒤 다시 시도하고, 계속되면 설정 › 업데이트의 '기록 보내기'를 눌러 주세요."
+check "  the line before it has the category and the hud-ask text" test "$(echo "$OUT" | tail -2 | head -1)" != "${OUT##*hud-ask-failed}" -a "$(echo "$OUT" | grep -c 'AutoPlay did not answer hud-ask: no answer from hud-ask (exit 1)')" = 1
+pfx 1.17.1 "wrapper=1 safe=1
+/system/app/HKMC_GPM.odex mounted"; check "preflight: safe mode: the last line is the sentence, the detail is one line" test "$(echo "$OUT" | tail -1 | grep -c 'safe mode is on')" = 1 -a "$(echo "$OUT" | grep -c 'HKMC_GPM')" = 0
+cp "$WORK/hud-step.real" "$PK/tools/hud-step"
+check "migrate.meta names the preflight; depends carries the same floor" bash -c "grep -q '^preflight=scripts/preflight.sh' '$here/../package/migrate.meta.in' && grep -q '^depends=\"jmk-autoplay@>=1.0.0,' '$here/../package/NEMESIS.data.in'"
 # NEMESIS refuses the install when a depends item is missing, before any hook or LivePatch step: the order in NEMESIS's own install code (JMK_NEMESIS_SRC = its native/ dir)
 dep=$(grep -E '^depends=' "$here/../package/NEMESIS.data.in")
-check "depends names jmk-autoplay as a plain (needed) item, at 0.6.15 or newer" test -n "$(echo "$dep" | tr ',"' '\n\n' | grep -x 'jmk-autoplay@>=0.6.15')"
+check "depends names jmk-autoplay as a plain (needed) item, at 1.0.0 or newer" test -n "$(echo "$dep" | tr ',"' '\n\n' | grep -x 'jmk-autoplay@>=1.0.0')"
 if [ -f "${JMK_NEMESIS_SRC:-/nonexistent}/pkg.c" ]; then
     order=$(python3 - "$JMK_NEMESIS_SRC/pkg.c" <<'PY'
 import re, sys
@@ -130,7 +213,9 @@ def first(pat, after=0):
 d = first(r'meta_deps_unmet\(&meta')
 r = first(r'return 22;', d) if d >= 0 else -1
 marks = [r'pkg_compat\(&meta', r'lp_check\(&ini', r'zip_extract\(zip', r'lp_prepare\(id, &ini', r'do_fresh_install\(', r'run_named_hook\(&oldini']
-ok = d >= 0 and 0 <= r - d <= 8 and all(first(m, d) > r for m in marks)
+pos = [first(m, d) for m in marks]
+# a step that this NEMESIS version does not have under that call (1.17.2 and newer call lp_prepare inside do_fresh_install) is not judged; the ones that are there come after the refusal, and at least three are
+ok = d >= 0 and 0 <= r - d <= 8 and all(x > r for x in pos if x >= 0) and sum(1 for x in pos if x >= 0) >= 3
 print('ordered' if ok else 'wrong d=%d r=%d' % (d, r))
 PY
 )

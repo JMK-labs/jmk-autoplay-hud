@@ -104,6 +104,7 @@ public final class TurnsOut {
 
     /** GpmNaviTBTManager.updateTBTInfo: the phone's event and side, the display type and direction being sent */
     public static synchronized void aaOut(int event, int side, int display, float dir) {
+        Out.cl("aa", -1, aaFarIcon, display, dir);   // 0.3.21: the record of this update (the cluster turn frame goes out next)
         try {
             line(Turns.aaLine(event, side, aaAngle, aaFarIcon, Turns.aaFarRule(event, aaFarIcon), display, dir,
                     Turns.aaNearRule(aaNearEvent, aaNearOurs)));
@@ -118,6 +119,9 @@ public final class TurnsOut {
     private static volatile boolean factsFailed;
     private static volatile int[] cpFacts;
     private static volatile String cpFarRule = "none", cpNearRule = "none";
+    /** 0.3.20: the facility picture the far icon of this update is (0: none), and the route guidance object of the update (for the cp-pick line) */
+    private static volatile int cpFacIcon;
+    private static volatile Object cpRoute;
 
     /** LeafiaCpStandard.facts (private) of this update, under that class's own lock; null: none */
     private static int[] facts(Object u, Object id, Object c) {
@@ -158,6 +162,8 @@ public final class TurnsOut {
         try {
             int[] f = facts(u, id, c);
             cpFacts = f;
+            cpRoute = c;
+            cpFacIcon = 0;
             cpNearRule = "none";
             if (f == null || f.length < 6 || f[5] == 0) {
                 cpFarRule = "none";
@@ -170,6 +176,7 @@ public final class TurnsOut {
             if (fac != 0) {
                 far = fac;
                 cpFarRule = "facility";
+                cpFacIcon = fac;
             }
             return far;
         } catch (Throwable t) {
@@ -182,6 +189,11 @@ public final class TurnsOut {
     public static int[] cpNear(int[] nativeTurn, int[] facts) {
         try {
             if (facts == null || facts.length < 6) return nativeTurn;
+            int nf = "facility".equals(cpFarRule) ? Turns.nearFacility(cpFacIcon) : 0;   // 0.3.20: the stock overpass / underpass near display, not Leafia's 13 at 45
+            if (nf != 0) {
+                cpNearRule = "near-facility";
+                return new int[] { nf, 0 };
+            }
             String[] why = new String[1];
             int[] r = Turns.cpNear(nativeTurn, facts[0], facts[1], facts[2], facts[3], facts[4] != 0, facts[5], why);
             cpNearRule = why[0];
@@ -194,12 +206,59 @@ public final class TurnsOut {
     /** u.a, before the one updateTBTInfo send: the far icon, the display type and the direction being sent */
     public static void cpSent(int far, int display, float dir) {
         try {
+            int idx = -1;
+            try { Object c = cpRoute; if (c != null) idx = Near.index(c); } catch (Throwable x) { idx = -1; }
+            Out.cl("cp", idx, far, display, dir);   // 0.3.21: the record of this update (the cluster turn frame goes out next)
+        } catch (Throwable t) {
+            // the turn frame goes on
+        }
+        try {
             int[] f = cpFacts;
             if (f != null && f.length >= 6 && f[5] != 0) count(f[0], f[4], f[3]);
+            pick(f, far);
+            Words.sent(far, cpFarRule, display, dir, cpNearRule);   // 0.3.20: the wording test aid (no word file: nothing)
             line(Turns.cpLine(cpFacts, far, cpFarRule, display, dir, cpNearRule));
         } catch (Throwable t) {
             // the turn frame goes on
         }
+    }
+
+    private static int pickIdx = -2, pickType = -2, pickFar = -2, pickWas = -1;
+
+    /**
+     * 0.3.20: one "EVT cp-pick idx= was= n= type= far= hud=" line when the current maneuver index, its type or the far icon changes (numbers only): idx is the first entry of the route
+     * guidance's current maneuver list (bd), was the index before it, n the length of that list; hud: under64 (sendHud sends no id under 64), sent (this update's distance is new: the
+     * HUD list frame goes out again) or same (the stock compares the frame with the last one).
+     */
+    private static synchronized void pick(int[] f, int far) {
+        try {
+            if (f == null || f.length < 6 || f[5] == 0) return;
+            Object c = cpRoute;
+            int idx = -1, n = -1;
+            if (c != null) {
+                try { idx = Near.index(c); } catch (Throwable t) { idx = -1; }
+                n = Near.listLen(c);
+            }
+            if (idx == pickIdx && f[0] == pickType && far == pickFar) return;
+            int was = pickIdx == -2 ? -1 : pickIdx;
+            if (idx != pickIdx) pickWas = was;
+            pickIdx = idx;
+            pickType = f[0];
+            pickFar = far;
+            String hud = far < 64 ? (Out.twin(far) > 0 ? "twin" : "blank") : HudList.pending() ? "sent" : "same";
+            Log.i(TAG, "EVT cp-pick idx=" + idx + " was=" + pickWas + " n=" + n + " type=" + f[0] + " far=" + far + " hud=" + hud + " seq=" + EvtLine.next()
+                    + " pid=" + android.os.Process.myPid());
+        } catch (Throwable t) {
+            // never worth a turn frame
+        }
+    }
+
+    /** the route ended or was reset: the next maneuver is a new one for the cp-pick line */
+    static synchronized void pickForget() {
+        pickIdx = -2;
+        pickType = -2;
+        pickFar = -2;
+        pickWas = -1;
     }
 
     private static volatile Method turnM;

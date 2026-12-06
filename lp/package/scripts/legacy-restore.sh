@@ -33,6 +33,7 @@ STOCK_LIST=$STORE/stock
 APPLIED=$STORE/applied
 ADDED=$STORE/added
 HOLD_FILE=$STORE/stopped
+LEFT_FILE=$STORE/restore-left   # the files a stopped run did not reach (one a line); the next run judges the live files again and goes on, a finished run removes it
 FP_FILE=$STORE/fingerprint
 MADE=$R/data/nemesis/$ID.made
 ARCHIVE=$R/data/nemesis/backups/$ID.stock
@@ -57,6 +58,9 @@ CONV_SUM=badc26bd4c40a1c3e543b733a8ec5028       # the converter library the lega
 APPS="HKMC_GPM HKMC_DiPO Iap2ServerApp HKMC_Navi_ExSL PhoneProjection"
 LIBS="libautoreceiver_infobank.so libCarPlayCore.so libCarPlayAudio.so libCarPlayUtils.so libev6aac.so"
 trap 'rm -rf "$WORK" 2>/dev/null' 0
+# restore mode: a signal (the runner's time limit, a hang-up, a closed output pipe when the runner's wrapper is gone) ends the run through the EXIT trap, which ignores PIPE first (its own log lines must
+# not end it again) and starts the listed apps again before the work folder goes
+[ "$MODE" != restore ] || { trap 'rc=$?; trap "" PIPE; release_apps; rm -rf "$WORK" 2>/dev/null; exit $rc' 0; trap 'exit 70' HUP INT TERM PIPE; }
 
 log() { echo "$1"; mkdir -p "${LOG%/*}" 2>/dev/null; echo "$(date) legacy-restore: $1" >> "$LOG" 2>/dev/null; true; }
 say() { echo "$1"; echo "$(date) legacy-restore: $1" >> "$LOG" 2>/dev/null; true; }
@@ -383,10 +387,12 @@ pkg_enabled() {
     for l in $(pm list packages -e "$1" </dev/null 2>/dev/null); do [ "$l" = "package:$1" ] && return 0; done
     return 1
 }
+# The apps held for the file swap are listed in HOLD_FILE (one package per line, the format of the legacy HUD's own list): the list is written and synced BEFORE the first
+# pm disable, and every way out reads the list back (release_apps): the end of the run, an exit on a signal (the EXIT trap below), the start of the next run, the boot service.
+# Only a package named in the list is ever enabled again, one that was enabled when it was listed; an app the owner disabled is never listed.
 # hold only the apps whose files go back (one log line per app); a file with no known owner stops every app
-HELD=
 hold_apps() {
-    local p f fl unknown=
+    local p f fl unknown= want=
     android_up || { say "no app stopped: Android is not up"; return 0; }
     for f in "$@"; do pkg_of_file "$f" >/dev/null || unknown="$unknown $f"; done
     [ -z "$unknown" ] || say "no known owner app for:$unknown - every app is stopped"
@@ -397,16 +403,31 @@ hold_apps() {
             [ -n "$fl" ] && fl=" ($fl changes)"
         fi
         if [ -z "$fl" ]; then say "not held $p (unchanged)"; continue; fi
+        if has_line "$p" "$HOLD_FILE"; then say "held $p$fl: stopped by an earlier step, stays"; continue; fi
         pkg_enabled "$p" || { say "not held $p (absent, or disabled by the owner)"; continue; }
-        if pm disable "$p" </dev/null >/dev/null 2>&1; then HELD="$HELD $p"; say "held $p$fl: stopped for the file swap"; else say "WARNING: could not stop $p"; fi
+        want="$want $p"; say "to hold $p$fl"
+    done
+    [ -n "$want" ] || return 0
+    mkdir -p "${HOLD_FILE%/*}" 2>/dev/null
+    : >> "$HOLD_FILE" 2>/dev/null || { say "WARNING: cannot record the stopped apps: no app is stopped"; return 0; }
+    for p in $want; do has_line "$p" "$HOLD_FILE" || echo "$p" >> "$HOLD_FILE"; done
+    sync
+    say "hold list written:$want"
+    for p in $want; do
+        if pm disable "$p" </dev/null >/dev/null 2>&1; then say "held $p: stopped for the file swap"; else say "WARNING: could not stop $p"; fi
     done
 }
+# every package in the list is started again; the list is gone when all went well (a failed one stays listed for the next release)
 release_apps() {
-    local p
-    for p in $HELD; do
-        if pm enable "$p" </dev/null >/dev/null 2>&1; then say "started $p again"; else say "WARNING: could not start $p again (pm enable $p)"; FAILED="$FAILED enable:$p"; fi
+    local p list left=
+    [ -f "$HOLD_FILE" ] || return 0
+    android_up || { say "apps stopped by an earlier run stay stopped until Android is up"; return 0; }
+    list=$(cat "$HOLD_FILE" 2>/dev/null)
+    for p in $list; do
+        if pm enable "$p" </dev/null >/dev/null 2>&1; then say "started $p again"; else left="$left $p"; say "WARNING: could not start $p again (pm enable $p)"; FAILED="$FAILED enable:$p"; fi
     done
-    HELD=
+    if [ -z "$left" ]; then rm -f "$HOLD_FILE"; else for p in $left; do echo "$p"; done > "$HOLD_FILE"; fi   # one package per line
+    return 0
 }
 wipe_dalvik() {   # best effort: root without capabilities (over adb) cannot; the boot rebuilds a stale entry
     local d n e
@@ -419,7 +440,54 @@ wipe_dalvik() {   # best effort: root without capabilities (over adb) cannot; th
     return 0
 }
 
+# fsize <file>: its size in bytes (the number just before the date in `ls -l`; toolbox prints "mode owner group size date time name", a host a month name); empty when it cannot be told
+fsize() {
+    local w prev=
+    set -f
+    for w in $(ls -ld "$1" 2>/dev/null); do
+        case "$w" in
+            [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) set +f; echo "$prev"; return 0 ;;
+        esac
+        prev=$w
+    done
+    set +f
+    return 1
+}
+# size_bytes <number with K / M / G and maybe a decimal point: 300.0M, 1.5G, 4096K, 512>: whole bytes (one decimal digit is read); empty when it is not a number
+size_bytes() {
+    local x=$1 u= whole frac= mult=1 d
+    case "$x" in *[KkMmGg]) u=${x#"${x%?}"}; x=${x%?} ;; esac
+    whole=${x%%.*}; case "$x" in *.*) frac=${x#*.}; frac=${frac%"${frac#?}"} ;; esac
+    case "$whole" in ''|*[!0-9]*) return 1 ;; esac
+    case "$frac" in *[!0-9]*) return 1 ;; esac
+    case "$u" in K|k) mult=1024 ;; M|m) mult=1048576 ;; G|g) mult=1073741824 ;; esac
+    d=${frac:-0}
+    echo $((whole * mult + d * mult / 10))
+}
+# sys_free: the bytes /system has left, from `df /system`. The 4.4 toolbox prints a table (header "Filesystem Size Used Free Blksize", then one line: the 4th column is Free, "300.0M"); an older form says
+# "221M available". Empty when neither is there.
+sys_free() {
+    local l w prev= hdr= out
+    out=$(df "$R/system" 2>/dev/null)
+    while IFS= read -r l || [ -n "$l" ]; do
+        case "$l" in
+            *available*) prev=; for w in $l; do case "$w" in available|available,) size_bytes "$prev"; return $? ;; esac; prev=$w; done ;;
+        esac
+    done <<EOT
+$out
+EOT
+    while IFS= read -r l || [ -n "$l" ]; do
+        if [ -n "$hdr" ]; then set -f; set -- $l; set +f; [ -n "$4" ] || return 1; size_bytes "$4"; return $?; fi
+        case "$l" in *Filesystem*Free*) hdr=1 ;; esac
+    done <<EOT
+$out
+EOT
+    return 1
+}
+
 # ---------------------------------------------------------------- main
+# a list left by an earlier run that died between the hold and the release: those apps are started again first (restore mode only; --check and --verify write nothing)
+if [ "$MODE" = restore ] && [ -f "$HOLD_FILE" ]; then say "apps left stopped by an earlier run: starting them again"; release_apps; fi
 judge
 if [ "$MODE" != restore ]; then
     if [ -z "$TODO" ] && [ -z "$BAD" ]; then echo "legacy-restore: stock (${N_OK} stock, ${N_FOREIGN} foreign)"; exit 0; fi
@@ -432,13 +500,32 @@ if [ -z "$TODO" ] && [ -z "$BAD" ]; then
 fi
 FAILED=
 if [ -n "$BAD" ]; then
-    say "FAIL: not put back:$BAD - the runner refuses this car"
-    echo "legacy-restore: failed: cannot put back:$BAD"
-    exit 1
+    # exit 21 (the runner reads it as a refusal, not as a failure to try again): nothing was written, the legacy HUD stays as it is
+    say "FAIL: not put back:$BAD - no stock copy proves out (the backup is missing or damaged): the runner refuses this car"
+    echo "legacy-restore: 순정 파일의 백업이 없거나 손상돼 예전 HUD를 되돌릴 수 없습니다. 아무것도 바꾸지 않았고 예전 HUD는 그대로입니다. 설정 › 업데이트의 '기록 보내기'를 눌러 알려 주세요."
+    exit 21
 fi
 system_writable || { echo "legacy-restore: failed: /system is read-only and NEMESIS could not make it writable"; exit 70; }
+# room first: a file is written beside the old one and renamed, so the largest stock copy must fit in what /system has left (df is read when it says "available"; unreadable = not judged)
+need=0
+for f in $TODO; do
+    case "$f" in libev6aac.so) continue ;; esac
+    if dv=$(derived_get "$f"); then src=${dv#*@}; else s=$(stock_md5 "$f"); src=$(stock_copy "$f" "$s"); fi
+    [ -n "$src" ] || continue
+    z=$(fsize "$src"); case "$z" in ''|*[!0-9]*) continue ;; esac
+    [ "$z" -le "$need" ] || need=$z
+done
+free=$(sys_free)
+case "$free" in ''|*[!0-9]*) say "free room in /system: not readable, not judged" ;; *)
+    say "free room in /system: $free bytes; the largest file to put back: $need bytes"
+    if [ "$free" -lt $((need + 1048576)) ]; then
+        say "FAIL: not enough room in /system"
+        echo "legacy-restore: /system에 빈 공간이 부족해 되돌리지 않았습니다 (필요 $((need + 1048576)) 바이트, 남음 $free 바이트). 아무것도 바꾸지 않았습니다. 공간을 확보한 뒤 다시 시도하세요."
+        exit 1
+    fi ;;
+esac
 hold_apps $TODO
-names=
+names=; STOPPED=
 for f in $TODO; do
     case "$f" in
         libev6aac.so)
@@ -450,9 +537,10 @@ for f in $TODO; do
                 say "restored $f (stock $s)"
                 case "$f" in *.apk) names="$names ${f%.apk}" ;; esac
             else
-                say "FAIL: could not put back $f"; FAILED="$FAILED $f"
+                say "FAIL: could not put back $f: stopping here (what was put back stays; the rest is listed in $LEFT_FILE; run again to go on)"; FAILED="$FAILED $f"; STOPPED=1
             fi ;;
     esac
+    [ -z "$STOPPED" ] || break
 done
 wipe_dalvik "$names"
 release_apps
@@ -461,8 +549,10 @@ rm -rf "$WORK" 2>/dev/null
 # the verification: every file stock (or foreign), nothing left to put back
 judge >/dev/null
 if [ -n "$FAILED" ] || [ -n "$TODO" ] || [ -n "$BAD" ]; then
-    echo "legacy-restore: failed:${FAILED:- }still ours:${TODO:- none}; not stock:${BAD:- none}"
+    mkdir -p "${LEFT_FILE%/*}" 2>/dev/null; for f in $TODO; do echo "$f"; done > "$LEFT_FILE" 2>/dev/null
+    echo "legacy-restore: failed:${FAILED:- }still ours:${TODO:- none}; not stock:${BAD:- none}${STOPPED:+; stopped at the first file that did not go back, the rest is in $LEFT_FILE: run again to go on}"
     exit 1
 fi
+rm -f "$LEFT_FILE" 2>/dev/null
 echo "legacy-restore: restored; every file is stock (${N_OK} stock, ${N_FOREIGN} foreign)"
 exit 0

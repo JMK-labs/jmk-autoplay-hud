@@ -6,6 +6,8 @@
 . ./scripts/lp-status.sh
 PKG=$(cd "$PKG" && pwd)
 log "postinstall $ID $VER (LivePatch)"
+rm -f "$UPDATE_MARK"   # the update is through (the old version's preuninstall left it for our preinstall)
+release_stopped
 mkdir -p "$STORE" 2>/dev/null
 : > "$STORE/installed"
 boot_token > "$BOOT_FILE" 2>/dev/null
@@ -15,4 +17,5 @@ case "$STATE" in active|reboot|"") ST=reboot ;; esac   # just installed: the mou
 write_status "$ST" "$REASON"
 log "postinstall: state=$ST set=${PROFILE:-none}${REASON:+ ($REASON)} - reboot to apply"
 case "$STATE" in active|reboot|"") apply_config "$PROFILE" force ;; esac
+sync
 exit 0

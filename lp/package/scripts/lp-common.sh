@@ -37,21 +37,47 @@ report() {
     mv "$tmp" "$box/$ID-install-$1.json" && echo "$VER $1" >> "$REPORTED"
     return 0
 }
-pkg_installed() { [ -d "$R/data/nemesis/apps/$1" ] || [ -d "$R/data/nemesis/packages/$1" ]; }
-other_projection() {
-    local d id
-    for d in "$R"/data/nemesis/apps/* "$R"/data/nemesis/packages/*; do
-        [ -d "$d" ] || continue
-        id=${d##*/}
-        case "$id" in
-            jmk-*|jmk.*) ;;
-            wireless.*|*projection*|*carplay*|*androidauto*|*leafia*|*evergreen*|danpung*|aa.usbwifi|*.tbt|*.tbt.*)
-                echo "$id"; return 0 ;;
-        esac
+# The apps a migration run stopped are listed in STORE/stopped (written and synced before the first one was stopped: scripts/legacy-restore.sh). A list that is still there means the
+# run ended without its release: those apps are started again and the list goes (a package that fails to start stays listed). Only listed packages are touched; nothing without Android up.
+HOLD_FILE=$STORE/stopped
+release_stopped() {
+    local p list left=
+    [ -f "$HOLD_FILE" ] || return 0
+    [ "$(getprop sys.boot_completed)" = 1 ] || { log "stopped apps are listed; they are started again once Android is up"; return 0; }
+    list=$(cat "$HOLD_FILE" 2>/dev/null)
+    for p in $list; do
+        if pm enable "$p" </dev/null >/dev/null 2>&1; then log "started $p again (it was left stopped by an earlier run)"; else left="$left $p"; log "WARNING: could not start $p again (pm enable $p)"; fi
     done
-    for d in "$R"/data/hmgapi/mods/*; do
-        [ -d "$d" ] || continue
-        case "${d##*/}" in *wireless*|*carplay*|*projection*|*tbt*) echo "HMG-API mod ${d##*/}"; return 0 ;; esac
-    done
-    return 1
+    if [ -z "$left" ]; then rm -f "$HOLD_FILE"; else for p in $left; do echo "$p"; done > "$HOLD_FILE"; fi   # one package per line
+    return 0
+}
+# An UPDATE is `nemesis install --update`: NEMESIS runs the OLD version's preuninstall, removes it, and only then runs the new version's preinstall. The old preuninstall leaves this mark so the
+# new preinstall knows it is an update: a refusal there would leave NO version (the preflight, run by MAP before anything is removed, asked the same questions).
+UPDATE_MARK=$R/data/nemesis/$ID.update
+# is_update_cmd: the command that started this hook is `nemesis install --update` (the word --update in the parent's command line; works for an update FROM any older version).
+# /proc/<pid>/cmdline is NUL-separated: grep reads the file as it is (a shell's command substitution drops the NULs and glues the words together), and the word is found as a part of the text.
+is_update_cmd() {
+    local f
+    if [ -n "$R" ]; then f=$R/parent.cmdline; else f=/proc/$PPID/cmdline; fi
+    [ -r "$f" ] || return 1
+    grep -q -e '--update' "$f" 2>/dev/null
+}
+# fresh_update_mark: the mark the old preuninstall leaves ("<version> <epoch>") and it is not older than 15 minutes (a failed update's mark is not an update)
+fresh_update_mark() {
+    local v t now
+    [ -f "$UPDATE_MARK" ] || return 1
+    read -r v t < "$UPDATE_MARK" 2>/dev/null
+    case "$t" in ''|*[!0-9]*) return 1 ;; esac
+    now=$(date +%s)
+    case "$now" in ''|*[!0-9]*) return 1 ;; esac
+    [ $((now - t)) -ge 0 ] && [ $((now - t)) -le 900 ]
+}
+# real_uninstall: not the old package's uninstall step inside an update. The parent (nemesis) says "uninstall": real, whatever is staged; our package staged: an update; neither (or unreadable): real.
+real_uninstall() {
+    local f st l
+    if [ -n "$R" ]; then f=$R/parent.cmdline; else f=/proc/$PPID/cmdline; fi
+    if [ -r "$f" ] && grep -q uninstall "$f" 2>/dev/null; then return 0; fi
+    st=$R/data/local/tmp/nemesis/stage/$ID/NEMESIS.data
+    if [ -f "$st" ]; then while IFS= read -r l || [ -n "$l" ]; do [ "$l" = "id=$ID" ] && return 1; done < "$st"; fi
+    return 0
 }

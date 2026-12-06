@@ -47,6 +47,14 @@ TOP_FILES = ('LICENSE', 'NOTICE.md', 'README.md', 'src/jmkhud/CodeSum.java', 'sr
              # 0.2.2: Android Auto guidance is not switched off by silence (guide.sh), the length of the texts handed to the cluster goes into
              # the log (textlog.sh)
              'src/tbt/guide.py', 'src/tbt/guide.sh', 'src/tbt/textlog.py', 'src/tbt/textlog.sh', 'src/tbt/com/jmk/hud/TextLog.java',
+             # 0.3.20: the HUD list frame sent again for a new distance (the hook of hudlist.py; Near tells it the distance)
+             'src/tbt/bar/com/jmk/hud/HudList.java', 'src/tbt/hudlist.py',
+             # 0.3.20: the maneuver index rule and the maneuver message lines (the hook of idxhook.py)
+             'src/tbt/com/jmk/hud/Idx.java', 'src/tbt/idxhook.py',
+             # 0.3.20: the wording test aid (a word file the tester puts on the unit; no word list in the source)
+             'src/tbt/bar/com/jmk/hud/Words.java',
+             # 0.3.21: one decision per update, one emit for both units (the frame record, rule C, the HUD twin / blank, one text), its hooks and the reference check of a built result
+             'src/tbt/bar/com/jmk/hud/Out.java', 'src/tbt/out.py', 'src/tbt/linkcheck.py', 'src/tbt/c47.sh',
              # 0.2.4: CarPlay guidance not ended by silence, each blank of the cluster's turn-by-turn named in the log (cpend.sh)
              'src/tbt/cpend.py', 'src/tbt/cpend.sh', 'src/tbt/evt.py', 'src/tbt/evt.sh', 'src/tbt/com/jmk/hud/EndLog.java', 'src/tbt/com/jmk/hud/Evt.java', 'src/tbt/com/jmk/hud/Keep.java',
              # 0.2.6: wireless CarPlay keeps the phone's Bluetooth connected (btkeep.sh)
@@ -76,9 +84,9 @@ FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '0.3.19'    # this build's version
+LP_VERSION = '0.5.0'    # this build's version (the work called 0.3.22 ships under 0.5.0: the floor of AutoPlay is 1.0.0)
 LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
-VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
+VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(\.\d+)?$')   # 0.3.20: a test build may carry a fourth number (0.3.19.1); a release has three
 
 
 def recipe_lib(rid):
@@ -144,8 +152,15 @@ def car_code_gate(entries):
 def main():
     data = (PKG / 'NEMESIS.data.in').read_text(encoding='utf-8')
     ver = os.environ.get('JMK_LP_VERSION', LP_VERSION)
+    ap_floor = os.environ.get('JMK_LP_AP_FLOOR')   # a TEST build only: the AutoPlay test build it is tried with (0.6.17.5) is below the release floor in depends
+    if ap_floor:
+        if '--release' in sys.argv[1:] or not re.match(r'^\d+(\.\d+)+$', ap_floor):
+            raise SystemExit('JMK_LP_AP_FLOOR is for test builds and a plain version')
+        data = re.sub(r'jmk-autoplay@>=[0-9.]+', 'jmk-autoplay@>=' + ap_floor, data)
     if not VERSION_RE.match(ver):
         raise SystemExit('version %r' % ver)
+    if '--release' in sys.argv[1:] and not re.match(r'^\d+\.\d+\.\d+$', ver):
+        raise SystemExit('a release has three version numbers, not %r (the fourth number is for a test build)' % ver)
     tg = targets()
     sect = sections(tg)
     entries = {}

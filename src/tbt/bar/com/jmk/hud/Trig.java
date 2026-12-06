@@ -15,7 +15,7 @@ import java.util.HashSet;
  *   frozen      the raw distance and the maneuver unchanged for s=30 while the speed is at least kmh=30, the maneuver within m=3000 (a far one is updated slowly)
  *   stuck-near  the last distance at most m=30 and nothing new for s=12 while the speed is at least kmh=15 (a passed maneuver the phone does not replace)
  *   jump        the same maneuver with the distance up by more than m=500 from a last distance above last=50 m (0.3.10; a rise from less is the next maneuver of the same kind), or the CarPlay maneuver index going backwards
- *   reuse       (0.3.10) CarPlay: the distance up by more than m=500 from a last distance of 50 m or less with the SAME maneuver index: the phone reused the index for the next maneuver
+ *   step        (0.3.10 as "reuse"; renamed 0.3.20) CarPlay: the distance up by more than m=500 from a last distance of 50 m or less with the SAME maneuver index: the passed maneuver is replaced by the next one (the normal step; 0.3.20 data: the phone does not reuse the index, the new index and the new distance arrive in two updates)
  *   type-unknown a maneuver type or event that has no token (the raw number is in the line), once per number and run
  *   end-moving  the guidance ended without the session ending (5 s), at speed of at least kmh=15, not after an arrival or within 100 m of the maneuver
  *   flicker     the guidance starting n=4 times within s=60
@@ -126,6 +126,16 @@ final class Trig {
         }
     }
 
+    /** 0.3.22: the lead of the lane hold in ms (slot l's eighth field, the wait when it is not given); 0 without slot l */
+    static int laneLead() {
+        try {
+            Vals.L l = Vals.l();
+            return l == null ? 0 : l.lead;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
     /** the lane hold of the display is on (slot l); without the slot the hold is only observed (not at all) */
     static boolean laneHoldOn() {
         Vals.L l = Vals.l();
@@ -177,12 +187,12 @@ final class Trig {
                 boolean up = raw >= 0 && lastRaw >= 0 && key == lastKey && (idx < 0 || idx == lastIdx) && raw > lastRaw + jm;
                 // 0.3.10 (server audit 2026-11-30: 36 of 44 jump lines had last <= 50 m): a rise from a few metres is the passed maneuver being replaced by the next one of the same
                 // kind, not a jump: no line. Only a rise from a longer distance is a jump. On CarPlay a small last with the SAME index is the phone reusing the maneuver index for the
-                // next maneuver (the display then shows the new distance with the old maneuver): its own reason "reuse".
+                // next maneuver (the display then shows the new distance with the old maneuver): its own reason "step" (0.3.10 to 0.3.19: "reuse").
                 int jl = num("jump", "last", JUMP_LAST_M, 0, 20000);
                 boolean small = lastRaw <= jl;
                 String extra = "m=" + raw + " last=" + lastRaw + (idx >= 0 ? " idx=" + idx + " was=" + lastIdx : "");
                 if (back || (up && !small)) fire("jump", p, (t - changeAt) / 1000L, extra);
-                else if (up && idx >= 0) fire("reuse", p, (t - changeAt) / 1000L, extra);
+                else if (up && idx >= 0) fire("step", p, (t - changeAt) / 1000L, extra);
             }
             proj = p;
             kind = k;

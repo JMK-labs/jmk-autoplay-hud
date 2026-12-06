@@ -1,0 +1,551 @@
+package com.jmk.hud;
+
+import android.util.Log;
+
+import com.hkmc.cluster.NavigationCluster;
+
+/**
+ * jmk-autoplay-hud 0.3.21 (AGPL-3.0, as this package; JMK's own code). The cluster and the HUD show the same thing at every moment: one decision per update, and the outputs
+ * of that update (the cluster's road name and turn frame, the HUD list frame, the HUD distance) are made from it in the stock order, nowhere else. In the HKMC_GPM build (Android Auto)
+ * and the DiPO bridge build (CarPlay); the turn-by-turn-only DiPO builds and the V040 DiPO builds do not carry it.
+ *
+ * What it decides
+ *   1. Android Auto distance rule C ({@link #aaDecide}, called by Near.aa before any state of the update is touched; the hook after LeafiaTurn.standard asks {@link #aaGo} and drops the
+ *      whole update when the answer is no: neither the cluster nor the HUD ever sees a rejected update). A series is one maneuver (event and side) whose distance falls with the speed:
+ *      a new distance more than 150 m + half the distance travelled away from (last accepted - speed x elapsed) is suspect; it is accepted only when a later update confirms the same
+ *      series. Two series that both keep coming (the phone alternating two maneuvers): the nearer is shown. No speed reading: the rule is off (every update goes out).
+ *   2. A picture under 64 for the HUD ({@link #hudPic}): the HUD list frame takes ids of 64 and more only. 3 (the Android Auto arrival flag) has the HUD twin 112; any other id under 64 blanks
+ *      the HUD list (once), so the HUD never keeps the turn before.
+ *   3. The road text of the HUD list frame ({@link #hudText}) is the cluster's own text of the same road name (the turn word in front when the word switch is on; one rule for both: the
+ *      word and the name together fit 39 characters, the length the HUD frame takes, else the name alone).
+ *   4. Android Auto's road name goes to the cluster only with an accepted update ({@link #aaName} keeps it, {@link #aaNameSend} sends it in the update).
+ *
+ * The frame record and the four checks: one record per update (the cluster turn frame opens it, {@link #cl}; the HUD list frame and the HUD distance close it, {@link #close}); a check
+ * that fails is counted, never "fixed" by a one-sided send:
+ *   dir     the direction class (left / right) of the far id and of the near layout differ
+ *   hudpic  the cluster got a picture and the HUD list got nothing (no frame, no "same", no blank)
+ *   text    the text on the HUD differs from the cluster's text of the update
+ *   end     an end cleared one unit and not the other ({@link #end})
+ * Lines (tag JMKHUD, numbers only, never a text):
+ *   EVT out proj= idx= far= near=<type@dir|none> m= txt=<len>/<16-bit sum> hudtxt=<len>/<sum> cl=sent hud=<sent|same|twin|blank|none> mis=<dir,hudpic,text|-> seq pid
+ *       when anything but the metres changed, or a check failed (at most 200 lines in 5 minutes)
+ *   EVT out-c res=<reject|late> m= exp= dev= tol= kmh= n= seq pid      rule C (at most 60 lines in 5 minutes; every one is counted)
+ *   EVT out-end proj= why= cl=<cleared|kept|none> hud=<blank|none> seq pid
+ *   EVT out-sum proj= frames= dir= hudpic= text= end= rej= late= seq pid   at each end and every 500 frames: the settings service adds these up per day ("hud out checks")
+ * persist.gen5w.hud.textdump=1 (the tester's own car): one line to the log tag JMKTXT (never uploaded) with the exact text sent to each unit, when it changes.
+ *
+ * No timer, no thread: everything happens in the update that calls it. Every entry is inside try / catch Throwable: a failure gives the stock behaviour back.
+ */
+public final class Out {
+    private static final String TAG = "JMKHUD";
+    /** the longest text the HUD list frame takes (78 bytes of UTF-16) and the longest joined text for both units */
+    static final int HUD_CHARS = 39;
+    /** rule C: the fixed part of the tolerance (m) and the share of the distance travelled */
+    static final int TOL_M = 150;
+    static final int TOL_PCT = 50;
+    /** rule C: the accepted series counts as still coming when it had an update within this many updates */
+    static final int ALIVE_N = 3;
+    static final int SUM_EVERY = 500;
+    static final int LOGS_MAX = 200, REJ_LOGS_MAX = 60;
+    static final long LOG_WINDOW_MS = 300000L;
+    /** the HUD twins of cluster-only ids: 3 (arrival flag) -> 112 (destination) */
+    static final int[][] TWINS = { { 3, 112 } };
+
+    /** tests: lines go here instead of the log (null: the log) */
+    static StringBuilder sink;
+
+    private Out() { }
+
+    // ------------------------------------------------------------------------------------------------ rule C (Android Auto)
+    static final class Track {
+        int key = Integer.MIN_VALUE, m = -1, hits;
+        long t;
+        int firstSeq, lastSeq, prevSeq;
+
+        boolean valid() { return m >= 0; }
+    }
+
+    /** the series followed: the one shown (acc) and up to two others (a mixed update parks in a slot of its own and does not push out a real series) */
+    private static final Track[] TR = { new Track(), new Track(), new Track() };
+    private static int acc = -1, seqC;
+    /** the verdict of the update being handled: 1 accept, 0 reject, -1 none asked */
+    private static int verdict = -1;
+    /** the maneuver (event and side) of the update being handled */
+    private static int curKey = Integer.MIN_VALUE;
+    private static boolean noSpeedLogged;
+    static int nRej, nLate;
+
+    /** the expected metres of a track now, and whether m fits it: [0] expected, [1] deviation, [2] tolerance */
+    static long[] fit(Track tr, int m, long t, double v) {
+        long dt = Math.max(0L, t - tr.t);
+        double trav = v * dt / 1000.0;
+        long exp = Math.round(tr.m - trav);
+        long dev = Math.abs(m - exp);
+        long tol = Math.round(TOL_M + trav * TOL_PCT / 100.0);
+        return new long[] { exp, dev, tol };
+    }
+
+    private static void take(Track tr, int key, int m, long t) {
+        if (tr.key != key || !tr.valid()) { tr.hits = 0; tr.firstSeq = seqC; tr.lastSeq = seqC; }
+        tr.key = key;
+        tr.m = m;
+        tr.t = t;
+        tr.hits++;
+        tr.prevSeq = tr.lastSeq;
+        tr.lastSeq = seqC;
+    }
+
+    private static void clear() {
+        for (int i = 0; i < TR.length; i++) TR[i] = new Track();
+    }
+
+    /**
+     * Near.aa, first: the update's event and side (one maneuver), its metres (>= 0), the time (ms). true: the update goes out; false: dropped (Near, the bar, the guide line and the
+     * triggers do not see it, and {@link #aaGo} drops the outputs).
+     */
+    public static synchronized boolean aaDecide(int event, int side, int meters, long t) {
+        try {
+            curKey = event * 16 + side;
+            boolean ok = decide(curKey, meters, t, Trig.env.kmh());
+            verdict = ok ? 1 : 0;
+            return ok;
+        } catch (Throwable x) {
+            Trig.err("out-c", x);
+            verdict = 1;
+            return true;
+        }
+    }
+
+    /**
+     * The rule itself (the JVM tests and the replay call it): key = the maneuver, kmh < 0 = no speed reading.
+     *   the shown series fits (same maneuver, |m - (last - speed x elapsed)| <= 150 m + 50 % of the distance travelled)   -> out
+     *   another followed series fits: its count goes up; it is shown (out) when it has two updates and either the shown one is no longer coming (none of its updates since that
+     *     series began, or none within the last ALIVE_N updates, or its own projection is 0 m or less: passed) or it is the nearer one and its last two updates were within ALIVE_N
+     *     updates of each other (both really keep coming); else dropped
+     *   no series fits: a new series is followed (in the slot of the stalest other one), this update dropped
+     */
+    static synchronized boolean decide(int key, int m, long t, int kmh) {
+        seqC++;
+        if (kmh < 0) {   // no speed reading: the rule is off (nothing guessed)
+            if (!noSpeedLogged) { noSpeedLogged = true; log("Out: no speed reading, rule C off for now"); }
+            clear();
+            acc = 0;
+            take(TR[0], key, m, t);
+            return true;
+        }
+        if (noSpeedLogged) { noSpeedLogged = false; log("Out: speed reading back, rule C on"); }
+        double v = kmh / 3.6;
+        if (acc < 0 || !TR[acc].valid()) {
+            clear();
+            acc = 0;
+            take(TR[0], key, m, t);
+            return true;
+        }
+        Track a = TR[acc];
+        int best = -1;
+        long bestDev = Long.MAX_VALUE;
+        long[] bestFit = null;
+        for (int i = 0; i < TR.length; i++) {
+            Track tr = TR[i];
+            if (!tr.valid() || tr.key != key) continue;
+            long[] f = fit(tr, m, t, v);
+            if (f[1] <= f[2] && (f[1] < bestDev || (f[1] == bestDev && i == acc))) { best = i; bestDev = f[1]; bestFit = f; }
+        }
+        if (best == acc) {
+            take(a, key, m, t);
+            return true;
+        }
+        if (best >= 0) {
+            Track o = TR[best];
+            take(o, key, m, t);
+            long[] now = fit(a, a.m, t, v);
+            boolean coming = a.lastSeq > o.firstSeq && a.lastSeq >= seqC - ALIVE_N && now[0] > 0;
+            boolean both = o.lastSeq - o.prevSeq <= ALIVE_N;
+            if (o.hits >= 2 && (!coming || (both && m < now[0]))) {
+                int late = o.hits - 1;
+                nLate += late;
+                acc = best;
+                rej("late", m, bestFit, kmh, late);
+                return true;
+            }
+            nRej++;
+            rej("reject", m, bestFit, kmh, o.hits);
+            return false;
+        }
+        // fits no series: a new one, in the slot of the stalest series that is not shown
+        int slot = -1;
+        for (int i = 0; i < TR.length; i++) if (i != acc && (slot < 0 || !TR[i].valid() || (TR[slot].valid() && TR[i].lastSeq < TR[slot].lastSeq))) slot = i;
+        Track n = new Track();
+        TR[slot] = n;
+        take(n, key, m, t);
+        nRej++;
+        rej("reject", m, a.key == key ? fit(a, m, t, v) : null, kmh, 1);
+        return false;
+    }
+
+    /** GpmNaviTBTManager.updateTBTInfo, after LeafiaTurn.standard: false = this update is dropped as a whole (no road name, no turn frame, no HUD list, no HUD distance) */
+    public static synchronized boolean aaGo() {
+        int v = verdict;
+        verdict = -1;
+        if (v == 0) {
+            // 0.3.22: the road name of a dropped update does not go out with it, but it is not lost: the cluster must not keep the old road with the new picture. It waits with its maneuver
+            // and goes out with the first accepted update of that maneuver (a distance update carries no name of its own)
+            if (aaPending != null) { carry = aaPending; carryRaw = pendRaw; carryText = pendText; carryKey = curKey; }
+            aaPending = null;
+            dropped = true;
+            return false;
+        }
+        dropped = false;
+        return true;
+    }
+
+    /** Android Auto's guidance ended or its turn memory was reset (Near.aaForget) */
+    public static synchronized void aaReset() {
+        clear();
+        acc = -1;
+        verdict = -1;
+        aaPending = null;
+        carry = null;
+        pendRaw = null;
+    }
+
+    private static long rejWindow;
+    private static int rejLogs;
+
+    private static void rej(String res, int m, long[] f, int kmh, int n) {
+        long now = Trig.now();
+        if (now - rejWindow >= LOG_WINDOW_MS) { rejWindow = now; rejLogs = 0; }
+        if (rejLogs >= REJ_LOGS_MAX) return;
+        rejLogs++;
+        line("EVT out-c res=" + res + " m=" + m + (f != null ? " exp=" + f[0] + " dev=" + f[1] + " tol=" + f[2] : "") + " kmh=" + kmh + " n=" + n);
+    }
+
+    // ------------------------------------------------------------------------------------------------ the road name of Android Auto
+    private static String aaPending, pendRaw, pendText;
+    /** a road name that waits for an accepted update of its maneuver (with the text the cluster gets for it) */
+    private static String carry, carryRaw, carryText;
+    private static int carryKey;
+    /** the last {@link #aaGo} dropped its update (nothing goes out with it) */
+    private static boolean dropped;
+
+    /** GpmNaviTBTManager.updateTPCrossroadName (its whole body now): the joined text waits for the update's decision */
+    public static synchronized void aaName(String text) {
+        aaPending = text;
+    }
+
+    /** GpmNaviTBTManager.updateTBTInfo, after an accepted decision: the waiting road name goes to the cluster first (the stock order: name, turn frame, HUD list, HUD distance) */
+    public static void aaNameSend(Object cluster) {
+        String s;
+        synchronized (Out.class) {
+            s = aaPending;
+            if (dropped) return;
+            String raw = pendRaw, txt = pendText;
+            aaPending = null;
+            if (s == null && carry != null && carryKey == curKey) { s = carry; raw = carryRaw; txt = carryText; }
+            carry = null;   // a name of its own replaces the waiting one; an update of another maneuver drops it
+            if (s != null) { clRaw = raw; clText = txt; }   // the HUD list frame of this update gets the text of the name that went out
+        }
+        if (s == null || !(cluster instanceof NavigationCluster)) return;
+        try {
+            NavigationCluster.CrossroadName c = new NavigationCluster.CrossroadName();
+            TextLog.cross(s);
+            c.name = s;
+            ((NavigationCluster) cluster).updateTPCrossroadName(c);
+        } catch (Throwable x) {
+            Trig.err("out-name", x);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ the texts
+    private static String clRaw, clText, hudLast;
+
+    /** Word.aa: the same for Android Auto; the text counts as "the cluster's" only when the name goes out with an accepted update ({@link #aaNameSend}) */
+    static synchronized String clTextAa(String raw, String text) {
+        pendRaw = raw;
+        pendText = text;
+        return text;
+    }
+
+    /** Word.cp: the road name as the phone gave it and the text the cluster gets for it (returned as it came) */
+    static synchronized String clText(String raw, String text) {
+        clRaw = raw;
+        clText = text;
+        return text;
+    }
+
+    /** sendHud / sendHudList: the road text of the HUD list frame: the cluster's text of the same name (one text for both units), else the name as it came */
+    public static synchronized String hudText(String raw) {
+        try {
+            if (raw != null && raw.equals(clRaw) && clText != null && clText.length() <= HUD_CHARS) return clText;
+            return raw;
+        } catch (Throwable x) {
+            return raw;
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ the HUD picture
+    /**
+     * sendHud / sendHudList, first: the id the HUD list frame gets (>= 64), or -1: nothing for the HUD this update. Under 64: the twin when there is one; else the HUD list is blanked
+     * (once: lastType != -1 means a frame is on the HUD) and the caller sets its "last frame" to -1, so the next picture goes out whatever it is.
+     */
+    public static int hudPic(Object cluster, int far, int lastType) {
+        try {
+            if (far >= 64) return far;
+            for (int[] tw : TWINS) if (tw[0] == far) { note("twin"); return tw[1]; }
+            if (lastType != -1 && cluster instanceof NavigationCluster) {
+                byte[] list = new byte[2];
+                list[0] = (byte) 0xf2;
+                ((NavigationCluster) cluster).updateTPTurnListNew(list);
+                ((NavigationCluster) cluster).updateTPTurnListNew(list);
+            }
+            note("blank");
+            synchronized (Out.class) { hudLast = null; }
+            return -1;
+        } catch (Throwable x) {
+            Trig.err("out-pic", x);
+            return far >= 64 ? far : -1;
+        }
+    }
+
+    /** the HUD twin of a cluster-only id, 0: none */
+    static int twin(int far) {
+        for (int[] tw : TWINS) if (tw[0] == far) return tw[1];
+        return 0;
+    }
+
+    /** sendHud / sendHudList: the stock "same as the last frame" test held the frame back */
+    public static void hudSame() {
+        note("same");
+    }
+
+    /** sendHud / sendHudList: the frame goes out with this text */
+    public static void hudSent(String text) {
+        synchronized (Out.class) {
+            hudLast = text;
+            if (!"twin".equals(hudState)) hudState = "sent";
+        }
+    }
+
+    private static synchronized void note(String s) {
+        hudState = s;
+    }
+
+    // ------------------------------------------------------------------------------------------------ the frame record
+    private static String fProj;
+    private static int fIdx = -1, fFar, fNear, fM = -1;
+    private static float fDir;
+    private static String hudState = "none";
+    private static boolean open;
+    private static String lastKey = "";
+    private static long logWindow;
+    private static int logs;
+    private static String dumpLast = "";
+    /** per projection: frames, dir, hudpic, text, end */
+    private static final int[][] CNT = new int[2][5];
+
+    /** Near.aa / Near.cp: the metres of the update (for the record only) */
+    static synchronized void metres(int m) {
+        fM = m;
+    }
+
+    /** TurnsOut.aaOut / cpSent, just before the cluster turn frame: a new record (proj aa / cp, the maneuver index or -1, the far id, the display type and direction the cluster gets) */
+    static synchronized void cl(String proj, int idx, int far, int display, float dir) {
+        try {
+            fProj = proj;
+            fIdx = idx;
+            fFar = far;
+            fNear = display;
+            fDir = dir;
+            hudState = "none";
+            open = true;
+        } catch (Throwable x) {
+            // never worth a frame
+        }
+    }
+
+    /** sendHudDist, first (after the HUD list frame of the update): the record is complete */
+    public static void close() {
+        try {
+            String l = null, dump = null;
+            synchronized (Out.class) {
+                if (!open) return;
+                open = false;
+                int p = "aa".equals(fProj) ? 0 : 1;
+                boolean pic = fNear > 0 && fNear != 8;   // 8: the cluster's "no icon"
+                StringBuilder mis = new StringBuilder();
+                if (dirMiss(fFar, fNear, fDir)) { CNT[p][1]++; mis.append("dir"); }
+                if (pic && "none".equals(hudState)) { CNT[p][2]++; mis.append(mis.length() > 0 ? "," : "").append("hudpic"); }
+                boolean hudHas = "sent".equals(hudState) || "same".equals(hudState) || "twin".equals(hudState);
+                String shown = hudLast == null ? null : hudLast.length() > HUD_CHARS ? hudLast.substring(0, HUD_CHARS) : hudLast;
+                if (hudHas && clText != null && shown != null && !shown.equals(clText)) { CNT[p][3]++; mis.append(mis.length() > 0 ? "," : "").append("text"); }
+                CNT[p][0]++;
+                String near = fNear < 64 && fNear != fFar && fNear > 0 ? fNear + "@" + num(fDir) : "none";
+                String hudClass = "sent".equals(hudState) || "same".equals(hudState) ? "pic" : hudState;
+                String key = fProj + fIdx + "|" + fFar + "|" + near + "|" + sum(clText) + "|" + sum(shown) + "|" + hudClass + "|" + mis;
+                if (!key.equals(lastKey) || mis.length() > 0) {
+                    lastKey = key;
+                    l = "EVT out proj=" + fProj + " idx=" + (fIdx >= 0 ? String.valueOf(fIdx) : "-") + " far=" + fFar + " near=" + near + " m=" + fM + " txt=" + lenSum(clText)
+                            + " hudtxt=" + lenSum(shown) + " cl=sent hud=" + hudState + " mis=" + (mis.length() > 0 ? mis.toString() : "-");
+                }
+                String d = "proj=" + fProj + " cl=" + clText + " hud=" + shown;
+                if (!d.equals(dumpLast)) { dumpLast = d; dump = d; }
+                if (CNT[p][0] >= SUM_EVERY) sum(p);
+            }
+            if (l != null) capped(l);
+            if (dump != null && dumpOn()) {
+                if (sink != null) sink.append("JMKTXT out ").append(dump).append('\n'); else Log.i("JMKTXT", "out " + dump + " hudbytes=" + (dumpHud() * 2));
+            }
+        } catch (Throwable x) {
+            Trig.err("out-close", x);
+        }
+    }
+
+    private static synchronized int dumpHud() {
+        return hudLast == null ? 0 : Math.min(hudLast.length(), HUD_CHARS);
+    }
+
+    private static boolean dumpOn() {
+        try {
+            return "1".equals(String.valueOf(Trig.env.prop("persist.gen5w.hud.textdump")).trim());
+        } catch (Throwable x) {
+            return false;
+        }
+    }
+
+    /**
+     * The end of a guidance (CarPlay: the one end funnel, EndLog.blank; Android Auto: releaseGuidance). why: the end's word; cl: what the cluster got (cleared, kept a picture, none: it had
+     * none); hud: blank or none; live: a picture was on a unit (only then is the end counted). One line, the end check, and the day's sums of that projection.
+     */
+    public static void end(String proj, String why, String cl, String hud, boolean live) {
+        try {
+            String l = null;
+            synchronized (Out.class) {
+                int p = "aa".equals(proj) ? 0 : 1;
+                if (live) {
+                    boolean miss = "kept".equals(cl) ? "blank".equals(hud) : "cleared".equals(cl) && !"blank".equals(hud);
+                    if (miss) CNT[p][4]++;
+                    l = "EVT out-end proj=" + proj + " why=" + plain(why) + " cl=" + cl + " hud=" + hud;
+                }
+                open = false;
+                clRaw = null;
+                clText = null;
+                hudLast = null;
+                lastKey = "";
+                dumpLast = "";
+                if ("aa".equals(proj)) aaReset();
+                sum(p);
+            }
+            if (l != null) line(l);
+        } catch (Throwable x) {
+            Trig.err("out-end", x);
+        }
+    }
+
+    private static void sum(int p) {
+        int[] c = CNT[p];
+        if (c[0] == 0 && c[4] == 0 && (p == 1 || (nRej == 0 && nLate == 0))) return;
+        String s = "EVT out-sum proj=" + (p == 0 ? "aa" : "cp") + " frames=" + c[0] + " dir=" + c[1] + " hudpic=" + c[2] + " text=" + c[3] + " end=" + c[4]
+                + (p == 0 ? " rej=" + nRej + " late=" + nLate : " rej=0 late=0");
+        for (int i = 0; i < c.length; i++) c[i] = 0;
+        if (p == 0) { nRej = 0; nLate = 0; }
+        line(s);
+    }
+
+    // ------------------------------------------------------------------------------------------------ the direction classes
+    static final int LEFT = 1, RIGHT = 2, OTHER = 0;
+
+    /** the left / right class of a far id (0: neither, or not sure: straight, u-turn, arrival, most roundabout exits) */
+    static int farClass(int far) {
+        switch (far) {
+            case 66: case 67: case 68: case 161: case 164: case 173: case 81: case 84: case 87: case 90: case 99: return RIGHT;
+            case 69: case 70: case 71: case 162: case 165: case 174: case 82: case 85: case 88: case 91: case 105: return LEFT;
+            default: return OTHER;
+        }
+    }
+
+    /** the left / right class of a near layout (display under 64 and its direction in degrees) */
+    static int nearClass(int display, float dir) {
+        switch (display) {
+            case 17: case 43: case 45: return RIGHT;
+            case 18: case 44: case 46: return LEFT;
+            case 13: case 25: case 33: {
+                float a = ((dir % 360f) + 360f) % 360f;
+                if (a > 5f && a < 175f) return RIGHT;
+                if (a > 185f && a < 355f) return LEFT;
+                return OTHER;
+            }
+            default: return OTHER;
+        }
+    }
+
+    /** check 1: a near layout whose side is the other side of the far id's */
+    static boolean dirMiss(int far, int display, float dir) {
+        if (display <= 0 || display >= 64 || display == far) return false;
+        int a = farClass(far), b = nearClass(display, dir);
+        return a != OTHER && b != OTHER && a != b;
+    }
+
+    // ------------------------------------------------------------------------------------------------ small helpers
+    static String lenSum(String s) {
+        return s == null ? "-" : s.length() + "/" + sum(s);
+    }
+
+    static int sum(String s) {
+        if (s == null) return -1;
+        int h = 0;
+        for (int i = 0; i < s.length(); i++) h = (h + s.charAt(i)) & 0xffff;
+        return h;
+    }
+
+    private static String num(float f) {
+        return f == (int) f ? String.valueOf((int) f) : String.valueOf(f);
+    }
+
+    private static String plain(String s) {
+        return s != null && s.matches("[a-z0-9-]{1,24}") ? s : "other";
+    }
+
+    private static void capped(String s) {
+        long now = Trig.now();
+        synchronized (Out.class) {
+            if (now - logWindow >= LOG_WINDOW_MS) { logWindow = now; logs = 0; }
+            if (logs >= LOGS_MAX) return;
+            logs++;
+        }
+        line(s);
+    }
+
+    private static void line(String s) {
+        log(s + " seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
+    }
+
+    private static void log(String s) {
+        try {
+            if (sink != null) sink.append(s).append('\n'); else Log.i(TAG, s);
+        } catch (Throwable x) {
+            // never worth a failure
+        }
+    }
+
+    /** tests: forget everything */
+    static synchronized void reset() {
+        aaReset();
+        seqC = 0;
+        nRej = 0;
+        nLate = 0;
+        noSpeedLogged = false;
+        clRaw = null;
+        clText = null;
+        hudLast = null;
+        hudState = "none";
+        open = false;
+        lastKey = "";
+        dumpLast = "";
+        logs = 0;
+        rejLogs = 0;
+        logWindow = 0;
+        rejWindow = 0;
+        fM = -1;
+        for (int[] c : CNT) for (int i = 0; i < c.length; i++) c[i] = 0;
+    }
+}
