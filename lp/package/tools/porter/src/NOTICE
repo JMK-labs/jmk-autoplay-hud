@@ -1,0 +1,16 @@
+porter (tools/porter/porter.jar in this package)
+
+The dex porter of NEMESIS 1.17.3 (https://github.com/xwtk/hmg_nemesis, "NEMESIS Source/porter", commit d154988),
+Copyright its authors, licensed under the GNU Affero General Public License 3.0 (the package's LICENSE at the zip root is the same text).
+jmk-autoplay-hud runs it inside its own LivePatch exec step (hud-step porter). The source built is in porter/; when
+jmk-patch-1-nonres-constants.diff is here, it was applied (a 0x7f+6 hex constant that is not a resource id of the
+pack's reference apk is left as it is instead of failing the port). When jmk-patch-2-head-insert.diff is here too, it was
+applied as well (a change that is only lines put in front of a method's body is placed on a target body of another shape;
+the exact conditions are in the patch's comment). No other change.
+
+porter.jar also contains these libraries, unchanged, from Maven Central:
+  smali, baksmali, dexlib2, util 2.5.2 (org.smali)      BSD 3-clause    https://github.com/JesusFreke/smali (tag v2.5.2)
+  antlr-runtime 3.5.2 (org.antlr)                        BSD 3-clause    https://github.com/antlr/antlr3 (tag 3.5.2)
+  stringtemplate 3.2.1 (org.antlr)                       BSD 3-clause    https://github.com/antlr/stringtemplate3
+  guava 27.1-android, failureaccess 1.0.1 (com.google)   Apache 2.0      https://github.com/google/guava (tag v27.1)
+Their source is published at those addresses under those tags; the build is lp/porter/build-porter.sh of the HUD source tree.

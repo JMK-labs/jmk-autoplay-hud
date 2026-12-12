@@ -10,13 +10,17 @@ package com.jmk.hud;
  * (display 13 turn point with a direction, 17 / 18 expressway exit right / left, ... sent inside the window D).
  *
  * Android Auto (event, side: 1 left, 2 right):
- *   far   ON_RAMP  right / left / none   173 / 174 / 172 -> 66 / 71 / 65     (0.3.22, owner's pick 1: the far picture follows the near layout's direction, angleFar; before: 161 / 162 / 160)
+ *   far   ON_RAMP  right / left / none   173 / 174 / 172 -> 66 / 71 / 65     (0.3.22: the far picture follows the near layout's direction, angleFar; before: 161 / 162 / 160)
  *         FORK     right / left          173 / 174 -> 66 / 71                   (0.3.22; before: as the manager's, 173 / 174)
  *         OFF_RAMP right / left / none    81 /  82 /  86 -> 164 / 165 / 163   (expressway exit; 81 / 82 are the stock
  *                                                                              overpass / ground divergence pictures)
  *   near  ON_RAMP  right / left / none   none -> 13 at 45 / 315 / 0 degrees   (a ramp reads as a 45 degree arrow)
  *         FORK     right / left          25 (Y) -> 13 at 22.5 / 337.5 degrees, side-street bits 3 / 16386 (the way
  *                                        out and the other road: right fork bits 1 and 0, left fork bits 14 and 1)
+ *         ROUNDABOUT_EXIT 12 / ROUNDABOUT_ENTER_AND_EXIT 13, any side: 33 (side 1) / 32 -> 32 at the far picture's direction
+ *                                        (0.6.3: 32 is the counter-clockwise picture of right-hand traffic, 33 the
+ *                                        clockwise one of left-hand traffic; Leafia drew 33 when the phone said side 1, which most
+ *                                        Korean apps send; every HUD profile is Korean, right-hand traffic)
  * CarPlay (iAP2 maneuver type, driving side, junction type, exit angle):
  *   far   0.3.22: on-ramp 9 at an intersection-free spot and change expressway 52 / 53 follow the near layout's direction: 9 -> angleFar(exit angle), 52 / 53 -> 71 / 66;
  *         the stock table's own numbers where the build had others: on-ramp 9 172 -> 160 (only with an intersection), expressway exit left / right
@@ -45,9 +49,11 @@ public final class Turns {
 
     // ------------------------------------------------------------------------------------------------ Android Auto
     /** Android Auto's maneuver events and sides (NavigationNextTurnEvent) */
-    static final int AA_ON_RAMP = 7, AA_OFF_RAMP = 8, AA_FORK = 9, LEFT = 1, RIGHT = 2;
+    static final int AA_ON_RAMP = 7, AA_OFF_RAMP = 8, AA_FORK = 9, AA_ROUND_EXIT = 12, AA_ROUND = 13, LEFT = 1, RIGHT = 2;
     /** the near layout "turn point with a direction", expressway exit right / left, and "no icon" */
     static final int NEAR_TURN = 13, NEAR_EXIT_RIGHT = 17, NEAR_EXIT_LEFT = 18, NEAR_FORK = 25, NO_ICON = 8;
+    /** the near roundabout of right-hand traffic (counter-clockwise; 33 is the clockwise one of left-hand traffic) */
+    static final int NEAR_ROUND_CCW = 32;
 
     /**
      * 0.3.22: the far picture of a turn by the direction of its near layout (the angle rule of {@link #fallback}): up to 22 degrees straight (65), up to 67 slight 66 / 71 (right / left),
@@ -114,9 +120,22 @@ public final class Turns {
         return null;
     }
 
-    /** which rule gave Android Auto's near layout (for the log); ours tells whether aaNear gave it */
+    /**
+     * 0.6.3: Android Auto's roundabout near layout inside the window (meters 0..d): always 32, the
+     * counter-clockwise picture, at the far picture's direction (0..359), with the bar; the same four values Leafia's
+     * layout has ({display, direction, bar, side-street bits 0}), only the display differs where Leafia chose 33 for
+     * the phone's side 1. null for another event, outside the window or without a distance (Leafia's stays).
+     */
+    public static int[] aaRound(int event, int farDir, int meters, int d) {
+        if (event != AA_ROUND_EXIT && event != AA_ROUND) return null;
+        if (meters < 0 || meters > d) return null;
+        return new int[] { NEAR_ROUND_CCW, ((farDir % 360) + 360) % 360, bar(meters, d), 0 };
+    }
+
+    /** which rule gave Android Auto's near layout (for the log); ours tells whether aaNear or aaRound gave it */
     static String aaNearRule(int event, boolean ours) {
         if (!ours) return "leafia";
+        if (event == AA_ROUND_EXIT || event == AA_ROUND) return "near-roundabout";
         return event == AA_ON_RAMP ? "near-onramp" : "near-fork";
     }
 

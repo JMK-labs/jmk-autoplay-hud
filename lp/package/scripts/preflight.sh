@@ -6,7 +6,7 @@
 # removed the old add-on in an update a refusal there leaves NO add-on (preinstall) or fails the step (exit 26).
 # Reads the installed version from `nemesis pkg-list` (id|name|locked|types|package-version|...), else from the installed package's own NEMESIS.data. Writes nothing.
 # Exit 0 = go on; 1 = refused (the last line says why).
-FLOOR_MAJ=1; FLOOR_MIN=0; FLOOR_PAT=0
+FLOOR_MAJ=1; FLOOR_MIN=3; FLOOR_PAT=1
 R=${JMK_HUD_TEST_ROOT:-}
 [ -n "$R" ] || export PATH=/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin
 [ -z "$JMK_LR_SHIMS" ] || . "$JMK_LR_SHIMS"
@@ -26,17 +26,17 @@ if [ -z "$ver" ]; then
     done
 fi
 if [ -z "$ver" ]; then
-    echo "Wireless AutoPlay 1.0.0 이상이 먼저 필요합니다 (jmk-autoplay is not installed or its version is not readable)"; exit 1
+    echo "Wireless AutoPlay 1.3.1 이상이 먼저 필요합니다 (jmk-autoplay is not installed or its version is not readable)"; exit 1
 fi
 v=$ver; case "$v" in *[!0-9.]*) v=${v%%[!0-9.]*} ;; esac
 oldifs=$IFS; IFS=.; set -- $v; IFS=$oldifs
 a=${1:-x}; b=${2:-0}; c=${3:-0}
-case "$a$b$c" in *[!0-9]*) echo "Wireless AutoPlay 1.0.0 이상이 먼저 필요합니다 (jmk-autoplay version $ver is not readable)"; exit 1 ;; esac
+case "$a$b$c" in *[!0-9]*) echo "Wireless AutoPlay 1.3.1 이상이 먼저 필요합니다 (jmk-autoplay version $ver is not readable)"; exit 1 ;; esac
 ok_floor=0
 if [ "$a" -gt $FLOOR_MAJ ] || { [ "$a" -eq $FLOOR_MAJ ] && { [ "$b" -gt $FLOOR_MIN ] || { [ "$b" -eq $FLOOR_MIN ] && [ "$c" -ge $FLOOR_PAT ]; }; }; }; then
     ok_floor=1
 fi
-[ $ok_floor = 1 ] || { echo "Wireless AutoPlay 1.0.0 이상이 먼저 필요합니다 (jmk-autoplay $ver is older than 1.0.0)"; exit 1; }
+[ $ok_floor = 1 ] || { echo "Wireless AutoPlay 1.3.1 이상이 먼저 필요합니다 (jmk-autoplay $ver is older than 1.3.1)"; exit 1; }
 . ./scripts/lp-gates.sh
 refuse() { echo "preflight: refused [$GATE_CAT]${GATE_DETAIL:+ $GATE_DETAIL}"; echo "$GATE_MSG"; exit 1; }   # MAP shows the last line: the sentence
 gate_nemesis_version || refuse
@@ -59,4 +59,4 @@ case "$legacy_below" in
 esac
 if [ $is_legacy = 1 ]; then GATE_NOTE="legacy HUD $JMK_LEGACY_VER installed: hud-ask is asked by the new preinstall after the restore"
 else GATE_NOTE=; gate_hud_unknown "$PWD/tools/hud-step" 1 || refuse; fi
-echo "preflight: jmk-autoplay $ver (1.0.0 or newer); ${GATE_NOTE:-gates ok}"; exit 0
+echo "preflight: jmk-autoplay $ver (1.3.1 or newer); ${GATE_NOTE:-gates ok}"; exit 0

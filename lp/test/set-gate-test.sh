@@ -60,10 +60,12 @@ run --hud-zip "$WORK/hud.zip" --ap-zip "$WORK/ap7.zip"; check "no newline at the
 REL="$here/../../release.sh"
 ap "$WORK/ap-bad.zip" 0.6.18 'h19\nh18\n'
 before=$(ls "$here/../../dist/release" 2>/dev/null | wc -l)
+(cd "$here/../../dist/release" 2>/dev/null && shasum -a 256 * 2>/dev/null) > "$WORK/rel.sums"
 OUT=$(JMK_MAIN_TREE=$M bash "$REL" --ap-zip "$WORK/ap-bad.zip" 2>&1); RC=$?
 check "release.sh: a gate that fails stops the release (exit 1)" test $RC = 1
-check "  it says the zip was removed" has "removed"
-check "  no HUD zip is left in dist/release" bash -c "! ls '$here/../../dist/release' 2>/dev/null | grep -q 'jmk-autoplay-hud-0.3.20.zip'"
+check "  it says the staged zip was removed and dist/release untouched" has "dist/release untouched"
+check "  dist/release holds the same files as before (nothing new, nothing taken away)" test "$(ls "$here/../../dist/release" 2>/dev/null | wc -l)" = "$before"
+check "  a judged zip already in dist/release is the same bytes after the stopped release" test "$(cat "$WORK/rel.sums")" = "$(cd "$here/../../dist/release" 2>/dev/null && shasum -a 256 * 2>/dev/null)"
 OUT=$(bash "$REL" 2>&1); RC=$?; check "release.sh without --ap-zip: refused, nothing built" test $RC = 1
 echo "---- $PASS passed, $FAILN failed"
 [ $FAILN -eq 0 ]

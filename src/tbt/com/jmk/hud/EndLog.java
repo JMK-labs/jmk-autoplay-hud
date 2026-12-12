@@ -72,7 +72,7 @@ public final class EndLog {
             Evt.err("endlog-clear", t);
         }
         try {
-            String why = "an unnamed path";
+            String why = "a clear from the other side (no end of this guidance named it)";   // 0.6.4: was "an unnamed path" (T3KQ 12-08: the AA end reached the resting CarPlay side)
             if ("session-end".equals(word)) why = "the session ended (disconnected)";
             else if ("source-change".equals(word)) why = "the route source name changed";
             else if (stockName != null) why = "stock method " + stockName;
@@ -116,12 +116,12 @@ public final class EndLog {
             if (au == null) return;
             String st = "?";
             try {
-                Object r = au.getClass().getMethod("mK").invoke(au);
+                Object r = Stock.modeStatus(au);   // 6t F2: service/au.mK() called directly (was reflection by the obfuscated name)
                 if (r instanceof Enum) st = ((Enum<?>) r).name();
             } catch (Throwable t) {
                 st = "?";
             }
-            String s = "st=" + plainName(st) + " tbt=" + tbt(au, "wL") + "->" + tbt(au, "wM");
+            String s = "st=" + plainName(st) + " tbt=" + tbt(au, false) + "->" + tbt(au, true);
             mode = s;
             Log.i(TAG, "Route: stock mode change " + s);
         } catch (Throwable t) {
@@ -129,11 +129,10 @@ public final class EndLog {
         }
     }
 
-    private static String tbt(Object au, String field) {
+    /** the old (wL) or new (wM) mode of service/au, through the accessors on the stock class (6t F2; was the obfuscated field names by reflection) */
+    private static String tbt(Object au, boolean next) {
         try {
-            java.lang.reflect.Field f = au.getClass().getDeclaredField(field);
-            f.setAccessible(true);
-            Object d = f.get(au);
+            Object d = next ? Stock.modeNew(au) : Stock.modeOld(au);
             if (d == null) return "none";
             Object v = d.getClass().getMethod("getTurnByTurn").invoke(d);
             return String.valueOf(v);

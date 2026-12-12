@@ -1,0 +1,5 @@
+# the v2 recipes (so-port, Wireless AutoPlay; PROCESS-FLOWS 5k / 6t), one id per line in the order the table lists them; the zip carries them byte for byte as tools/recipes2/<id>.r2
+aa-guidance-infobank
+carplay-core-frames
+carplay-core-wifi
+carplay-lanes-iap2

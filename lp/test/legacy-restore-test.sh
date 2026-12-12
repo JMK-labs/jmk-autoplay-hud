@@ -77,6 +77,16 @@ same() { [ "$(cat "$1")" = "$2" ]; }
 # 1. no record at all: nothing to do (10), verify 0
 new_car t1; run; check "no records: exit 10" test $RC = 10; runv; check "no records: verify 0" test $RC = 0
 
+# 0.6.4: the MAP menu says P (jmkmap.Ops park) before anything is written; not P / booting / no answer = exit 22, nothing touched, no app stopped
+for prc in 1 2 64; do
+    patched_car tp$prc; OUT=$(JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims JMK_PARK_RC=$prc PATH=$PATH sh "$SC/legacy-restore.sh" 2>&1); RC=$?
+    check "park exit $prc: restore refused with 22" test $RC = 22
+    check "  nothing written" same "$T/system/app/HKMC_GPM.apk" "O:gpm.apk"
+    check "  no app stopped" bash -c "! grep -q 'pm disable' '$T/pm.log'"
+    check "  the user line says P" has "P단에서 다시 설치해 주세요"
+done
+patched_car tpa; printf 'ro.build.fingerprint=FP1\nsys.boot_completed=0\n' > "$PROPFILE"; OUT=$(JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims JMK_PARK_RC=1 PATH=$PATH sh "$SC/legacy-restore.sh" 2>&1); RC=$?
+check "Android not up: P not asked (no app runs, none stopped), the restore goes on" bash -c "[ $RC != 22 ] && ! echo \"\$OUT\" | grep -q 'park:'"
 # 2. a patched car: restore puts it all back
 patched_car t2
 runv; check "patched: verify says not stock (1)" test $RC = 1
@@ -241,6 +251,24 @@ run; check "no backup: exit 21 (a refusal, not a failure to try again)" test $RC
 check "  the last line is the Korean sentence: nothing changed, send the log" test "$(echo "$OUT" | tail -1)" = "legacy-restore: 순정 파일의 백업이 없거나 손상돼 예전 HUD를 되돌릴 수 없습니다. 아무것도 바꾸지 않았고 예전 HUD는 그대로입니다. 설정 › 업데이트의 '기록 보내기'를 눌러 알려 주세요."
 check "  nothing was written or stopped" bash -c "[ \"\$(cat '$T/system/app/HKMC_GPM.apk')\" = O:gpm.apk ] && ! grep -q '^pm disable' '$T/pm.log'"
 runv; check "  --verify still says 1 (a legacy car is not stock)" test $RC = 1
+
+# 13. the server's stock copies: --want lists what no copy proves out; the refusal reports stock-wanted, again only after 6 days; a restore that gets through clears the mark
+patched_car tw; rm -f "$T/data/nemesis/backups/jmk-autoplay-hud/HKMC_GPM.apk" "$T/data/nemesis/backups/jmk-autoplay-hud/HKMC_GPM.odex"
+OB=$T/data/local/tmp/jmk-map-menu/outbox; mkdir -p "$OB"; RJ=$OB/jmk-autoplay-hud-install-stock-wanted.json; WM=$T/data/nemesis/jmk-autoplay-hud.wanted
+run --want; check "--want: exit 0" test $RC = 0
+check "--want: one line per file, with the fingerprint and the live md5" has "want HKMC_GPM.apk FP1 $(q "$T/system/app/HKMC_GPM.apk")"
+check "--want: the count line" has "legacy-restore: want 2"
+check "--want: nothing written, no report" bash -c "[ \"\$(cat '$T/system/app/HKMC_GPM.apk')\" = O:gpm.apk ] && [ ! -e '$RJ' ] && ! grep -q '^pm disable' '$T/pm.log'"
+export JMK_LR_VER=0.6.3; run; check "restore without copies: exit 21" test $RC = 21
+check "  one stock-wanted report with the fingerprint, the files and (0.6.4) their live md5s" bash -c "grep -qE '\"msg\":\"install: stock-wanted\",\"detail\":\"fp=FP1 files=HKMC_GPM.apk,HKMC_GPM.odex live=HKMC_GPM.apk:[0-9a-f]{8},HKMC_GPM.odex:[0-9a-f]{8}\"' '$RJ' && grep -q '\"ver\":\"0.6.3\"' '$RJ'"
+LASTL=$(echo "$OUT" | tail -1); check "  the Korean sentence is still the last line" test "${LASTL#legacy-restore: 순정 파일의 백업이 없거나}" != "$LASTL"
+rm -f "$RJ"; run; check "  again within 6 days: no new report" test ! -e "$RJ"
+echo $(( $(date +%s) - 518401 )) > "$WM"; run; check "  6 days later: reported again" test -f "$RJ"
+B=$T/data/nemesis/backups/jmk-autoplay-hud; A=$B.stock; mkdir -p "$A"; mk "$WORK/s.apk" "S:gpm.apk"; mk "$WORK/s.odex" "S:gpm.odex"
+for e in apk odex; do m=$(q "$WORK/s.$e"); cp "$WORK/s.$e" "$A/HKMC_GPM.$e.$m"; echo "HKMC_GPM.$e $m FP1" >> "$A/index"; done
+run; check "  the copies came (archive + index): restore exit 0" test $RC = 0
+check "  the mark is gone" test ! -e "$WM"
+unset JMK_LR_VER
 
 # 12. script runs under bash too (the car's shell is mksh)
 patched_car t12; OUT=$(JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims bash "$SC/legacy-restore.sh" 2>&1); RC=$?

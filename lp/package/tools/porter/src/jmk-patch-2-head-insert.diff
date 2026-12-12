@@ -1,0 +1,120 @@
+diff -ru a/porter/src/porter/Fp.java b/porter/src/porter/Fp.java
+--- a/porter/src/porter/Fp.java	2026-12-07 00:59:15
++++ b/porter/src/porter/Fp.java	2026-12-07 00:59:15
+@@ -457,6 +457,93 @@
+         return out;
+     }
+ 
++    /**
++     * jmk patch 2 (jmk-autoplay-hud, AGPL-3.0): the head-insert rule. A changed method whose ops are ONE pure insertion in front of the first line of the body (after .registers) is
++     * placed on a target body of any shape: the target's lines stay as they are, the inserted lines go in front of them. Returns null (the method then refuses as before) unless ALL hold:
++     *   1 one hunk, it replaces nothing (i1 == i2) and starts at the body's first line (index 1, right after the .method line, .registers out)
++     *   2 every inserted line is a plain instruction: no label (":"), no directive ("."), no branch / switch / return / throw / monitor / move-exception, no reference to a stock line (MARK)
++     *   3 the target has a .registers line, the stock fingerprint's definition is the target's (same access words: static or not, same signature), not a constructor (no use of
++     *     an uninitialised this), not abstract / native
++     *   4 the register mapping is proven: every pN of the inserted lines is a parameter register of the signature (N < ins), every vN is a local of the result (N < target registers
++     *     + the hunk's register delta - ins); the result's .registers is the target's + that delta (the parameters stay the top registers, smali's pN naming moves them)
++     * Nothing runs before the inserted lines, so no local is live there: they may use any local; the target's code that follows writes a local before it reads it (the verifier's rule).
++     */
++    static final java.util.regex.Pattern HEAD_BAD = java.util.regex.Pattern.compile(
++            "^(:|\\.|if-|goto|packed-switch|sparse-switch|return|throw|monitor-|move-exception|fill-array-data)|[\\s,{]:|\u0002");
++    static final java.util.regex.Pattern REG = java.util.regex.Pattern.compile("(?<![A-Za-z0-9_$])([vp])(\\d+)(?![A-Za-z0-9_$])");
++
++    static int insOf(String def) {
++        String sig = Smali.msig(def);
++        int a = sig.indexOf('('), b = sig.indexOf(')');
++        if (a < 0 || b < a)
++            return -1;
++        int n = Py.split(def).contains("static") ? 0 : 1;
++        String p = sig.substring(a + 1, b);
++        for (int i = 0; i < p.length(); i++) {
++            char ch = p.charAt(i);
++            while (ch == '[') { // an array is one reference
++                i++;
++                ch = p.charAt(i);
++                if (ch != '[') {
++                    if (ch == 'L')
++                        i = p.indexOf(';', i);
++                    ch = 'A';
++                    break;
++                }
++            }
++            if (ch == 'L')
++                i = p.indexOf(';', i);
++            n += (ch == 'J' || ch == 'D') ? 2 : 1;
++        }
++        return n;
++    }
++
++    static List<String> headInsert(Mod m, List<String> tref, List<String> stockDef) {
++        if (m.hunks.size() != 1 || m.rd.equals("-"))
++            return null;
++        int[] hk = m.hunks.get(0);
++        if (hk[0] != 1 || hk[1] != 1)
++            return null;
++        List<String> ins = m.repl.get(0);
++        if (ins.isEmpty())
++            return null;
++        for (String l : ins)
++            if (HEAD_BAD.matcher(Py.strip(l)).find())
++                return null;
++        List<String> t = Smali.canon(tref);
++        int rt = regs(t);
++        if (rt < 0 || t.isEmpty() || !t.get(0).startsWith(".method"))
++            return null;
++        String def = t.get(0);
++        List<String> w = Py.split(def);
++        if (w.contains("constructor") || w.contains("abstract") || w.contains("native") || Smali.msig(def).startsWith("<init>"))
++            return null;
++        if (stockDef == null || stockDef.isEmpty())
++            return null;
++        List<String> sd = Smali.canon(stockDef);
++        if (sd.isEmpty() || !Fp.defLine(sd.get(0)).equals(Fp.defLine(def)))
++            return null; // the access words (static, …) and the signature are the stock's
++        int delta = Integer.parseInt(m.rd), regsT = Integer.parseInt(Py.split(t.get(rt)).get(1));
++        int nIns = insOf(def);
++        if (delta < 0 || nIns < 0 || nIns > regsT + delta)
++            return null;
++        int locals = regsT + delta - nIns;
++        for (String l : ins) {
++            java.util.regex.Matcher x = REG.matcher(l);
++            while (x.find()) {
++                int n = Integer.parseInt(x.group(2));
++                if (x.group(1).equals("p") ? n >= nIns : n >= locals)
++                    return null;
++            }
++        }
++        List<String> body = without(t, rt), out = new ArrayList<String>();
++        out.add(body.get(0));
++        out.add(".registers " + (regsT + delta));
++        out.addAll(ins);
++        out.addAll(body.subList(1, body.size()));
++        return out;
++    }
++
+     /** Merge.merge(A, P, tref) for a target body shaped like stock, from the ops alone */
+     static List<String> apply(Mod m, List<String> tref) throws Merge.Conflict {
+         List<String> t = Smali.canon(tref);
+@@ -493,7 +580,7 @@
+     static Port.Result port(Map<String, Smali.Cls> FA, Delta d, Map<String, Smali.Cls> T, Map<String, String> overrides,
+             Names names) {
+         Port.Result r = new Port.Result();
+-        for (String k : new String[] {"merged", "overridden", "taken", "added", "new_classes"})
++        for (String k : new String[] {"merged", "overridden", "taken", "added", "new_classes", "head"})
+             r.report.put(k, 0);
+         r.report.put("conflicts", r.conflicts);
+         for (Smali.Cls c : T.values())
+@@ -566,6 +653,13 @@
+                             ov = overrides.get(hh);
+                         }
+                         if (ov == null) {
++                            // jmk patch 2: a change that is only lines put in front of the body lands on this target's own body as it is
++                            List<String> hi = headInsert(st.mod, tref, FA.containsKey(cname) ? FA.get(cname).methods().get(k) : null);
++                            if (hi != null) {
++                                tc.segs.get(i).lines = indent(names.segTo(cname, hi, false));
++                                r.inc("head");
++                                continue;
++                            }
+                             r.bad("body", cname, k, tname, tc.segs.get(i).lines.get(0),
+                                     cname + "->" + k + ": target body differs from stock (no override " + hh + ".smali)");
+                             continue;

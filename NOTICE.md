@@ -68,6 +68,11 @@ patch data is data; the binaries are listed below with their sources).
   into the GPM turn-by-turn and DiPO bridge results of every Korean set and profile by `src/tbt/build.sh` (javac + d8,
   baksmali / smali 2.5.2 with one thread, so the same inputs give the same bytes: GPM 990ef4c3 -> b02ada70, DiPO
   86ce5550 -> 1452d2d8).
+- **The 0.6.5 primary step** (`src/tbt/primary.py`, JMK's own, AGPL-3.0): a change to Leafia KR's `com.leafia.kr` code
+  (GPL-3.0) in the HKMC_GPM results only: `LeafiaNav$Snapshot.primaryIndex()` is renamed `jmkPrimary0()` (its body as
+  it was) and a new `primaryIndex()` returns `com.jmk.hud.Out.aaPrimary(this, jmkPrimary0())`, so a first step of
+  type 1, 2 or 36 counts as the primary step; two counting calls go before Leafia's bridge in the stock
+  `GpmNaviTBTManager.onNextTurn` / `onNextTurnDistance`. Built by `src/tbt/c52.sh`.
 - **The 0.1.13 wireless iAP2 fix** (`src/tbt/wireless-iap2.diff`, JMK's own, AGPL-3.0): the stock HKMC_DiPO code's
   transport check (`if-eq p1, Wireless` in `com.daudio.app.dipo.e.b` `e(I)` / `f(I)`: setStartiAP2Service /
   setStopiAP2Service) is taken out, so a wireless CarPlay session also starts / stops the iAP2 now-playing and

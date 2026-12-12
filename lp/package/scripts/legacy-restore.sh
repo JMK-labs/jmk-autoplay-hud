@@ -4,6 +4,9 @@
 #   legacy-restore.sh            put every stock file the legacy HUD replaced back (md5-checked), then verify
 #   legacy-restore.sh --check    write nothing, print what is still ours
 #   legacy-restore.sh --verify   write nothing, exit 0 only when no file of ours is left (legacy-verify.sh calls this)
+#   legacy-restore.sh --want     write nothing; one line "want <file> <ro.build.fingerprint> <live md5|missing>" per file no stock copy proves out, then
+#                                "legacy-restore: want <n>" (exit 0). The MAP menu fetches those copies from the server into the archive (HUD decides
+#                                and judges, MAP only carries); the next restore judges them like any copy. PROCESS-FLOWS 6i.
 # Self-contained: nothing is read from the installed legacy scripts (their record formats differ by version). It does not
 # depend on the records either: every file a HUD version ever wrote (the five apps' apk + odex, infobank, the CarPlay libraries,
 # the converter) is judged by what it IS: an odex by the code inside it (a profile's stock code = stock, a result = ours), an apk by
@@ -18,11 +21,12 @@
 #   not-stock  still recorded as patched by us, but the stock copy cannot be put back or ours cannot be told: a failure
 # Output: one line per file ("<state> <file> <md5> [<expected stock md5>]"), the last line "legacy-restore: ...".
 # Exit: 0 restored (or every file stock after it), 10 nothing to do (the legacy HUD never edited anything),
-#       1 a part failed or a file is not stock, 70 the step itself failed (/system not writable, no records readable).
+#       1 a part failed or a file is not stock, 70 the step itself failed (/system not writable, no records readable),
+#       21 no stock copy proves out (nothing written), 22 the MAP menu does not say P (0.6.4; nothing written, nothing stopped).
 here=${0%/*}
 case "$here" in /*) ;; *) here=$(pwd)/$here ;; esac
 MODE=restore
-case "$1" in --check) MODE=check ;; --verify) MODE=verify ;; "") ;; *) echo "legacy-restore: unknown argument $1"; exit 70 ;; esac
+case "$1" in --check) MODE=check ;; --verify) MODE=verify ;; --want) MODE=want ;; "") ;; *) echo "legacy-restore: unknown argument $1"; exit 70 ;; esac
 
 ID=jmk-autoplay-hud
 R=${JMK_HUD_TEST_ROOT:-}                       # a sandbox root for the Mac tests only; empty on the car
@@ -51,6 +55,7 @@ TOOLS=$here/../tools
 [ -z "$R" ] || TOOLS=${JMK_LR_TOOLS:-$TOOLS}
 LPATCH=$TOOLS/lpatch
 [ -z "$R" ] || LPATCH=${JMK_LPATCH:-$LPATCH}
+LCODES=$TOOLS/legacy-codes                       # the odex codes our legacy versions wrote ("<App> <code>", from lp-ci/accept.json): an odex of ours is known by its code
 LTABLE=$TOOLS/legacy-table                      # frozen: "<app|file> <name> <stock md5> <result md5>" of the builds published up to 0.3.15 (no profile names)
 RECIPES=$TOOLS/recipes
 CONV_RECIPE=$here/../files/carplay-utils-converter.recipe
@@ -79,6 +84,44 @@ lookup() {   # lookup <list> <file>: the md5 a "<file> <md5>" list holds for tha
     return 1
 }
 in_list() { has_line "$2 $3" "$1"; }
+
+# ---------------------------------------------------------------- the server's stock copies (MAP fetches them)
+# One report "install: stock-wanted" (detail "fp=<fingerprint> files=<a,b>") while a file no copy proves out is left: the first refusal, then again every 6 days
+# (the server's allow list for this car lasts 7 days); a restore that gets through (or finds nothing to do) clears the mark. Looked at only when this script runs.
+WANTED=$R/data/nemesis/$ID.wanted
+WANT_S=518400
+zip_ver() {
+    local l v=
+    [ -z "$R" ] || [ -z "$JMK_LR_VER" ] || { echo "$JMK_LR_VER"; return 0; }
+    [ -f "$here/../NEMESIS.data" ] || return 1
+    while IFS= read -r l || [ -n "$l" ]; do case "$l" in package-version=*) v=${l#package-version=} ;; esac; done < "$here/../NEMESIS.data"
+    [ -n "$v" ] && echo "$v"
+}
+stock_wanted() {   # stock_wanted <files...>: the report, at most every 6 days
+    local box own=$R/data/nemesis/$ID/outbox now last= ver fp files= f tmp detail ok=
+    mkdir -p "$own" 2>/dev/null; chmod 0755 "$own" 2>/dev/null   # 0.6.3: our own outbox (MAP >= 3.7.3 takes it), and the menu's old one while it is there
+    ver=$(zip_ver) || { say "stock-wanted: version not readable, not reported"; return 0; }
+    case "$ver" in ''|*[!0-9.]*) say "stock-wanted: version '$ver' not reported"; return 0 ;; esac
+    now=$(date +%s)
+    [ -f "$WANTED" ] && read -r last < "$WANTED"
+    case "$last" in ''|*[!0-9]*) last= ;; esac
+    if [ -n "$last" ] && [ $((now - last)) -lt $WANT_S ]; then say "stock-wanted: reported $(((now - last) / 3600)) h ago, again after 144 h"; return 0; fi
+    local live= m
+    for f in "$@"; do files="$files${files:+,}$f"; m=$(md5of "$(live_of "$f")"); live="$live${live:+,}$f:${m%"${m#????????}"}"; [ -n "$m" ] || live="${live}missing"; done
+    fp=$(getprop ro.build.fingerprint)
+    detail="fp=$fp files=$files live=$live"   # 0.6.4: live = each file's current md5, first 8 (the server's "lo"; "missing" when the file is not there)
+    case "$detail" in *'"'*|*'\'*) detail='(detail not printable)' ;; esac
+    for box in "$own" "$R/data/local/tmp/jmk-map-menu/outbox"; do
+        [ -d "$box" ] || continue
+        tmp=$box/.$ID-install-stock-wanted-$$.tmp
+        echo "{\"kind\":\"jmk-report\",\"type\":\"install\",\"app\":\"$ID\",\"ver\":\"$ver\",\"msg\":\"install: stock-wanted\",\"detail\":\"$detail\",\"at\":${now}000}" > "$tmp" 2>/dev/null || { rm -f "$tmp"; continue; }
+        chmod 0644 "$tmp"
+        mv "$tmp" "$box/$ID-install-stock-wanted.json" 2>/dev/null && ok=1 || rm -f "$tmp"
+    done
+    [ -n "$ok" ] || { say "stock-wanted: no outbox could be written, not reported"; return 0; }
+    mkdir -p "${WANTED%/*}" 2>/dev/null; echo "$now" > "$WANTED"
+    say "stock-wanted: reported ($files)"
+}
 
 # ---------------------------------------------------------------- which files, and whose they are
 # candidates: every file a HUD version ever wrote (the fixed names) and every name any record of the legacy HUD holds
@@ -205,6 +248,11 @@ live_code() {   # live_code <App>: the code md5 of the live odex, all five read 
     for w in $LIVECODES; do case "$w" in "$1.code="*) w=${w#*=}; [ "$w" != none ] && echo "$w"; return 0 ;; esac; done
     return 1
 }
+ours_code() {   # ours_code <App> <code>: an odex code one of our legacy versions wrote (legacy-codes, or a result column of the table)
+    [ -n "$2" ] || return 1
+    has_line "$1 $2" "$LCODES" && return 0
+    mf_hit app "$1" 6 "$2"
+}
 mf_hit() {   # mf_hit <app|file> <name> <4 stock | 6 result> <md5>: some line of the table for that name has that md5 as its stock (4) or result (6) value
     local k n c w
     [ -f "$LTABLE" ] || return 1
@@ -235,7 +283,7 @@ derived_state() {   # derived_state <file> <live path> <live md5>: STOCK | OURS 
         *.odex)
             m=$(live_code "${f%.odex}") || { echo UNKNOWN; return 0; }
             if mf_hit app "${f%.odex}" 4 "$m"; then echo STOCK
-            elif mf_hit app "${f%.odex}" 6 "$m" || has_line "${f%.odex}.dex $m" "$KNOWN"; then echo OURS
+            elif ours_code "${f%.odex}" "$m" || has_line "${f%.odex}.dex $m" "$KNOWN"; then echo OURS
             else echo UNKNOWN; fi ;;
         libev6aac.so) if [ "$g" = "$CONV_SUM" ]; then echo OURS; else echo UNKNOWN; fi ;;
         *.so)
@@ -268,6 +316,10 @@ accept_stock() {
             case "$c" in "$ARCHIVE"/*) has_line "$f $m $(fp_now)" "$ARCHIVE/index" || return 1 ;; esac   # an odex carries its framework's checksums: this firmware's copies only
             cm=$(dex_md5 "$c") || return 1; lm=$(live_code "${f%.odex}") || return 1
             lt_pair app "${f%.odex}" "$cm" "$lm" && return 0
+            # without a table pair, an ARCHIVE copy (indexed for this firmware above: the server's copy the menu placed) is taken
+            # when the live odex is one of ours by its code and the copy is not (a legacy result of another profile left on this car, e.g. a kra output on a CVEV)
+            # (the line goes to the log only: derive_stock's output is captured)
+            case "$c" in "$ARCHIVE"/*) ours_code "${f%.odex}" "$lm" && ! ours_code "${f%.odex}" "$cm" && { echo "$(date) legacy-restore: copy $c taken for $f: the live code $lm is ours, the copy's code $cm is not, indexed for this firmware" >> "$LOG" 2>/dev/null; return 0; } ;; esac
             return 1 ;;
         libev6aac.so) return 1 ;;
         *.so)
@@ -321,7 +373,9 @@ judge() {
         isours=
         if [ -z "$g" ]; then isours=1; elif ours_file "$f" "$g" || [ "$ds" = OURS ]; then isours=1; fi
         if [ -n "$isours" ]; then
-            if [ -n "$s" ] && stock_copy "$f" "$s" >/dev/null; then
+            # only a RECORD of the legacy HUD (STOCK_LIST) makes a copy trusted as it is; an md5 that comes from the archive index alone (the server's copy MAP placed,
+            # or a legacy archive whose record was lost) is proved like any other copy (derive_stock / accept_stock): the HUD judges, MAP only carries
+            if [ -n "$s" ] && lookup "$STOCK_LIST" "$f" >/dev/null && stock_copy "$f" "$s" >/dev/null; then
                 echo "ours $f ${g:-missing} (stock $s: copy kept, will be put back)"
             elif dv=$(derive_stock "$f" "$live" "$g") && [ -n "$dv" ]; then
                 DERIVED="$DERIVED$f@$dv "
@@ -489,6 +543,12 @@ EOT
 # a list left by an earlier run that died between the hold and the release: those apps are started again first (restore mode only; --check and --verify write nothing)
 if [ "$MODE" = restore ] && [ -f "$HOLD_FILE" ]; then say "apps left stopped by an earlier run: starting them again"; release_apps; fi
 judge
+if [ "$MODE" = want ]; then
+    n=0; fp=$(getprop ro.build.fingerprint)
+    for f in $BAD; do m=$(md5of "$(live_of "$f")"); echo "want $f $fp ${m:-missing}"; n=$((n + 1)); done
+    echo "legacy-restore: want $n"
+    exit 0
+fi
 if [ "$MODE" != restore ]; then
     if [ -z "$TODO" ] && [ -z "$BAD" ]; then echo "legacy-restore: stock (${N_OK} stock, ${N_FOREIGN} foreign)"; exit 0; fi
     echo "legacy-restore: not stock: to put back:${TODO:- none}; cannot:${BAD:- none}"
@@ -496,14 +556,29 @@ if [ "$MODE" != restore ]; then
 fi
 if [ -z "$TODO" ] && [ -z "$BAD" ]; then
     echo "legacy-restore: nothing to do (${N_OK} stock, ${N_FOREIGN} foreign)"
+    rm -f "$WANTED" 2>/dev/null
     exit 10
 fi
 FAILED=
 if [ -n "$BAD" ]; then
     # exit 21 (the runner reads it as a refusal, not as a failure to try again): nothing was written, the legacy HUD stays as it is
     say "FAIL: not put back:$BAD - no stock copy proves out (the backup is missing or damaged): the runner refuses this car"
+    stock_wanted $BAD
     echo "legacy-restore: 순정 파일의 백업이 없거나 손상돼 예전 HUD를 되돌릴 수 없습니다. 아무것도 바꾸지 않았고 예전 HUD는 그대로입니다. 설정 › 업데이트의 '기록 보내기'를 눌러 알려 주세요."
     exit 21
+fi
+# 0.6.4 (the MAP menu is the one owner of "P"): before anything is written or any app is stopped, with Android up, ask the menu
+# (jmkmap.Ops park, MAP >= 3.7.4): exit 0 = P (or a model whose gear is not verified: the menu does not block it) -> go on; 1 not P, 2 booting, anything else (no menu, an older
+# menu, a failure) = not P -> exit 22, nothing touched (the runner says: in P again). Android not up: no app runs and none is stopped, not asked (as before).
+if android_up; then
+    if [ -n "$JMK_LR_SHIMS" ]; then PARK_OUT="park=fake"; PARK_RC=${JMK_PARK_RC:-0}   # tests only
+    else MAPD=$R/data/nemesis/apps/jmk-map-menu
+        PARK_OUT=$(ANDROID_DATA=$MAPD/var CLASSPATH=$MAPD/bin/mapmenu.dex /system/bin/app_process /system/bin jmkmap.Ops park 2>/dev/null </dev/null); PARK_RC=$?; fi
+    say "park: ${PARK_OUT:-no answer} (exit $PARK_RC)"
+    if [ "$PARK_RC" != 0 ]; then
+        echo "legacy-restore: 차가 P단이 아니어서 예전 HUD를 되돌리지 않았습니다. 아무것도 바꾸지 않았습니다. P단에서 다시 설치해 주세요."
+        exit 22
+    fi
 fi
 system_writable || { echo "legacy-restore: failed: /system is read-only and NEMESIS could not make it writable"; exit 70; }
 # room first: a file is written beside the old one and renamed, so the largest stock copy must fit in what /system has left (df is read when it says "available"; unreadable = not judged)
@@ -554,5 +629,6 @@ if [ -n "$FAILED" ] || [ -n "$TODO" ] || [ -n "$BAD" ]; then
     exit 1
 fi
 rm -f "$LEFT_FILE" 2>/dev/null
+rm -f "$WANTED" 2>/dev/null
 echo "legacy-restore: restored; every file is stock (${N_OK} stock, ${N_FOREIGN} foreign)"
 exit 0

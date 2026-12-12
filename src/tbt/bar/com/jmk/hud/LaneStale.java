@@ -6,7 +6,6 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import java.lang.ref.WeakReference;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 /**
@@ -47,9 +46,7 @@ public final class LaneStale {
     private static boolean shown;
     private static int shownIdx = -1, man = -1;
     private static long sentAt = -1L;
-    private static Field clusterField;
     private static Method updateLane;
-    private static boolean tried;
 
     private LaneStale() { }
 
@@ -152,14 +149,7 @@ public final class LaneStale {
                 u = uRef == null ? null : uRef.get();
             }
             if (u == null) return false;
-            if (!tried) {
-                tried = true;
-                Field f = u.getClass().getDeclaredField("Ak");
-                f.setAccessible(true);
-                clusterField = f;
-            }
-            if (clusterField == null) return false;
-            Object cluster = clusterField.get(u);
+            Object cluster = Stock.cluster(u);   // 6t F2: e/u.jmkAk (accessor on the stock class), was the obfuscated field name Ak by reflection
             if (cluster == null) return false;
             if (updateLane == null) updateLane = cluster.getClass().getMethod("updateLaneInfo", byte[].class);
             byte[] frame = new byte[81];
@@ -208,9 +198,7 @@ public final class LaneStale {
                 u = uRef == null ? null : uRef.get();
             }
             if (u == null) return null;
-            Field f = u.getClass().getDeclaredField("Ak");
-            f.setAccessible(true);
-            return f.get(u);
+            return Stock.cluster(u);
         } catch (Throwable t) {
             return null;
         }
@@ -223,9 +211,7 @@ public final class LaneStale {
         shownIdx = -1;
         man = -1;
         sentAt = -1L;
-        clusterField = null;
         updateLane = null;
-        tried = false;
         clock = -1L;
     }
 }

@@ -41,7 +41,6 @@ public final class RawLanes {
     /** the message played again was held once more (the far rule still says hold): it is no replay */
     private static volatile boolean replayHeld;
     private static int holdLogs;
-    private static final String SIG_METHOD = "applyLanes";
 
     /** tests set the clock (ms; -1 = the real one) */
     static long clock = -1L;
@@ -98,8 +97,7 @@ public final class RawLanes {
         try {
             replaying = true;
             replayHeld = false;
-            Class<?> u = Class.forName("com.daudio.app.dipo.e.u");
-            u.getMethod(SIG_METHOD, Object.class).invoke(null, m);
+            Stock.applyLanes(m);   // 6t F2: e/u.applyLanes called directly (was Class.forName of the obfuscated class name)
             holdLog(replayHeld ? "drop" : "replay", pi, v, age);
         } catch (Throwable t) {
             holdLog("expire", pi, v, age);

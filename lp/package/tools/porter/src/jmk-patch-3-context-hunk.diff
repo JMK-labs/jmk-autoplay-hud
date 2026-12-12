@@ -1,0 +1,223 @@
+diff -ru a/porter/src/porter/Fp.java b/porter/src/porter/Fp.java
+--- a/porter/src/porter/Fp.java	2026-12-07 01:59:58
++++ b/porter/src/porter/Fp.java	2026-12-07 01:59:58
+@@ -184,6 +184,10 @@
+     static final Pattern MARK = Pattern.compile("\u0002(\\d+)\u0003");
+ 
+     /** Merge.merge(A, P, A)'s hunks: ops on canon(A) without .registers; A's labels as their definition index */
++    /** jmk patch 3: the context windows of the method methodOps is writing (pack time), one line per hunk; CUR_CLS / CUR_KEY name it */
++    static List<String> CTXOUT;
++    static String CUR_CLS, CUR_KEY;
++
+     static void methodOps(List<String> A, List<String> P, List<String> out) {
+         List<String> a = Smali.canon(A), p = Smali.canon(P);
+         int ra = regs(a), rp = regs(p);
+@@ -215,6 +219,15 @@
+             if (!o.tag.equals("equal"))
+                 hunks.add(o);
+         out.add("M " + shapeHash(A) + " " + rd + " " + hunks.size());
++        if (CTXOUT != null) { // jmk patch 3: per hunk the stock window and our window (Merge.CTX lines each side), shaped, hashed: no stock bytes
++            int hn = 0;
++            for (Diff.Op o : hunks) {
++                int lo = Math.max(0, o.i1 - Merge.CTX), hi = Math.min(a.size(), o.i2 + Merge.CTX);
++                int jlo = Math.max(0, o.j1 - Merge.CTX), jhi = Math.min(pa.size(), o.j2 + Merge.CTX);
++                CTXOUT.add(CUR_CLS + " " + CUR_KEY + " " + (hn++) + " " + (o.i1 - lo) + " " + (hi - lo) + " " + h(Py.join("\n", Smali.shapeAll(a.subList(lo, hi))))
++                        + " " + (jhi - jlo) + " " + h(Py.join("\n", Smali.shapeAll(pa.subList(jlo, jhi)))));
++            }
++        }
+         for (Diff.Op o : hunks) {
+             int lo = Math.max(0, o.i1 - Merge.CTX), hi = Math.min(a.size(), o.i2 + Merge.CTX);
+             out.add("H " + o.i1 + " " + o.i2 + " " + lo + " " + hi + " " + h(Py.join("\n", na.subList(lo, hi))) + " " + (o.j2 - o.j1));
+@@ -263,6 +276,8 @@
+                     if (Smali.canon(am.get(k)).equals(Smali.canon(me.getValue())))
+                         continue;
+                     out.add("K " + k);
++                    CUR_CLS = cname;
++                    CUR_KEY = k;
+                     methodOps(am.get(k), me.getValue(), out);
+                 } else
+                     block(out, "A " + k, me.getValue());
+@@ -284,7 +299,11 @@
+     static void write(File out, String app, Map<String, String> stock, Map<String, String> patched) throws IOException {
+         Map<String, Smali.Cls> A = Smali.fromTexts(stock), P = Smali.fromTexts(patched);
+         Py.writeBytes(new File(out, "fp/" + app + ".zip"), Main.zipTree(tree(A)));
++        CTXOUT = new ArrayList<String>();
+         Py.writeText(new File(out, "delta/" + app + ".delta"), delta(A, P));
++        // jmk patch 3: jmk/<app>.ctx beside the delta (older porters do not read it; the delta stays the upstream format)
++        Py.writeText(new File(out, "jmk/" + app + ".ctx"), CTXOUT.isEmpty() ? "" : Py.join("\n", CTXOUT) + "\n");
++        CTXOUT = null;
+         StringBuilder ids = new StringBuilder();
+         for (Map.Entry<String, String> e : stock.entrySet())
+             ids.append(e.getKey()).append(' ').append(idHash(e.getValue())).append('\n');
+@@ -498,6 +517,132 @@
+         return n;
+     }
+ 
++    /** jmk patch 3: "class key" -> per hunk {offset of the hunk in its stock window, stock window length, stock hash, our window length, our hash}; null = off */
++    static Map<String, List<String[]>> CTX;
++
++    static void loadCtx(File f) throws IOException {
++        CTX = null;
++        if ("0".equals(System.getenv("PORTER_JMK_CTX")) || !f.isFile())
++            return;
++        CTX = new HashMap<String, List<String[]>>();
++        for (String l : Py.readText(f).split("\n")) {
++            String[] x = l.split(" ");
++            if (x.length != 8)
++                continue;
++            String key = x[0] + " " + x[1];
++            List<String[]> v = CTX.get(key);
++            if (v == null)
++                CTX.put(key, v = new ArrayList<String[]>());
++            int n = Integer.parseInt(x[2]);
++            while (v.size() <= n)
++                v.add(null);
++            v.set(n, new String[] {x[3], x[4], x[5], x[6], x[7]});
++        }
++    }
++
++    /**
++     * jmk patch 3 (jmk-autoplay-hud, AGPL-3.0): the context-hunk rule, tried after the head-insert rule on a target body of another shape. Each hunk is placed by its own window:
++     * the stock window (the hunk's stock lines with Merge.CTX lines each side, porter's canon, labels shaped) and our window (the same around our lines), both only as hashes.
++     *   the stock window exactly once in the target and ours nowhere      -> apply: the hunk's stock lines there become ours
++     *   the stock window nowhere and ours exactly once                    -> already there: that hunk is skipped
++     *   anything else (0 / 0, 2 or more of either, 1 / 1), windows of two hunks that overlap in the target, a MARK outside the window -> null (the method refuses as before)
++     * The register proof is patch 2's on every inserted line (pN < ins, vN < the result's locals); inside a window the registers are the stock's by the hash. All hunks must pass.
++     */
++    static List<String> contextHunks(String cname, String k, Mod m, List<String> tref) {
++        if (CTX == null || m.rd.equals("-"))
++            return null;
++        List<String[]> cw = CTX.get(cname + " " + k);
++        if (cw == null || cw.size() != m.hunks.size())
++            return null;
++        List<String> t = Smali.canon(tref);
++        int rt = regs(t);
++        if (rt < 0)
++            return null;
++        String def = t.get(0);
++        int regsT = Integer.parseInt(Py.split(t.get(rt)).get(1)), delta = Integer.parseInt(m.rd), nIns = insOf(def);
++        if (nIns < 0)
++            return null;
++        int newRegs = Math.max(regsT, regsT + delta), locals = newRegs - nIns;
++        List<String> body = without(t, rt);
++        List<String> sh = Smali.shapeAll(body);
++        int[] at = new int[m.hunks.size()];
++        boolean[] skip = new boolean[m.hunks.size()];
++        for (int q = 0; q < m.hunks.size(); q++) {
++            String[] w = cw.get(q);
++            if (w == null)
++                return null;
++            int off = Integer.parseInt(w[0]), sl = Integer.parseInt(w[1]), ol = Integer.parseInt(w[3]);
++            int sHit = -1, sN = 0, oN = 0;
++            for (int x = 0; x + sl <= sh.size(); x++)
++                if (h(Py.join("\n", sh.subList(x, x + sl))).equals(w[2])) { sN++; sHit = x; }
++            for (int x = 0; x + ol <= sh.size(); x++)
++                if (h(Py.join("\n", sh.subList(x, x + ol))).equals(w[4]))
++                    oN++;
++            if (sN == 1 && oN == 0) {
++                at[q] = sHit;
++                int[] hk = m.hunks.get(q);
++                for (String l : m.repl.get(q)) {
++                    String s0 = Py.strip(l);
++                    if (s0.startsWith(".registers") || s0.startsWith(".method") || s0.startsWith(".end method"))
++                        return null;
++                    java.util.regex.Matcher mk = MARK.matcher(l);
++                    while (mk.find()) {
++                        int ai = Integer.parseInt(mk.group(1));
++                        if (ai < hk[0] - off || ai >= hk[0] - off + sl)
++                            return null; // a stock line outside the window
++                    }
++                    java.util.regex.Matcher x = REG.matcher(l.replaceAll("\"[^\"]*\"", ""));
++                    while (x.find()) {
++                        int n = Integer.parseInt(x.group(2));
++                        if (x.group(1).equals("p") ? n >= nIns : n >= locals)
++                            return null;
++                    }
++                }
++            } else if (sN == 0 && oN == 1) {
++                skip[q] = true;
++            } else
++                return null;
++        }
++        // windows must not overlap in the target
++        for (int q = 0; q < at.length; q++)
++            for (int r2 = q + 1; r2 < at.length; r2++)
++                if (!skip[q] && !skip[r2]) {
++                    int a0 = at[q], a1 = a0 + Integer.parseInt(cw.get(q)[1]), b0 = at[r2], b1 = b0 + Integer.parseInt(cw.get(r2)[1]);
++                    if (a0 < b1 && b0 < a1)
++                        return null;
++                }
++        List<String> out = new ArrayList<String>(body);
++        Integer[] order = new Integer[at.length];
++        for (int q = 0; q < order.length; q++)
++            order[q] = q;
++        java.util.Arrays.sort(order, new java.util.Comparator<Integer>() {
++            public int compare(Integer x, Integer y) { return at2(y) - at2(x); }
++            int at2(Integer q) { return skip[q] ? -1 : at[q]; }
++        });
++        for (int q : order) {
++            if (skip[q])
++                continue;
++            int[] hk = m.hunks.get(q);
++            int off = Integer.parseInt(cw.get(q)[0]);
++            int base = at[q] + off - hk[0]; // target index of stock line hk[0] is at[q] + off: a stock index i maps to i + base
++            List<String> repl = new ArrayList<String>();
++            for (String l : m.repl.get(q)) {
++                java.util.regex.Matcher x = MARK.matcher(l);
++                StringBuffer b = new StringBuffer();
++                while (x.find())
++                    x.appendReplacement(b, java.util.regex.Matcher.quoteReplacement(body.get(Integer.parseInt(x.group(1)) + base)));
++                repl.add(x.appendTail(b).toString());
++            }
++            int from = at[q] + off, to = from + (hk[1] - hk[0]);
++            List<String> tail = new ArrayList<String>(out.subList(to, out.size()));
++            out.subList(from, out.size()).clear();
++            out.addAll(repl);
++            out.addAll(tail);
++        }
++        out.add(rt, ".registers " + newRegs);
++        return out;
++    }
++
+     static List<String> headInsert(Mod m, List<String> tref, List<String> stockDef) {
+         if (m.hunks.size() != 1 || m.rd.equals("-"))
+             return null;
+@@ -580,8 +725,9 @@
+     static Port.Result port(Map<String, Smali.Cls> FA, Delta d, Map<String, Smali.Cls> T, Map<String, String> overrides,
+             Names names) {
+         Port.Result r = new Port.Result();
+-        for (String k : new String[] {"merged", "overridden", "taken", "added", "new_classes", "head"})
++        for (String k : new String[] {"merged", "overridden", "taken", "added", "new_classes", "head", "ctx"})
+             r.report.put(k, 0);
++        r.report.put("ctx_methods", new ArrayList<String>());
+         r.report.put("conflicts", r.conflicts);
+         for (Smali.Cls c : T.values())
+             r.files.put(c.path, c.text());
+@@ -658,6 +804,15 @@
+                             if (hi != null) {
+                                 tc.segs.get(i).lines = indent(names.segTo(cname, hi, false));
+                                 r.inc("head");
++                                continue;
++                            }
++                            List<String> cx = contextHunks(cname, k, st.mod, tref);   // jmk patch 3
++                            if (cx != null) {
++                                tc.segs.get(i).lines = indent(names.segTo(cname, cx, false));
++                                r.inc("ctx");
++                                @SuppressWarnings("unchecked")
++                                List<String> cm = (List<String>) r.report.get("ctx_methods");
++                                cm.add(cname + "->" + k);
+                                 continue;
+                             }
+                             r.bad("body", cname, k, tname, tc.segs.get(i).lines.get(0),
+diff -ru a/porter/src/porter/Main.java b/porter/src/porter/Main.java
+--- a/porter/src/porter/Main.java	2026-12-07 01:59:58
++++ b/porter/src/porter/Main.java	2026-12-07 01:59:58
+@@ -281,6 +281,8 @@
+         long tl = System.currentTimeMillis();
+         ui(app, "porting", 43);
+         Map<String, String> overrides = Port.loadOverrides(new File(pk, "overrides/" + app));
++        if (fp)
++            Fp.loadCtx(new File(pk, "jmk/" + app + ".ctx")); // jmk patch 3 (PORTER_JMK_CTX=0: off)
+         Port.Result r = fp ? Fp.port(A, delta, Smali.fromTexts(tgt), overrides, new Names(cls, mem, res))
+                 : Port.port(A, P, Smali.fromTexts(tgt), overrides, new Names(cls, mem, res));
+         long tq = System.currentTimeMillis();

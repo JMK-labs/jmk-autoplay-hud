@@ -1,0 +1,5 @@
+pack=Iap2ServerApp.bridge
+app=Iap2ServerApp
+new_classes=14
+unverified=Lcom/jmk/hud/CpDeclare;
+ctx_methods=6

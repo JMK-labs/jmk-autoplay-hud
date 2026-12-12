@@ -119,6 +119,7 @@ public final class Release {
                 try {
                     while (true) {
                         Thread.sleep(1000L);
+                        if (!keepTicking()) return;   // 0.6.4: the guidance ended: the ticker stops; the next update starts it again
                         tick();
                     }
                 } catch (Throwable t) {
@@ -130,6 +131,17 @@ public final class Release {
         ticker = th;
         th.start();
     }
+
+    /** the ticker's own check, once a second (0.6.4, set h30): while a guidance is live it goes on; after end() (no guidance) it stops and forgets itself,
+     *  so update() of the next guidance starts a new one. Under the class lock, like update() and startTicker(), so a stop and a start never cross. */
+    static synchronized boolean keepTicking() {
+        if (live) return true;
+        ticker = null;
+        return false;
+    }
+
+    /** tests: whether a ticker thread is on record */
+    static synchronized boolean tickerOn() { return ticker != null; }
 
     /** once a second: integrate the speed, apply the rule */
     static void tick() {

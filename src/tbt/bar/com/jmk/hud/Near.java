@@ -1,6 +1,5 @@
 package com.jmk.hud;
 
-import java.lang.reflect.Field;
 import java.util.WeakHashMap;
 
 /**
@@ -171,30 +170,21 @@ public final class Near {
     }
 
     private static final WeakHashMap<Object, Cp> CP = new WeakHashMap<Object, Cp>();
-    private static Class<?> bdClass;
-    private static Field bdField;
-
-    /** the current maneuver index of DiPO's route guidance (field bd: mRouteGuidanceManeuverCurrentList), -1 if none */
+    /**
+     * the current maneuver index of DiPO's route guidance (field bd: mRouteGuidanceManeuverCurrentList), -1 if none.
+     * 6t F2: read through Stock.routeList (e/c.jmkBd, an accessor on the stock class that porter translates), no longer by the obfuscated field name
+     */
     static int index(Object c) throws Exception {
-        Class<?> k = c.getClass();
-        if (k != bdClass) {
-            Field f = k.getDeclaredField("bd");
-            f.setAccessible(true);
-            bdField = f;
-            bdClass = k;
-        }
-        Object v = bdField.get(c);
-        if (!(v instanceof int[])) return -1;
-        int[] list = (int[]) v;
+        int[] list = Stock.routeList(c);
+        if (list == null) return -1;
         return list.length == 0 ? -1 : list[0];
     }
 
     /** 0.3.20: the length of the current maneuver list of DiPO's route guidance (field bd), -1 if none (for the log only) */
     static int listLen(Object c) {
         try {
-            index(c);   // finds the field
-            Object v = bdField.get(c);
-            return v instanceof int[] ? ((int[]) v).length : -1;
+            int[] v = Stock.routeList(c);
+            return v != null ? v.length : -1;
         } catch (Throwable t) {
             return -1;
         }

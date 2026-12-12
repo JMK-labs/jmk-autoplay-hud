@@ -96,12 +96,12 @@ public final class Resub {
     static String restart(int g) {
         String res;
         try {
-            Object owner = Class.forName("com.daudio.app.dipo.e.u").getField("leafiaOwner").get(null);
+            Object owner = Stock.leafiaOwner();   // 6t F2: e/u.leafiaOwner read directly (was Class.forName of the obfuscated class name)
             if (owner == null) {
                 res = "none";
             } else {
                 long t0 = SystemClock.elapsedRealtime();
-                owner.getClass().getMethod("leafiaRestartRouteGuidance").invoke(owner);
+                Stock.restartRoute(owner);
                 synchronized (Resub.class) {
                     if (g == gen) {
                         waitGen = g;

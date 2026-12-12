@@ -1,0 +1,44 @@
+diff -ru a/src/porter/Main.java b/src/porter/Main.java
+--- a/porter/src/porter/Main.java	2026-12-06 21:55:17
++++ b/porter/src/porter/Main.java	2026-12-06 21:55:17
+@@ -63,11 +63,15 @@
+     /** ref/<app>.res (name id per line) against the unit's apk: ref id -> unit id */
+     static Map<String, String> refRes(File pk, String app, File apk) throws IOException {
+         Map<String, String> t = Arsc.resIds(apk), res = new LinkedHashMap<String, String>();
++        Set<String> ids = new HashSet<String>(); // jmk patch 1: the ref apk's resource ids (Names.refIds)
+         for (String l : Py.readText(new File(pk, "ref/" + app + ".res")).split("\n")) {
+             int sp = l.indexOf(' ');
++            if (sp > 0)
++                ids.add(l.substring(sp + 1));
+             if (sp > 0 && t.containsKey(l.substring(0, sp)))
+                 res.put(l.substring(sp + 1), t.get(l.substring(0, sp)));
+         }
++        Names.refIds = ids;
+         return res;
+     }
+ 
+diff -ru a/src/porter/Names.java b/src/porter/Names.java
+--- a/porter/src/porter/Names.java	2026-12-06 21:55:17
++++ b/porter/src/porter/Names.java	2026-12-06 21:55:17
+@@ -23,6 +23,12 @@
+     Map<String, String> asup = new HashMap<String, String>(), tsup = new HashMap<String, String>();
+     final Map<String, String> res, rres = new LinkedHashMap<String, String>();
+     final Set<String> missingRes = new HashSet<String>();
++    /**
++     * jmk patch 1 (jmk-autoplay-hud, AGPL-3.0): every app resource id of the pack's ref apk (ref/<app>.res), set by Main.refRes; null = upstream behaviour.
++     * A 0x7f+6 hex token that is not one of them is a plain constant (Integer.MAX_VALUE 0x7fffffff, Float.MAX_VALUE 0x7f7fffff in a stock body that a
++     * patch changes) and is left as it is instead of failing the port with "resource ... has no counterpart in target APK".
++     */
++    static Set<String> refIds;
+ 
+     static String key(String c, String n, String sig) {
+         return c + "\0" + n + "\0" + sig;
+@@ -87,7 +93,7 @@
+         return Py.sub(TOK, line, new Py.Rep() {
+             public String rep(Matcher m) {
+                 if (m.group(5) != null) {
+-                    if (!rs.containsKey(m.group(5)) && rs == res)
++                    if (!rs.containsKey(m.group(5)) && rs == res && (refIds == null || refIds.contains(m.group(5))))
+                         missingRes.add(m.group(5));
+                     return get(rs, m.group(5));
+                 }

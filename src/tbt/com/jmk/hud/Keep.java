@@ -1,7 +1,5 @@
 package com.jmk.hud;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -27,6 +25,12 @@ import jmkhud.link.android.LocalSockets;
  */
 public final class Keep {
     private static final String TAG = "JMKHUD";
+    /**
+     * The int maximum as a long, computed (porter path, PROCESS-FLOWS 6t, F1): NEMESIS's porter reads every 0x7f+6 hex constant of a ported class as an app resource id
+     * and refuses the port when the app has no such resource. d8 folds plain arithmetic on constants (a first try, -1L - Integer.MIN_VALUE through a local, came out as
+     * 0x7fffffff), not a library call: |Integer.MIN_VALUE| - 1 is computed when the class loads, so no 0x7f+6 hex literal is emitted (src/porter/pfix.py checks the result).
+     */
+    private static final long INT_CAP = Math.abs((long) Integer.MIN_VALUE) - 1L;
     private static final String NAME = "jmk.core";
     private static final String ROLE = "hud-dipo";
     private static final String VER = "0.3.2";
@@ -188,7 +192,7 @@ public final class Keep {
         final long gen0;
         synchronized (LOCK) {
             n = ++asks;
-            since = (int) Math.min(Integer.MAX_VALUE, lastStAt == 0 ? 0 : now - lastStAt);
+            since = (int) Math.min(INT_CAP, lastStAt == 0 ? 0 : now - lastStAt);
             did = refreshed;
             gen0 = gen;
         }
@@ -196,7 +200,7 @@ public final class Keep {
         f.put("src", SRC);
         f.put("why", why);
         f.put("st", String.valueOf(lastSt));
-        f.put("quiet_ms", String.valueOf(Math.min(Integer.MAX_VALUE, quietMs)));
+        f.put("quiet_ms", String.valueOf(Math.min(INT_CAP, quietMs)));
         f.put("since_state_ms", String.valueOf(since));
         f.put("n", String.valueOf(n));
         f.put("refresh", did ? "1" : "0");
@@ -257,7 +261,7 @@ public final class Keep {
             else if ("refresh".equals(a)) act = REFRESH;
             try { again = Long.parseLong(r.frame.get("recheck_ms", "0")); } catch (NumberFormatException e) { again = 0; }
         }
-        return new int[] { act, (int) Math.min(Integer.MAX_VALUE, again) };
+        return new int[] { act, (int) Math.min(INT_CAP, again) };
     }
 
     /**
@@ -341,8 +345,7 @@ public final class Keep {
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             public void run() {
                 try {
-                    Method m = u.getClass().getMethod("nS");
-                    m.invoke(u);
+                    Stock.routeEnd(u);   // 6t F2: e/u.nS() called directly (was reflection by the obfuscated name)
                 } catch (Throwable t) {
                     Log.i(TAG, "Route: end failed");
                 }
@@ -359,13 +362,7 @@ public final class Keep {
 
     private static Object findHolder() {
         try {
-            Class<?> c = Class.forName("com.daudio.app.dipo.e.u");
-            Field f = c.getDeclaredField("leafiaOwner");
-            f.setAccessible(true);
-            Object o = f.get(null);
-            if (o == null) return null;
-            o.getClass().getMethod("leafiaRestartRouteGuidance");
-            return o;
+            return Stock.leafiaOwner();   // 6t F2: e/u.leafiaOwner read directly (was Class.forName of the obfuscated class name); null when this build has none
         } catch (Throwable t) {
             return null;
         }
@@ -377,7 +374,7 @@ public final class Keep {
         Thread t = new Thread(new Runnable() {
             public void run() {
                 try {
-                    o.getClass().getMethod("leafiaRestartRouteGuidance").invoke(o);
+                    Stock.restartRoute(o);
                 } catch (Throwable e) {
                     Log.i(TAG, "Route: refresh failed");
                 }
@@ -409,7 +406,7 @@ public final class Keep {
         Map<String, String> f = new LinkedHashMap<String, String>();
         f.put("src", SRC);
         f.put("st", String.valueOf(st));
-        f.put("since_state_ms", String.valueOf(Math.min(Integer.MAX_VALUE, sinceMs)));
+        f.put("since_state_ms", String.valueOf(Math.min(INT_CAP, sinceMs)));
         f.put("reason", word);
         client(false).tell(Lex.get(Lex.KEEP_NOTE), f);
     }
