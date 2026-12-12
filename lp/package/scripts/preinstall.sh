@@ -11,19 +11,21 @@
 . ./scripts/lp-common.sh
 . ./scripts/lp-gates.sh
 log "preinstall $ID $VER (LivePatch)"
+UPD=0
+if is_update_cmd; then UPD=1; log "update: the command is nemesis install --update: the checks below are only logged, a refusal now would leave no add-on"
+elif fresh_update_mark; then UPD=1; log "update: the old version left a fresh update mark: the checks below are only logged, a refusal now would leave no add-on"; fi
+rm -f "$UPDATE_MARK" 2>/dev/null   # a mark is read once; a later install never finds a stale one
 out=$(sh "$PKG/scripts/converter-check.sh" 2>&1); rc=$?
 log "converter check: $out (exit $rc)"
 case $rc in
     0) ;;
     11) log "FAIL: 이 펌웨어는 변환 라이브러리(libev6aac.so)가 필요합니다. 펌웨어를 업데이트하면 이 버전을 설치할 수 있습니다 (this firmware still needs the converter: install the legacy HUD, or update the firmware first)"
         report needs-converter "$out"; exit 1 ;;
-    *)  log "FAIL: 변환 라이브러리 필요 여부를 확인하지 못했습니다 (could not check the converter state)"
-        report converter-check-failed "$out"; exit 1 ;;
+    *)  # 0.6.4: a check that could not run is not a "needs the converter": an update goes on (a refusal would leave no add-on), a first install is refused
+        report converter-check-failed "$out"
+        if [ "$UPD" = 1 ]; then log "update: the converter state could not be checked (exit $rc) - not refused here"
+        else log "FAIL: 변환 라이브러리 필요 여부를 확인하지 못했습니다 (could not check the converter state)"; exit 1; fi ;;
 esac
-UPD=0
-if is_update_cmd; then UPD=1; log "update: the command is nemesis install --update: the checks below are only logged, a refusal now would leave no add-on"
-elif fresh_update_mark; then UPD=1; log "update: the old version left a fresh update mark: the checks below are only logged, a refusal now would leave no add-on"; fi
-rm -f "$UPDATE_MARK" 2>/dev/null   # a mark is read once; a later install never finds a stale one
 # gate <function> [args]: the check; a first install is refused with the gate's words, an update logs them and goes on
 gate() {
     GATE_NOTE=
@@ -42,5 +44,10 @@ gate gate_other_projection
 #    firmware without a profile are both "unknown", and the text does not say which. A code that cannot be read is not judged (exit other than 11 = not refused).
 # 0.5.1: legacy output of ours left in /system without the legacy package (an update that kept the patched files) is put back first, so the question below sees stock (lp-common.sh leftover_restore)
 leftover_restore
+# 0.6.4: the leftover restore stopped because the MAP menu does not say P (legacy-restore exit 22): a first install stops with that sentence (not as an unknown code); an update goes on
+if [ "$LEFTOVER_RC" = 22 ]; then
+    if [ "$UPD" = 1 ]; then log "update: the leftover restore waits for P - not refused here"
+    else log "FAIL: 차가 P단이 아니어서 예전 HUD를 되돌리지 않았습니다. P단에서 다시 설치해 주세요."; exit 1; fi
+fi
 gate gate_hud_unknown "$PKG/tools/hud-step" 0
 exit 0

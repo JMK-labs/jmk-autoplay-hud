@@ -76,7 +76,7 @@ public final class Callout {
     public static void openThen(final Handler h, final Runnable session, final String addr) {
         final int gen = GEN.incrementAndGet();
         try {
-            if (own()) { h.post(session); return; }
+            if (own()) { post(h, session); return; }
             Runnable w = new Runnable() {
                 public void run() {
                     try {
@@ -104,13 +104,13 @@ public final class Callout {
                             // the projection queue was reset while it waited (connect, stop, finalize): the session's runnable would be refused. The flag goes back and the link-up is judged afresh.
                             rollback(addr);
                             Log.i(TAG, "Hotspot open: the projection queue changed while it waited, the link-up is judged again");
-                            h.post(new Runnable() { public void run() { again(addr); } });
+                            post(h, new Runnable() { public void run() { again(addr); } });
                             return;
                         }
                     } catch (Throwable t) {
                         if (gen != GEN.get()) return;
                     }
-                    h.post(session);
+                    post(h, session);
                 }
             };
             if (inline) { w.run(); return; }
@@ -118,7 +118,16 @@ public final class Callout {
             t.setDaemon(true);
             t.start();
         } catch (Throwable t) {
-            h.post(session);
+            post(h, session);
+        }
+    }
+
+    /** 0.6.4: a post that cannot be made (no handler, a handler whose looper quit) is logged and never thrown into the bridge's thread or ours */
+    static void post(Handler h, Runnable r) {
+        try {
+            h.post(r);
+        } catch (Throwable t) {
+            try { Log.w(TAG, "Hotspot open: the session could not be posted: " + t); } catch (Throwable x) { /* nothing */ }
         }
     }
 
@@ -197,12 +206,42 @@ public final class Callout {
     /** True while a hotspot question is in flight in this process (the client's helper thread is shared with the other questions). */
     public static boolean busy() { return FLIGHT.get() > 0; }
 
+    /** the local service's status file (world-readable): its line "own.start=<0|1>" says what the hook does when no answer comes (0 = leave Leafia's own start out, 1 = as before) */
+    static String statusPath = "/data/local/tmp/jmk-autoplay/status";
+    static final String OWN_START = "own.start=";
+
+    /** the own.start value of the status file: 0 or 1; 1 when there is no file, no such line or another value (an older service: as before) */
+    static int ownStart() {
+        java.io.BufferedReader r = null;
+        try {
+            r = new java.io.BufferedReader(new java.io.FileReader(statusPath));
+            for (String l; (l = r.readLine()) != null; ) if (l.startsWith(OWN_START)) return "0".equals(l.substring(OWN_START.length()).trim()) ? 0 : 1;
+        } catch (Throwable t) {
+            // no file: as before
+        } finally {
+            try { if (r != null) r.close(); } catch (Throwable t) { /* nothing */ }
+        }
+        return 1;
+    }
+
+    /**
+     * What the hook does with an answer: 1 = leave Leafia's own start out, 2 = no answer in time (the bridge's own freshness check decides), 0 = start as before.
+     * 0.6.4: with no answer at all, the service's last word in its status file decides: own.start=0 = 1 (left out); 1, no line, no file = as before. An answer is followed as before.
+     */
+    static int decide(boolean hold, boolean answered, String how, int ownStart) {
+        if (hold) return 1;
+        if (!answered && ownStart == 0) return 1;
+        return "timeout".equals(how) ? 2 : 0;
+    }
+
     public static int ask() {
         FLIGHT.incrementAndGet();
         try {
             HookClient.Answer a = client().hotspotOn(WAIT_MS);
-            if (a.hold) return 1;
-            return "timeout".equals(a.how) ? 2 : 0;
+            int own = a.answered || a.hold ? 1 : ownStart();
+            int d = decide(a.hold, a.answered, a.how, own);
+            if (!a.answered && !a.hold) Log.i(TAG, "Hotspot call: no answer (how=" + a.how + "), status " + OWN_START + own + (d == 1 ? ": own start left out" : ": own start as before"));
+            return d;
         } catch (Throwable t) {
             return 0;
         } finally {

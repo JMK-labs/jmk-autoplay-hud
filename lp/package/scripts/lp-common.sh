@@ -24,22 +24,119 @@ has_line() {
     return 1
 }
 # One install report per version and category, through the JMK MAP menu's outbox (it sends them when online).
-report() {
-    local box=$R/data/local/tmp/jmk-map-menu/outbox detail=$2 tmp
-    [ -d "$box" ] || return 0
+report() {   # 0.6.3: into our own outbox (the MAP menu >= 3.7.3 takes it from there) and, while the menu's old outbox is there, into that one too (the menu sends one: app|ver|type|msg once a day)
+    local box own=$R/data/nemesis/$ID/outbox detail=$2 tmp ok=
     case "$1" in ''|*[!a-z0-9-]*) return 0 ;; esac
     case "$VER" in ''|*[!0-9.]*) return 0 ;; esac
     has_line "$VER $1" "$REPORTED" && return 0
     case "$detail" in *'"'*|*'\'*) detail='(detail not printable)' ;; esac
-    tmp=$box/.$ID-install-$$.tmp
-    echo "{\"kind\":\"jmk-report\",\"type\":\"install\",\"app\":\"$ID\",\"ver\":\"$VER\",\"msg\":\"install: $1\",\"detail\":\"$detail\",\"at\":$(date +%s)000}" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
-    chmod 0644 "$tmp"
-    mv "$tmp" "$box/$ID-install-$1.json" && echo "$VER $1" >> "$REPORTED"
+    mkdir -p "$own" 2>/dev/null; chmod 0755 "$own" 2>/dev/null
+    for box in "$own" "$R/data/local/tmp/jmk-map-menu/outbox"; do
+        [ -d "$box" ] || continue
+        tmp=$box/.$ID-install-$$.tmp
+        echo "{\"kind\":\"jmk-report\",\"type\":\"install\",\"app\":\"$ID\",\"ver\":\"$VER\",\"msg\":\"install: $1\",\"detail\":\"$detail\",\"at\":$(date +%s)000}" > "$tmp" 2>/dev/null || { rm -f "$tmp"; continue; }
+        chmod 0644 "$tmp"
+        mv "$tmp" "$box/$ID-install-$1.json" && ok=1
+    done
+    [ -z "$ok" ] || echo "$VER $1" >> "$REPORTED"
     return 0
+}
+# report_line <type> <msg> <detail> <tag>: one report as it is (no once-per-version rule; the menu sends one app|ver|type|msg a day), same boxes as report()
+report_line() {
+    local box own=$R/data/nemesis/$ID/outbox detail=$3 tmp ok=
+    case "$4" in ''|*[!a-z0-9-]*) return 0 ;; esac
+    case "$detail$2" in *'"'*|*'\'*) return 0 ;; esac
+    mkdir -p "$own" 2>/dev/null; chmod 0755 "$own" 2>/dev/null
+    for box in "$own" "$R/data/local/tmp/jmk-map-menu/outbox"; do
+        [ -d "$box" ] || continue
+        tmp=$box/.$ID-$4-$$.tmp
+        echo "{\"kind\":\"jmk-report\",\"type\":\"$1\",\"app\":\"$ID\",\"ver\":\"$VER\",\"msg\":\"$2\",\"detail\":\"$detail\",\"at\":$(date +%s)000}" > "$tmp" 2>/dev/null || { rm -f "$tmp"; continue; }
+        chmod 0644 "$tmp"
+        mv "$tmp" "$box/$ID-$4.json" && ok=1
+    done
+    [ -n "$ok" ]
 }
 # The apps a migration run stopped are listed in STORE/stopped (written and synced before the first one was stopped: scripts/legacy-restore.sh). A list that is still there means the
 # run ended without its release: those apps are started again and the list goes (a package that fails to start stays listed). Only listed packages are touched; nothing without Android up.
 HOLD_FILE=$STORE/stopped
+# 0.6.3: what the MAP menu used to make or run for this add-on is this add-on's own now
+HUD_DIR=$R/data/local/tmp/$ID          # the menu writes config here (its own file); run/ (the patched apps write, uid system) and req/ (the menu's requests) are ours
+HUD_RUN=$HUD_DIR/run
+HUD_REQ=$HUD_DIR/req
+PORTS_DIR=$STORE/ports                 # the port records + ports-pass (AutoPlay's hud-ask writes them here with --ports-dir; 1.2.0)
+OUTBOX=$STORE/outbox                   # our reports; the MAP menu (>= 3.7.3) takes them from here
+killtree() {   # killtree <pid>: the pid and all its descendants (our own child only: the caller names a pid it started; toolbox ps: USER PID PPID ...)
+    local u p pp rest kids=
+    for p in $(ps 2>/dev/null | while read -r u p pp rest; do [ "$pp" = "$1" ] && echo "$p"; done); do kids="$kids $p"; done
+    for p in $kids; do killtree "$p"; done
+    kill "$1" 2>/dev/null
+    return 0
+}
+# killtree_hard <pid>: as the menu stops a stuck tree (TermKill, TERM_WAIT_MS 10 s): TERM to the pid and all its descendants, up to 10 s by the clock, then KILL to what is left
+treepids() { local u p pp rest; echo "$1"; for p in $(ps 2>/dev/null | while read -r u p pp rest; do [ "$pp" = "$1" ] && echo "$p"; done); do treepids "$p"; done; }
+killtree_hard() {
+    local pids p t left
+    pids=$(treepids "$1"); kill $pids 2>/dev/null
+    t=$(date +%s 2>/dev/null)
+    while :; do
+        left=; for p in $pids; do kill -0 "$p" 2>/dev/null && left="$left $p"; done
+        [ -n "$left" ] || return 0
+        [ $(( $(date +%s 2>/dev/null) - t )) -lt 10 ] 2>/dev/null || break
+        sleep 1
+    done
+    kill -9 $left 2>/dev/null
+    return 0
+}
+hud_dirs() {   # the folders as the menu made them up to 3.7.2 (root 0755 / run system 0755 / req 0777), and our own ports/ and outbox/
+    mkdir -p "$HUD_DIR" "$HUD_RUN" "$HUD_REQ" "$PORTS_DIR" "$OUTBOX" 2>/dev/null
+    chmod 0755 "$HUD_DIR" "$HUD_RUN" 2>/dev/null; chmod 0777 "$HUD_REQ" 2>/dev/null; chmod 0700 "$PORTS_DIR" 2>/dev/null; chmod 0755 "$OUTBOX" 2>/dev/null
+    chown 1000:1000 "$HUD_RUN" 2>/dev/null
+    return 0
+}
+hud_dirs_remove() {   # a real uninstall: run/, req/, the folder when only nothing is left (the menu's config stays with the menu), ports/, ports-pass, outbox/
+    rm -rf "$HUD_RUN" "$HUD_REQ" "$PORTS_DIR" "$STORE/ports-pass" "$OUTBOX" "$HUD_DIR/starts" 2>/dev/null
+    rmdir "$HUD_DIR" 2>/dev/null
+    return 0
+}
+store_remove() {   # 0.6.4 (uninstall parity): a real uninstall, after the service and the log reader stopped: everything of ours in STORE (evt/ day counters, guide, ring.*,
+    # capture*, cap/, repair-boot, ...) and the .ports / .wanted lines; only the stopped list stays when an app could not be started again (release_stopped kept it). .log and .reported stay (outside.txt)
+    local f n=0
+    for f in "$STORE"/* "$STORE"/.[!.]*; do
+        [ -e "$f" ] || continue
+        [ "$f" = "$HOLD_FILE" ] && { log "kept $f (apps that could not be started again)"; continue; }
+        rm -rf "$f" 2>/dev/null && n=$((n + 1))
+    done
+    rm -f "$R/data/nemesis/$ID.ports" "$R/data/nemesis/$ID.wanted" 2>/dev/null
+    rmdir "$STORE" 2>/dev/null
+    if [ -d "$STORE" ]; then log "state: $n removed, the folder stays ($STORE)"; else log "state: $n removed, the folder is gone"; fi
+    return 0
+}
+# what older versions of this package left that this version no longer uses, removed once by the postinstall.
+# Kept: our current state (STORE status/boot/installed/evt/guide/stopped, .log, .reported, .ports, .wanted, livepatch-*.log; a real uninstall removes STORE, .ports, .wanted: store_remove), the menu's config, the stock copies
+# (backups/<id>, backups/<id>.stock: the restore's evidence) and the lane logs the ported code still writes. Only reached after the install gate let us in, i.e. no legacy
+# output of ours is left in /system (gate_hud_unknown / leftover restore), so the legacy records have nothing left to put back.
+STALE_PROPS="persist.gen5w.hud.aa.buf persist.gen5w.hud.facility.pic"   # written by older settings bridges, read by nothing now
+leftovers_clean() {
+    local f a n=0 d c
+    # the legacy (file-swapping, 0.1.x-0.2.x) records and build folders
+    for f in "$STORE/stock" "$STORE/applied" "$STORE/added" "$STORE/fingerprint" "$STORE/set" "$STORE/integrity-locked" "$STORE/codesum.out" "$STORE/restore-left" \
+             "$R/data/nemesis/$ID.made" "$R/data/nemesis/$ID.journal"; do
+        [ -e "$f" ] && rm -f "$f" && n=$((n + 1)) && log "leftover removed: $f"
+    done
+    for d in "$STORE/auto" "$STORE/build"; do [ -d "$d" ] && rm -rf "$d" && n=$((n + 1)) && log "leftover removed: $d/"; done
+    # work folders of runs that ended (hud-step and the restore have finished before any postinstall)
+    for d in "$R"/data/local/tmp/jmk-hud-step.* "$R"/data/local/tmp/$ID.restore.*; do [ -d "$d" ] && rm -rf "$d" && n=$((n + 1)) && log "leftover removed: $d/"; done
+    # the dalvik-cache entries the legacy HUD filled for its patched apks: unused when the app has its odex (the stock state; LivePatch mounts over the odex)
+    for a in HKMC_GPM HKMC_DiPO Iap2ServerApp HKMC_Navi_ExSL PhoneProjection; do
+        [ -f "$R/system/app/$a.odex" ] || continue
+        for c in "$R/data/dalvik-cache/system@app@$a.apk@classes.dex" "$R/cache/dalvik-cache/system@app@$a.apk@classes.dex"; do
+            [ -f "$c" ] && rm -f "$c" && n=$((n + 1)) && log "leftover removed: $c (the app has its odex)"
+        done
+    done
+    for f in $STALE_PROPS; do [ -n "$(getprop "$f")" ] && setprop "$f" "" && n=$((n + 1)) && log "leftover cleared: $f"; done
+    [ $n -eq 0 ] || log "leftovers: $n removed"
+    return 0
+}
 release_stopped() {
     local p list left=
     [ -f "$HOLD_FILE" ] || return 0
@@ -101,6 +198,7 @@ $st
 EOT
     return 1
 }
+LEFTOVER_RC=
 leftover_restore() {
     local out rc last
     [ -f "$PKG/scripts/legacy-restore.sh" ] || return 0
@@ -113,9 +211,11 @@ leftover_restore() {
     last=${out##*
 }
     log "leftover restore: $last (exit $rc)"
+    LEFTOVER_RC=$rc
     case $rc in
         0) report leftover-restored "exit 0" ;;
         21) report leftover-refused "exit 21: no stock copy proves out, nothing was written" ;;
+        22) log "leftover restore: the MAP menu does not say P: nothing was written" ;;   # 0.6.4: not a failure, asked again at the next install
         *) report leftover-failed "exit $rc" ;;
     esac
     return 0

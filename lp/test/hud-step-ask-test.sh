@@ -87,6 +87,7 @@ FAKE_MODE= FAKE_WANT=$want_dex run odex HKMC_GPM; check "odex: build answer -> 0
 check "  the code the chain made (both pieces in order) is in the apk" grep -q '^+bbbbbbbbbbbb$' "$WORK/out"
 check "  hud-ask was asked once: plan <set> odex <name> <in>, with the work and tools folders" bash -c "[ \$(grep -c . '$WORK/fake.log') = 1 ] && grep -q '^plan h18 odex HKMC_GPM $WORK/in.odex --work .* --tools ' '$WORK/fake.log'"
 check "  the log keeps hud-ask's lines" grep -q 'hud-ask: pin ok HKMC_GPM' "$LOGF"
+check "  0.6.3: every question names our port records and outbox (--ports-dir, --outbox in this add-on's folder; AutoPlay 1.2.0)" bash -c "grep -q -- '--ports-dir $R/data/nemesis/jmk-autoplay-hud/ports' '$WORK/fake.log' && grep -q -- '--outbox $R/data/nemesis/jmk-autoplay-hud/outbox' '$WORK/fake.log'"
 # a dexopt that fails or leaves a cut-off file: the target stays stock (10), nothing is written, the log says why; never a cached half odex
 for dm in fail cut nomagic empty; do
     DEXOPT_MODE=$dm FAKE_MODE= FAKE_WANT=$want_dex run odex HKMC_GPM; check "dexopt $dm: exit 10 (the target stays stock), no out" test $RC = 10 -a ! -e "$WORK/out"
@@ -131,4 +132,5 @@ FAKE_MODE= run profile; check "profile: the line, exit 0" test $RC = 0; has "pro
 FAKE_MODE= run stale; check "stale: exit 12 and the names" test $RC = 12; has "stale=HKMC_GPM" && ok "  names" || fail "  names"
 FAKE_MODE=nodex run profile; check "profile without an answer: exit 1, never 10" test $RC = 1
 FAKE_MODE=garbled run unknown; check "unknown with a garbled answer: exit 1" test $RC = 1
+FAKE_MODE= run canary; check "canary (0.6.3, the settings service's child): hud-ask canary over our records and outbox, for this add-on" grep -q "^canary --ports-dir $R/data/nemesis/jmk-autoplay-hud/ports --outbox $R/data/nemesis/jmk-autoplay-hud/outbox --pkg jmk-autoplay-hud\$" "$WORK/fake.log"
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

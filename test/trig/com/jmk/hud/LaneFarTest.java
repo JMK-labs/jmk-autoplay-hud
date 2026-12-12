@@ -10,7 +10,7 @@ import java.util.List;
 
 /**
  * jmk-autoplay-hud 0.3.10: the far-maneuver hold (on by default) and the stale lane clear (CarPlay). java com.jmk.hud.LaneFarTest
- *  - the real 2026-11-30 22:19:24 sequence of the owner's car: route lane index 0 received, then a lane message of 8 lanes for maneuver 27 at 81 km/h: no lanes (0 lanes, held-far);
+ *  - the real 2026-11-30 22:19:24 sequence of our development car: route lane index 0 received, then a lane message of 8 lanes for maneuver 27 at 81 km/h: no lanes (0 lanes, held-far);
  *  - the CARCODE29 shape (idx 9, cur 0);
  *  - a Naver-style sequence where the lane index advances normally (idx = cur, idx = cur + 1, the first maneuver (1, 0)): every message gives its lanes as before;
  *  - an app that never sends the route lane index: lanes as before;

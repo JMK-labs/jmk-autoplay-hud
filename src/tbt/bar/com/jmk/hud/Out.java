@@ -201,6 +201,7 @@ public final class Out {
 
     /** Android Auto's guidance ended or its turn memory was reset (Near.aaForget) */
     public static synchronized void aaReset() {
+        synchronized (STEP_LOCK) { stepRead = false; lastEv = -1; lastSide = -1; lastEvAt = -1L; }   // the switches are read again (a guidance that ends by a session drop too)
         clear();
         acc = -1;
         verdict = -1;
@@ -436,6 +437,7 @@ public final class Out {
                 sum(p);
             }
             if (l != null) line(l);
+            if ("aa".equals(proj)) aaStepEnd();
         } catch (Throwable x) {
             Trig.err("out-end", x);
         }
@@ -527,9 +529,246 @@ public final class Out {
         }
     }
 
+    // ------------------------------------------------------------------------------------------------ Android Auto: Leafia's primary step (0.6.5)
+    // Leafia's Snapshot.primaryIndex() is renamed jmkPrimary0() in the HKMC_GPM build (src/tbt/primary.py) and the new primaryIndex() returns aaPrimary(this, jmkPrimary0()): the one
+    // answer its five users share (the legacy turn, distance and 0x21 gates, turnPassed, the rich line). Leafia's matching (nativeMatches, semanticSlot) and distance checks stay its own.
+    // A first step of type 1 or 2 (depart, name change) or 36 (straight) is the primary step: before, Leafia skipped it, held the legacy events back, and nobody drew (the turn passed and
+    // its metres stayed on the cluster and the HUD). Switches (the HUD service writes them from the server flags hud_aastep / hud_aastep36, read once per guidance at the first call):
+    // persist.gen5w.hud.aastep.off=1: Leafia's own answer always; persist.gen5w.hud.aastep.n36=1: not for 36 (empty = on).
+    static final String P_STEP_OFF = "persist.gen5w.hud.aastep.off", P_STEP_N36 = "persist.gen5w.hud.aastep.n36";
+    static final int STEP_LOGS_MAX = 100, STEP_SUM_EVERY = 500, FP_AFTER = 20, FP_GAPS = 64;
+    /** a legacy event counts as gated (opened or held) only while the last answer is this fresh (Leafia's own hold of the legacy events lasts 2 s) */
+    static final long STEP_FRESH_MS = 2000L;
+    /** the last legacy turn event (aaSeenTurn, before Leafia's gate) counts for the match only this long */
+    static final long EV_FRESH_MS = 10000L;
+    private static final Object STEP_LOCK = new Object();
+    private static boolean stepRead, stepOff, stepN36;
+    private static String stepKey = "";
+    private static int lastOrig = -1, lastP = -1, lastEv = -1, lastSide = -1;
+    private static long lastEvAt = -1L, seenAt = -1L;
+    private static int seenKey = Integer.MIN_VALUE, seenA, seenB;
+    /** Leafia's LeafiaTurn.replay calls the stock onNextTurn again with the same numbers at once: such a call is not counted again (approximate) */
+    static final long REPLAY_MS = 100L;
+    private static long lastAskAt = -1L, stepWindow;
+    private static int stepLogs;
+    /** aastep-sum: legacy events e2, e14, other turn events, distances, opened (our answer 0, Leafia's not), held (both not 0) */
+    private static int sE2, sE14, sTurn, sD, sOpened, sHeld, sN;
+    private static final int[] GAPD = new int[FP_GAPS];
+    private static int nGapd, lastCur = -1;
+    /** aafp: the distance units of 1 to 10 km values (AA DistanceUnits: 2 kilometres, 3 kilometres in tenths), the resend gaps of one maneuver, a new-format state seen */
+    private static int fpN, fpU2, fpU3, fpUo, nGap, gapKey = Integer.MIN_VALUE;
+    private static final int[] GAP = new int[FP_GAPS];
+    private static long gapAt = -1L;
+    private static boolean fpDone, fpNew;
+
+    /** Leafia's legacy event for a first step type (its NATIVE_EVENT table: type 2 -> event 2 name change; types 1 and 36 -> event 14 straight), -1 none */
+    static int nativeEvent(int type) {
+        return type == 2 ? 2 : type == 1 || type == 36 ? 14 : -1;
+    }
+
+    /**
+     * The answer (pure): orig is Leafia's own; types the first step types; off / n36 the switches; ev the last legacy turn event (-1 none or old). Step 0 is made primary only
+     * when the legacy event in hand is the one Leafia's table names for it: Leafia's turn gate opens without its own match, so a legacy turn of a later step (the next real
+     * turn) never opens with step 0 (its picture would go out with the metres of the turn before).
+     */
+    static int aaPick(int orig, boolean fresh, int[] types, boolean off, boolean n36, int ev) {
+        return aaPick(orig, fresh, types, off, n36, ev, 3);
+    }
+
+    /** as above with the legacy event's side: Leafia's own match (nativeMatches) takes only the sides 1..3, so step 0 is primary only then */
+    static int aaPick(int orig, boolean fresh, int[] types, boolean off, boolean n36, int ev, int side) {
+        if (orig == 0) return 0;
+        if (!fresh || types == null || types.length == 0 || off) return orig;
+        int t = types[0];
+        boolean step = t == 1 || t == 2 || (t == 36 && !n36);
+        if (!step) return orig;
+        return ev >= 0 && ev == nativeEvent(t) && side >= 1 && side <= 3 ? 0 : orig;
+    }
+
+    static String stepWhy(int orig, int p, boolean fresh, int[] types, boolean off, boolean n36) {
+        if (orig == 0) return "orig";
+        if (!fresh || types == null || types.length == 0) return "stale";
+        if (p == orig) {
+            if (off) return "off";
+            int t = types[0];
+            return t == 1 || t == 2 || (t == 36 && !n36) ? "nomatch" : "orig";
+        }
+        return types[0] == 36 ? "t36" : "t12";
+    }
+
+    /** Snapshot.primaryIndex() of the HKMC_GPM build: Leafia's answer orig, ours back. Any failure: orig. */
+    public static int aaPrimary(Object snap, int orig) {
+        try {
+            com.leafia.kr.LeafiaNav.Snapshot s = (com.leafia.kr.LeafiaNav.Snapshot) snap;
+            boolean fresh = s.fresh;
+            java.util.List<?> l = s.steps;
+            int n = l == null ? 0 : l.size();
+            int[] types = new int[Math.min(n, 4)];
+            for (int i = 0; i < types.length; i++) types[i] = ((com.leafia.kr.LeafiaNav.Step) l.get(i)).type();
+            int cur = s.currentDistance;
+            String line = null;
+            int p;
+            synchronized (STEP_LOCK) {
+                if (!stepRead) {
+                    stepRead = true;
+                    stepOff = "1".equals(prop(P_STEP_OFF));
+                    stepN36 = "1".equals(prop(P_STEP_N36));
+                }
+                int ev = lastEv >= 0 && Trig.now() - lastEvAt <= EV_FRESH_MS ? lastEv : -1;
+                p = aaPick(orig, fresh, types, stepOff, stepN36, ev, lastSide);
+                lastOrig = orig;
+                lastP = p;
+                lastAskAt = Trig.now();
+                lastCur = fresh && n > 0 ? cur : -1;
+                if (fresh && n > 0) fpNew = true;
+                StringBuilder t = new StringBuilder();
+                for (int i = 0; i < types.length; i++) t.append(i == 0 ? "" : ",").append(Math.max(0, Math.min(99, types[i])));
+                String why = stepWhy(orig, p, fresh, types, stepOff, stepN36);
+                String k = t + "/" + orig + "/" + p + "/" + why;
+                if (!k.equals(stepKey)) {
+                    stepKey = k;
+                    long now = Trig.now();
+                    if (now - stepWindow >= LOG_WINDOW_MS) { stepWindow = now; stepLogs = 0; }
+                    if (stepLogs < STEP_LOGS_MAX) {
+                        stepLogs++;
+                        line = "EVT aastep proj=aa n=" + n + " t=" + (t.length() > 0 ? t : "-") + " orig=" + orig + " p=" + p + " why=" + why;
+                    }
+                }
+            }
+            if (line != null) {
+                try { line(line); } catch (Throwable x) { /* a line that cannot be written never changes the answer */ }
+            }
+            return p;
+        } catch (Throwable x) {
+            return orig;
+        }
+    }
+
+    /** the stock onNextTurn (before Leafia's bridge): event, side and the two other numbers; counts only, never decides */
+    public static void aaSeenTurn(int side, int event, int a, int b) {
+        try {
+            String l = null;
+            synchronized (STEP_LOCK) {
+                if (event < 0 || event >= 0x20) return;   // Leafia's own kinds (destination, the "S"/"P" mark, lanes, the new-format pieces)
+                long now = Trig.now();
+                int key = event * 16 + side;
+                boolean replay = key == seenKey && a == seenA && b == seenB && seenAt >= 0 && now - seenAt >= 0 && now - seenAt < REPLAY_MS;
+                seenKey = key; seenA = a; seenB = b; seenAt = now;
+                if (!replay) {
+                    if (event == 2) sE2++; else if (event == 14) sE14++; else sTurn++;
+                    gate();
+                }
+                lastEv = event;   // the legacy turn event Leafia's gate is about to judge (this call runs right before it, on the same thread)
+                lastSide = side;
+                lastEvAt = now;
+                if (replay) return;
+                if (key == gapKey && gapAt >= 0 && now - gapAt > 0 && now - gapAt < 60000L) GAP[nGap++ % FP_GAPS] = (int) (now - gapAt);
+                gapKey = key;
+                gapAt = now;
+                l = stepTick();
+            }
+            if (l != null) line(l);
+        } catch (Throwable x) {
+            // counting only
+        }
+    }
+
+    /** the stock onNextTurnDistance (before Leafia's bridge): metres, the shown distance x 1000, its unit; counts only */
+    public static void aaSeenDist(int meters, int shownE3, int unit) {
+        try {
+            String l = null, f = null;
+            synchronized (STEP_LOCK) {
+                sD++;
+                gate();
+                if (lastEv >= 0) lastEvAt = Trig.now();   // a distance of the same maneuver keeps its legacy turn event current (the phone resends the distance more often than the turn)
+                if (lastCur >= 0 && Trig.now() - lastAskAt <= STEP_FRESH_MS && meters >= 0) GAPD[nGapd++ % FP_GAPS] = meters - lastCur;
+                if (meters >= 1000 && meters <= 10000) {
+                    fpN++;
+                    if (unit == 2) fpU2++; else if (unit == 3) fpU3++; else fpUo++;
+                }
+                if (!fpDone && fpN >= FP_AFTER) { fpDone = true; f = fpLine(); }
+                l = stepTick();
+            }
+            if (f != null) line(f);
+            if (l != null) line(l);
+        } catch (Throwable x) {
+            // counting only
+        }
+    }
+
+    /** opened / held, near: our last answer while it is fresh */
+    private static void gate() {
+        if (lastAskAt < 0 || Trig.now() - lastAskAt > STEP_FRESH_MS || lastOrig == 0) return;
+        if (lastP == 0) sOpened++; else sHeld++;
+    }
+
+    private static String stepTick() {
+        sN++;
+        return sN % STEP_SUM_EVERY == 0 ? stepSum() : null;
+    }
+
+    private static String stepSum() {
+        if (sN == 0) return null;
+        String s = "EVT aastep-sum proj=aa n=" + sN + " e2=" + sE2 + " e14=" + sE14 + " turn=" + sTurn + " d=" + sD + " opened=" + sOpened + " held=" + sHeld
+                + " gapd=" + median(GAPD, nGapd);
+        sN = 0; sE2 = 0; sE14 = 0; sTurn = 0; sD = 0; sOpened = 0; sHeld = 0; nGapd = 0;
+        return s;
+    }
+
+    private static String fpLine() {
+        return "EVT aafp proj=aa api=" + (fpNew ? "N" : "L") + " n=" + fpN + " u2=" + fpU2 + " u3=" + fpU3 + " uo=" + fpUo + " gap=" + median(GAP, nGap);
+    }
+
+    /** the median of the last (up to FP_GAPS) values, -1 when none */
+    static int median(int[] a, int n) {
+        int k = Math.min(n, a.length);
+        if (k == 0) return -1;
+        int[] c = new int[k];
+        System.arraycopy(a, 0, c, 0, k);
+        java.util.Arrays.sort(c);
+        return c[k / 2];
+    }
+
+    /** Android Auto's guidance ended: the sums, the fingerprint when not written yet, and the switches are read again at the next guidance */
+    static void aaStepEnd() {
+        try {
+            String s, f = null;
+            synchronized (STEP_LOCK) {
+                s = stepSum();
+                if (!fpDone && fpN > 0) f = fpLine();
+                stepRead = false;
+                stepKey = "";
+                lastEv = -1;
+                lastSide = -1;
+                lastEvAt = -1L;
+                seenKey = Integer.MIN_VALUE;
+                seenAt = -1L;
+                lastOrig = -1;
+                lastP = -1;
+                lastAskAt = -1L;
+                lastCur = -1;
+                fpN = 0; fpU2 = 0; fpU3 = 0; fpUo = 0; nGap = 0; gapKey = Integer.MIN_VALUE; gapAt = -1L; fpDone = false; fpNew = false;
+            }
+            if (f != null) line(f);
+            if (s != null) line(s);
+        } catch (Throwable x) {
+            // never worth a failure
+        }
+    }
+
+    private static String prop(String k) {
+        try {
+            return String.valueOf(Trig.env.prop(k)).trim();
+        } catch (Throwable x) {
+            return "";
+        }
+    }
+
     /** tests: forget everything */
     static synchronized void reset() {
         aaReset();
+        aaStepEnd();
+        synchronized (STEP_LOCK) { stepLogs = 0; stepWindow = 0; }
         seqC = 0;
         nRej = 0;
         nLate = 0;

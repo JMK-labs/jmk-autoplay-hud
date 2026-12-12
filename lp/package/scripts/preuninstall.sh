@@ -7,19 +7,29 @@
 log "preuninstall $ID $VER (LivePatch)"
 release_stopped   # apps a migration run left stopped (its list is in STORE/stopped)
 # an update (nemesis install --update) runs this, then removes us, then runs the NEW version's preinstall: leave the mark that tells it so; a real uninstall takes the mark away
-if real_uninstall; then rm -f "$UPDATE_MARK"; log "real uninstall"
+REAL=
+if real_uninstall; then REAL=1; rm -f "$UPDATE_MARK"; log "real uninstall"
+    # the ported code's lane logs in the stock apps' own data folders (persist.leafia.lane.log=1): ours, nothing of the stock apps reads them (lp-ci/outside.txt)
+    for a in com.google.android.projection.sink com.mnsoft.navi com.daudio.app.dipo; do
+        for f in "$R/data/data/$a/files/leafia-lane.log" "$R/data/data/$a/files/leafia-lane.log.1"; do [ -f "$f" ] && rm -f "$f" && log "removed $f"; done
+    done
+    hud_dirs_remove; log "removed our folders (run/, req/, ports/, ports-pass, outbox/; the menu's config stays with the menu)"
 else mkdir -p "${UPDATE_MARK%/*}" 2>/dev/null; echo "$VER $(date +%s)" > "$UPDATE_MARK" 2>/dev/null; log "update: mark left for the new preinstall"; fi
 if [ -f "$STORE/svc.pid" ]; then
     read -r pid < "$STORE/svc.pid" || pid=
     case "$pid" in ''|*[!0-9]*) ;; *) grep -q 'svc/hud.sh' "/proc/$pid/cmdline" 2>/dev/null && kill "$pid" 2>/dev/null ;; esac
     rm -f "$STORE/svc.pid"
 fi
+if [ -f "$STORE/canary.pid" ]; then read -r cp < "$STORE/canary.pid"; case "$cp" in ''|*[!0-9]*) ;; *) killtree "$cp"; log "canary stopped (pid $cp)" ;; esac; rm -f "$STORE/canary.pid"; fi; rm -f "$STORE/canary.end"
 . ./scripts/lp-evt.sh
 evt_reader_stop
 leafia_props_clear
-# the day counters stay (an update runs this too: the new service sends them); only the reader goes
+# an update: the day counters stay (the new service sends them); only the reader goes. A real uninstall: all of STORE (0.6.4, store_remove; the stopped list only if still needed)
 rm -f "$STORE/installed" "$STATUS" "$STATUS.tmp" "$BOOT_FILE"
-rmdir "$STORE" 2>/dev/null
-log "uninstalled: LivePatch shows the stock files again after the next reboot"
+if [ -n "$REAL" ]; then store_remove; else rmdir "$STORE" 2>/dev/null; fi
+# 0.6.4: what the next boot shows depends on the kind of removal (NEMESIS livepatch.c: the table changes only at a commit). A real uninstall commits: stock at the next boot.
+# An update keeps our table rows until the NEW version commits: an update cut before that (a reboot while porting) boots with these patches mounted and no package folder.
+if [ -n "$REAL" ]; then log "uninstalled: LivePatch shows the stock files again after the next reboot"
+else log "update: our patches stay mounted until the new version commits (an update stopped before that boots with them and without this folder)"; fi
 sync
 exit 0

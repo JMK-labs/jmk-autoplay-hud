@@ -58,6 +58,300 @@ write_status() {   # write_status <state> <reason> [warn]
 # decide: sets STATE REASON PROFILE PATCHED KNOBS from the tool's profile and LivePatch's own status
 STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=
 LP_HEAD=; TARGETS=     # for the boot-failed report: the first line of `livepatch status` (wrapper= safe=) and each target's state word
+# port_mounted (PA=<App>): a porter-path port of this app (hud-step's /data/nemesis/jmk-autoplay-hud.ports line "<App> 0 <pack> <t> - <in> <out> <set> <part>", PROCESS-FLOWS 6t) seen mounted
+# for the first time: the fifth word becomes this boot's time, and one report "install: port-<app>-mounted-<in8>" (tools/port-report.sh; detail + boot= up=, the field watch's start)
+PORTS=$R/data/nemesis/$ID.ports
+PR_ROOT=$R
+PR_OK=0
+if [ -f "$PKG/tools/port-report.sh" ]; then . "$PKG/tools/port-report.sh"; PR_OK=1; fi
+port_line() {   # port_line <App>: that app's ports line in PL (empty: none)
+    local l
+    PL=
+    [ -f "$PORTS" ] || return 1
+    while IFS= read -r l || [ -n "$l" ]; do set -- $l; [ "$1" = "$PA" ] && { PL=$l; return 0; }; done < "$PORTS"
+    return 1
+}
+port_detail() {   # the report detail of the line in PL (RCW = the rc word, SW = the switch word), with the boot words
+    local pv=
+    set -- $PL
+    [ $# -ge 10 ] && { shift 9; pv=" $*"; set -- $PL; }   # 0.6.2: the mode word and the provenance hud-step wrote (fam= ctx= key= fw= eng= deps=)
+    [ -n "$pv" ] || pv=" odex"
+    echo "app=$1 pack=$3 rc=$RCW in=$6 out=$7 set=$8 mode=${pv# } sw=$SW $(port_boot)"
+}
+port_mounted() {
+    local l t=$PORTS.$$ b hit= x
+    port_line || return 0
+    set -- $PL
+    [ "$2" = 0 ] && [ "$5" = - ] || return 0
+    b=$(port_boot); b=${b%% *}; b=${b#boot=}
+    : > "$t" 2>/dev/null || return 0
+    while IFS= read -r l || [ -n "$l" ]; do set -- $l; if [ "$1" = "$PA" ]; then x="$1 $2 $3 $4 $b $6 $7 $8 ${9:--}"; [ $# -ge 10 ] && { shift 9; x="$x $*"; }; echo "$x" >> "$t"; else echo "$l" >> "$t"; fi; done < "$PORTS"
+    mv "$t" "$PORTS"
+    set -- $PL
+    log "porter path: $PA is mounted for the first time (pack $3, ported at $4, this boot $b)"
+    [ $PR_OK = 1 ] && RCW=mounted SW=on && port_send "$VER" "port-$(port_app "$PA")-mounted-$(port_in8 "$6")" "$(port_detail)"
+    return 0
+}
+# ports_check (at boot, after stale): hud-ask ports (5k) says 13 when a port is mounted while the server's switch says off: an app of ours among the names gets one
+# "install: port-<app>-off-mounted-<in8>" report; then LivePatch rebuilds this package once per boot ("nemesis livepatch repair <id>": the steps run again, the switched-off port passes, 10)
+ports_check() {
+    local out rc names n
+    out=$(sh "$PKG/tools/hud-step" ports 2>/dev/null); rc=$?
+    [ $rc -eq 13 ] || return 0
+    names=; for n in $out; do case "$n" in ports=off:*) names=${n#ports=off:} ;; esac; done
+    log "boot: a mounted port is switched off by the server ($names)"
+    IFS=,; set -- $names; IFS=" 	
+"
+    for n in "$@"; do
+        PA=${n%.odex}
+        if port_line; then set -- $PL; RCW=off-mounted SW=off; [ $PR_OK = 1 ] && port_send "$VER" "port-$(port_app "$PA")-off-mounted-$(port_in8 "$6")" "$(port_detail)"; fi
+    done
+    if [ "$DECIDE_REPAIR" = 1 ]; then repair_once "ports-off:$names"; else log "boot: the repair of the switched-off ports is the boot service's (not in an install)"; fi
+    return 0
+}
+kv_lines() { local l; for l in "$@"; do echo "$l"; done; }   # one key=value per line (the tool shell has no printf)
+# repair_mark <state> <cause> <boot> <at>: the mark as the shared repair-marks rule writes it (state=checking while busy / P are looked at, then state=repairing; AutoPlay 1.2.5 the same,
+# so the menu's words do not flicker), tmp + mv, 0600
+repair_mark() { { kv_lines "pkg=$ID" "state=$1" "cause=$2" "boot=$3" "pid=$$" "at=$4" > "$REPAIR_RUN.tmp" && chmod 0600 "$REPAIR_RUN.tmp" && mv "$REPAIR_RUN.tmp" "$REPAIR_RUN"; } 2>/dev/null || { rm -f "$REPAIR_RUN.tmp"; return 1; }; }
+# repair_once <why>: our own `nemesis livepatch repair <id>`, at most once per boot (STORE/repair-boot holds the boot token). Outside a job, with Android up, NEMESIS swaps the
+# changed targets at once and stops their stop= apps (the built NEMESIS.data gives a stop= to each [patch.N] whose lp/package/targets line names one: build_lp_package.py;
+# livepatch.c lp_swap_add / lp_swap_flush). 0.6.4 (marks: the shared repair-marks rule, the same words as the menu and AutoPlay):
+#   ① our "repair running" mark FIRST (STORE/repair-running/<id>: pkg= cause= boot= pid= at=, one per line; 0600; tmp + mv), then the others are looked at:
+#   ② busy = the menu's install mark is valid (its boot= is this boot and its pid= lives), AutoPlay's repair mark is valid (/data/nemesis/jmk-autoplay/repair-running/*),
+#      NEMESIS's queue/job.lock is held (a FLOCK in /proc/locks on its inode),
+#      a NEMESIS queue job is queued|running, or a nemesis install / uninstall / update /
+#      wipe / queue run / livepatch repair process runs -> our mark goes, the repair waits for the next boot ("repair-deferred" report)
+#   ③ P from the menu (jmkmap.Ops park --strict, MAP fcb74e81: every model's gear and speed through the shared ParkMeans rule, the same answer as AutoPlay's; exit 0 only at p):
+#      only exit 0 with park=p goes on (an Ops without --strict answers open with exit 0: the word check holds it). Not P, and a gear that cannot be read (park=open, no answer, no menu, "later" after three tries
+#      10 s apart) -> the same as busy (a gear that cannot be read is "not P", the next boot asks again; AutoPlay does the same)
+#   ②' our mark says state=repairing, then busy once more (P can take seconds), right before the repair (AutoPlay the same order); another repairer's
+#      mark counts only with state=repairing (or none): a "checking" one does not hold us (as AutoPlay)
+#   ④ the repair, watched for progress (no cpu growth of its tree for 120 s, or past 60 min: stopped with its whole tree, TERM then KILL); our mark goes in every outcome;
+#      STORE/repair-last keeps rc= secs= cause= boot= at=
+# A mark of an earlier boot (a power cut while it ran) is not "running": the menu reads boot= and pid=; the boot service and the postinstall drop it (repair_mark_sweep).
+REPAIR_RUN=$STORE/repair-running/$ID; REPAIR_LAST=$STORE/repair-last
+MENU_INSTALL_MARK=$R/data/local/tmp/jmk-map-menu/install-running
+# 0.6.4: no fixed limit. A repair with no kept result ports for minutes (DiPO alone > 3 min on V040). The same watch as the menu's installs
+# (MAP PorterWatch, AutoPlay): every 5 s, progress = since the last look the tree's cpu time (utime+stime+cutime+cstime of every process under the repair) grew, or
+# /data/nemesis/usb-session/ui.progress changed, or the repair's output, NEMESIS's logs/livepatch-<id>.log or our step log grew, or a process of the tree waits for a NEMESIS lock
+# (a "->" line of /proc/locks). No progress for REPAIR_STALL s (120) or past REPAIR_CAP s (60 min): the tree is stopped (TERM, up to 10 s, KILL). A "still working" line each minute.
+REPAIR_STALL=${JMK_REPAIR_STALL:-120}; REPAIR_CAP=${JMK_REPAIR_CAP:-3600}
+fsize() {   # fsize <file>: its size from `ls -ld` (the word before the date: the toolbox's YYYY-MM-DD, the Mac's month); empty when it is not there
+    local w prev=
+    set -f
+    for w in $(ls -ld "$1" 2>/dev/null); do
+        case "$w" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) set +f; echo "$prev"; return 0 ;; esac
+        prev=$w
+    done
+    set +f
+}
+repair_progress() {   # repair_progress <pid>: a line that changes while the repair works ("wait" when a process of its tree waits for a NEMESIS lock)
+    local p l n=0 pids ui=
+    pids=$(treepids "$1")
+    for p in $pids; do
+        { read -r l < "$R/proc/$p/stat"; } 2>/dev/null || continue
+        set -- ${l##*") "}
+        case "${12}${13}${14}${15}" in ''|*[!0-9-]*) continue ;; esac
+        n=$((n + ${12} + ${13} + ${14} + ${15}))
+    done
+    if [ -r "$R/proc/locks" ]; then
+        while IFS= read -r l || [ -n "$l" ]; do set -- $l; [ "$2" = "->" ] || continue; for p in $pids; do [ "$6" = "$p" ] && { echo wait; return 0; }; done; done < "$R/proc/locks"
+    fi
+    read -r ui < "$R/data/nemesis/usb-session/ui.progress" 2>/dev/null
+    echo "cpu=$n ui=$ui out=$(fsize "$STORE/repair.out") log=$(fsize "$R/data/nemesis/logs/livepatch-$ID.log") step=$(fsize "$R/data/nemesis/livepatch-$ID.log")"
+}
+mark_field() {   # mark_field <file> <key>: the value of key=<value> in a mark (the shared repair-marks rule: key=value, one per line)
+    local l
+    [ -f "$1" ] || return 1
+    while IFS= read -r l || [ -n "$l" ]; do case "$l" in "$2="*) echo "${l#*=}"; return 0 ;; esac; done < "$1"
+    return 1
+}
+mark_valid() {   # mark_valid <file>: its boot= is this boot and its pid= lives (never judged by time)
+    local b p
+    b=$(mark_field "$1" boot) && [ -n "$b" ] && [ "$b" = "$(boot_token)" ] || return 1
+    p=$(mark_field "$1" pid); case "$p" in ''|*[!0-9]*) return 1 ;; esac
+    [ -d "$R/proc/$p" ]
+}
+# job_lock_holder: a FLOCK held on NEMESIS's queue/job.lock (an install from the NEMESIS Manager, USB or the queue holds it the whole job; queue.c JOB_LOCK).
+# The lock file's inode from the toolbox's `ls -i` (no stat on the car), then /proc/locks: "N: FLOCK ADVISORY WRITE <pid> <maj>:<min>:<inode> 0 EOF" (a waiter's line has "->"
+# after "N:", so its second word is not FLOCK). Prints the holder's pid; 0 = held. Cannot be read (no /proc/locks, no inode from ls -i) = not held, logged
+# "nemesis job.lock unreadable (...)": the other busy checks (menu mark, queue .job, nemesis processes) still decide (AutoPlay's fd-link check ends the same way).
+job_lock_holder() {
+    local f=$R/data/nemesis/queue/job.lock ino l
+    [ -f "$f" ] || return 1   # no lock file: NEMESIS has run no job since it was made (nothing to hold)
+    [ -r "$R/proc/locks" ] || { log "boot: repair: nemesis job.lock unreadable (no /proc/locks): the other busy checks decide"; return 1; }
+    set -- $(ls -i "$f" 2>/dev/null); ino=$1
+    case "$ino" in ''|*[!0-9]*) log "boot: repair: nemesis job.lock unreadable (ls -i gave no inode): the other busy checks decide"; return 1 ;; esac
+    while IFS= read -r l || [ -n "$l" ]; do
+        set -- $l
+        [ "$2" = FLOCK ] || continue
+        [ "${6##*:}" = "$ino" ] && { echo "$5"; return 0; }
+    done < "$R/proc/locks"
+    return 1
+}
+repair_busy() {   # prints what keeps the repair back; 0 = busy
+    local f l p
+    mark_valid "$MENU_INSTALL_MARK" && { echo "the menu installs"; return 0; }
+    p=$(job_lock_holder) && { echo "nemesis job.lock held (pid $p)"; return 0; }
+    for f in "$R"/data/nemesis/jmk-autoplay/repair-running/*; do   # the other repairer's valid mark (AutoPlay: kinds, canary)
+        [ -f "$f" ] && mark_valid "$f" || continue
+        case "$(mark_field "$f" state)" in checking) continue ;; esac   # HUD yields to repairing (or no state line), not to checking (both yielding would lose the boot's repair)
+        echo "AutoPlay repairs (${f##*/})"; return 0
+    done
+    for f in "$R"/data/nemesis/queue/*.job; do
+        [ -f "$f" ] || continue
+        while IFS= read -r l || [ -n "$l" ]; do case "$l" in state=queued|state=running) echo "NEMESIS queue ${f##*/} is ${l#state=}"; return 0 ;; esac; done < "$f"
+    done
+    for f in "$R"/proc/[0-9]*/cmdline; do   # argv as AutoPlay reads it: argv0 is nemesis (a path ending /nemesis), argv1 [argv2] the job's words
+        [ -r "$f" ] || continue
+        p=${f%/cmdline}; p=${p##*/}; [ "$p" = "$$" ] && continue
+        l=$(cat "$f" 2>/dev/null)   # the shell drops the NULs: "nemesis<argv1><argv2>…"
+        case "$l" in
+            nemesisinstall*|*/nemesisinstall*|nemesisuninstall*|*/nemesisuninstall*|nemesisupdate*|*/nemesisupdate*|nemesiswipe*|*/nemesiswipe*|\
+            nemesisqueuerun*|*/nemesisqueuerun*|nemesislivepatchrepair*|*/nemesislivepatchrepair*) echo "a nemesis job runs (pid $p)"; return 0 ;;
+        esac
+    done
+    return 1
+}
+# park_ask: one `jmkmap.Ops park --strict` with a time limit (a stuck call would keep our "checking" mark alive and the menu waiting): PARK_GUARD s by the clock,
+# then the call's tree is stopped and the answer is "no answer" (not P). Sets PARK_OUT and PARK_RC.
+PARK_GUARD=${JMK_PARK_GUARD:-15}
+park_ask() {
+    local f=$STORE/park.out pid t l mapd=$R/data/nemesis/apps/jmk-map-menu
+    rm -f "$f" "$f.rc"
+    if [ -n "$R" ]; then   # tests only: the answer from JMK_PARK_*; JMK_PARK_SLEEP makes the call hang, JMK_PARK_THEN_SRC/DST lets another writer act while P is asked
+        ( [ -z "$JMK_PARK_SLEEP" ] || { t=$(date +%s); while [ $(( $(date +%s) - t )) -lt "$JMK_PARK_SLEEP" ]; do :; done; }   # a hang without the shimmed sleep
+           [ -z "$JMK_PARK_THEN_SRC" ] || cat "$JMK_PARK_THEN_SRC" > "$JMK_PARK_THEN_DST"
+          kv_lines "ops: park start" "park=${JMK_PARK_WORD:-p} P=1 speed=0 believed=1 strict=1" "ops: park done rc=${JMK_PARK_RC:-0}" > "$f"; echo "${JMK_PARK_RC:-0}" > "$f.rc" ) &   # the runner's three lines
+    elif [ -f "$mapd/bin/mapmenu.dex" ]; then
+        ( ANDROID_DATA=$mapd/var CLASSPATH=$mapd/bin/mapmenu.dex /system/bin/app_process /system/bin jmkmap.Ops park --strict > "$f" 2>/dev/null </dev/null; echo $? > "$f.rc" ) &
+    else PARK_OUT="no menu"; PARK_RC=9; return 0; fi
+    pid=$!; t=$(date +%s 2>/dev/null)
+    while kill -0 "$pid" 2>/dev/null; do [ $(( $(date +%s 2>/dev/null) - t )) -lt "$PARK_GUARD" ] 2>/dev/null || break; sleep 1; done
+    if kill -0 "$pid" 2>/dev/null; then killtree_hard "$pid"; wait "$pid" 2>/dev/null; PARK_OUT="no answer in $PARK_GUARD s (stopped)"; PARK_RC=124
+    else wait "$pid" 2>/dev/null; PARK_RC=; PARK_OUT=; read -r PARK_RC < "$f.rc" 2>/dev/null; [ -n "$PARK_RC" ] || PARK_RC=99
+        # the Ops runner prints "ops: park start", then the step's "park=<word> P= speed= believed= strict=1", then "ops: park done rc=<n>": only the park= line is the answer
+        while IFS= read -r l || [ -n "$l" ]; do case "$l" in park=*) PARK_OUT=$l; break ;; esac; done < "$f" 2>/dev/null; fi
+    rm -f "$f" "$f.rc"
+    return 0
+}
+repair_park() {   # 0 = P (park=p, exit 0); 1 = anything else: not P, or a gear that cannot be read (held to the next boot)
+    local n=0
+    while :; do
+        park_ask
+        [ "$PARK_RC" = 2 ] && [ $n -lt 3 ] || break
+        n=$((n + 1)); sleep 10
+    done
+    log "boot: repair: park: ${PARK_OUT:-no answer} (exit $PARK_RC)"
+    case "$PARK_RC:$PARK_OUT" in 0:park=p|0:park=p\ *) return 0 ;; 1:*) return 1 ;; esac   # PARK_OUT is the park= line, never the runner's first line
+    log "boot: repair: gear unknown: held to the next boot (not P)"
+    return 1
+}
+repair_once() {
+    local why=$1 b t0 t1 tr0 pid rc n secs busy last moved now c why2 said jobmode reqb nch0
+    b=$(boot_token)
+    if [ "$(cat "$STORE/repair-boot" 2>/dev/null)" = "$b" ]; then log "boot: the repair was asked in this boot already"; return 1; fi
+    boot_token > "$STORE/repair-boot" 2>/dev/null || log "WARNING: the repair mark could not be written: a second repair in this boot is possible"
+    mkdir -p "${REPAIR_RUN%/*}" 2>/dev/null; chmod 0700 "${REPAIR_RUN%/*}" 2>/dev/null
+    t0=$(date +%s 2>/dev/null)
+    if ! repair_mark checking "$why" "$b" "$t0"; then
+        rm -f "$REPAIR_RUN.tmp"; log "WARNING: the repair-running mark could not be written: the repair waits for the next boot"; return 1
+    fi
+    if busy=$(repair_busy); then
+        rm -f "$REPAIR_RUN"; REPAIR_WAIT="busy: $busy"; log "boot: repair deferred to the next boot: $busy ($why)"
+        report_line install "install: repair-deferred" "why=busy cause=$why what=$busy" "repair-deferred" || true; return 1
+    fi
+    if ! repair_park; then
+        rm -f "$REPAIR_RUN"; REPAIR_WAIT="P from the menu"; log "boot: repair deferred to the next boot: not in P, or the gear could not be read ($why)"
+        report_line install "install: repair-deferred" "why=notp cause=$why" "repair-deferred" || true; return 1
+    fi
+    repair_mark repairing "$why" "$b" "$t0" || log "WARNING: the repair mark could not say repairing (it still says checking)"
+    if busy=$(repair_busy); then   # P can take seconds: busy once more AFTER our mark says repairing, right before the repair (AutoPlay the same: no gap between look and write)
+        rm -f "$REPAIR_RUN"; REPAIR_WAIT="busy: $busy"; log "boot: repair deferred to the next boot: $busy, seen after the P question ($why)"
+        report_line install "install: repair-deferred" "why=busy cause=$why what=$busy" "repair-deferred" || true; return 1
+    fi
+    log "boot: nemesis livepatch repair $ID ($why)"
+    rm -f "$STORE/repair.rc"; tr0=$(date +%s 2>/dev/null)
+    # 0.6.4: a stale repair runs in NEMESIS's job mode (NEMESIS_JOB set: livepatch.c lp_swap_add logs "<target> changed; reboot to apply" and asks for a
+    # reboot instead of swapping: no app is stopped now, boot-apply mounts the new outputs at the next boot). The server's emergency switch (ports-off) swaps at once, as before.
+    case "$why" in ports-off:*) jobmode= ;; *) jobmode=jmk-autoplay-hud-repair ;; esac
+    reqb=0; [ -f "$REBOOT_REQ" ] && reqb=1
+    nch0=$(grep -c "changed; reboot to apply" "$NEMESIS_LOG" 2>/dev/null); case "$nch0" in ''|*[!0-9]*) nch0=0 ;; esac
+    [ -z "$jobmode" ] || log "boot: repair in NEMESIS's job mode: the change applies at the next boot, no app is stopped now"
+    ( if [ -n "$jobmode" ]; then NEMESIS_JOB=$jobmode "$NEMESIS_BIN" livepatch repair "$ID"; else "$NEMESIS_BIN" livepatch repair "$ID"; fi > "$STORE/repair.out" 2>&1; echo $? > "$STORE/repair.rc" ) &   # the exit code through a file: a wait on a child the shell already reaped says 127
+    pid=$!; last=; moved=$tr0; why2=; said=$tr0
+    while kill -0 "$pid" 2>/dev/null; do   # the progress watch (as the menu's PorterWatch), every 5 s
+        now=$(date +%s 2>/dev/null); c=$(repair_progress "$pid")
+        if [ "$c" = wait ] || [ "$c" != "$last" ]; then last=$c; moved=$now; fi
+        [ $((now - moved)) -lt "$REPAIR_STALL" ] 2>/dev/null || { why2="no progress for $REPAIR_STALL s"; break; }
+        [ $((now - tr0)) -lt "$REPAIR_CAP" ] 2>/dev/null || { why2="past the $REPAIR_CAP s cap"; break; }
+        [ $((now - said)) -lt 60 ] 2>/dev/null || { said=$now; log "boot: repair: still working ($((now - tr0)) s; $c)"; }
+        sleep 5
+    done
+    if [ -n "$why2" ] && kill -0 "$pid" 2>/dev/null; then
+        killtree_hard "$pid"; wait "$pid" 2>/dev/null; rc=stopped; n=$(( $(date +%s 2>/dev/null) - tr0 ))
+        log "WARNING: nemesis livepatch repair $ID stopped with its whole tree: $why2 (after $n s; the old patches stay until the next repair)"
+        report_line install "install: repair-cut" "cause=$why why=$why2 secs=$n" "repair-cut" || true
+    else wait "$pid" 2>/dev/null; read -r rc < "$STORE/repair.rc" 2>/dev/null; case "$rc" in ''|*[!0-9]*) rc=unknown ;; esac; fi
+    rm -f "$STORE/repair.rc" "$STORE/repair.out"
+    [ -z "$jobmode" ] || repair_job_after "$reqb" "$nch0" "$why"
+    t1=$(date +%s 2>/dev/null); case "$t0$t1" in ''|*[!0-9]*) secs=? ;; *) secs=$((t1 - t0)) ;; esac
+    rm -f "$REPAIR_RUN"
+    kv_lines "rc=$rc" "secs=$secs" "cause=$why" "boot=$b" "at=$t1" > "$REPAIR_LAST" 2>/dev/null
+    [ "$rc" = 0 ] && return 0
+    [ "$rc" = stopped ] || log "WARNING: nemesis livepatch repair $ID failed (exit $rc)"
+    return 1
+}
+# repair_dir_ensure: the marks' folder is there before any repair (the menu daemon watches it with inotify, DirWatch; a folder that is not there gets no watch)
+repair_dir_ensure() { mkdir -p "${REPAIR_RUN%/*}" 2>/dev/null; chmod 0700 "${REPAIR_RUN%/*}" 2>/dev/null; [ -d "${REPAIR_RUN%/*}" ] || log "WARNING: the repair marks' folder could not be made (the menu cannot watch it)"; return 0; }
+REBOOT_REQ=$R/data/nemesis/queue/reboot.req; NEMESIS_LOG=$R/data/nemesis/nemesis.log; NEMESIS_TOKEN=$R/dev/.nemesis-boot
+# repair_job_after <reboot.req there before: 0|1> <"changed; reboot to apply" lines before> <cause>: after a job-mode repair. NEMESIS's own log says which targets changed
+# (counted); the reboot request the job mode left ("reboot <NEMESIS boot token>", queue.c cmd_reboot) would make the NEXT queue run reboot the car at its end, so it is removed,
+# but only when it was not there before the repair and its words are ours (this boot's token). Anything else stays and is reported.
+repair_job_after() {
+    local n1 d line tok=
+    n1=$(grep -c "changed; reboot to apply" "$NEMESIS_LOG" 2>/dev/null); case "$n1" in ''|*[!0-9]*) n1=0 ;; esac
+    d=$((n1 - $2)); [ "$d" -ge 0 ] 2>/dev/null || d=0
+    log "boot: repair (job mode): NEMESIS says $d target(s) changed; reboot to apply"
+    [ -f "$REBOOT_REQ" ] || return 0
+    if [ "$1" = 1 ]; then log "boot: repair: a reboot request was there before the repair: left as it is"; return 0; fi
+    read -r line < "$REBOOT_REQ" 2>/dev/null; read -r tok < "$NEMESIS_TOKEN" 2>/dev/null
+    if [ -n "$tok" ] && [ "$line" = "reboot $tok" ]; then
+        if rm -f "$REBOOT_REQ" 2>/dev/null && [ ! -f "$REBOOT_REQ" ]; then log "boot: repair: our reboot request removed (the change applies at the next boot by itself)"; return 0; fi
+        log "WARNING: boot: repair: our reboot request could not be removed: the next NEMESIS queue run reboots the car at its end"
+        report_line install "install: repair-reboot-req-left" "cause=$3 why=not removed" "repair-reboot-req-left" || true; return 0
+    fi
+    log "boot: repair: a reboot request that is not ours is there ($line): left as it is"
+    report_line install "install: repair-reboot-req-left" "cause=$3 why=not ours" "repair-reboot-req-left" || true
+}
+# repair_mark_sweep: the boot service's start: a repair-running mark of an earlier boot (a power cut while it ran) goes, with a log line and a report
+repair_mark_sweep() {
+    local b c
+    [ -f "$REPAIR_RUN" ] || return 0
+    b=$(mark_field "$REPAIR_RUN" boot)
+    [ -n "$b" ] && [ "$b" = "$(boot_token)" ] && return 0
+    c=$(mark_field "$REPAIR_RUN" cause); rm -f "$REPAIR_RUN" "$REPAIR_RUN.tmp"
+    log "boot: a repair of an earlier boot did not end (power cut?): its mark is dropped (cause=$c)"
+    report_line install "install: repair-cut" "cause=power was=$c boot=${b%"${b#????????}"}" "repair-cut-power" || true
+}
+# 0.6.4: a stale mount asks for the repair once in every boot that finds it (only the boot service: DECIDE_REPAIR=1); STORE/stale-asked keeps
+# "<names> <count of boots asked>". Reports, so the server counts how often a repair fixes it (report_line: not held back by the once-per-version rule):
+#   asked   install "install: stale-repair-asked" detail "names=<n> n=<k> boot=<8>"    the boot after: no longer stale -> "install: stale-repaired" detail "names=<n> n=<k>"
+stale_repair() {
+    local k=0 b; b=$(boot_token)
+    [ -f "$STORE/stale-asked" ] && { read -r _n k < "$STORE/stale-asked"; case "$k" in ''|*[!0-9]*) k=0 ;; esac; }
+    REPAIR_WAIT=
+    repair_once "stale:$1" || { [ -z "$REPAIR_WAIT" ] || REASON="$REASON (the repair waits for $REPAIR_WAIT)"; return 0; }
+    k=$((k + 1)); echo "$1 $k" > "$STORE/stale-asked" 2>/dev/null
+    report_line install "install: stale-repair-asked" "names=$1 n=$k boot=${b%"${b#????????}"}" "stale-repair-asked" || true
+}
+stale_fixed() {
+    local n k
+    [ -f "$STORE/stale-asked" ] || return 0
+    read -r n k < "$STORE/stale-asked"; rm -f "$STORE/stale-asked"
+    log "boot: no longer stale after $k repair(s) ($n)"
+    report_line install "install: stale-repaired" "names=$n n=$k" "stale-repaired" || true
+}
 decide() {
     local prof rc a l apps libs miss= unm= t k st ts
     STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=; LP_HEAD=; TARGETS=
@@ -66,7 +360,9 @@ decide() {
 $LPST
 EOT
     LP_HEAD=${LP_HEAD:0:80}
-    case "$LPST" in *safe=1*) SAFE=1; STATE=failed; REASON="NEMESIS LivePatch safe mode is on: the stock files are shown"; return 0 ;; esac
+    # 0.6.4: NEMESIS's own safe mode (livepatch/safe, or a boot loop) shows the stock files on purpose: not a failure of ours. Its own state word "safe"
+    # (the menu: not "설치 실패"), no boot-failed report; the next boot without safe mode judges as always (active again when the targets are mounted).
+    case "$LPST" in *safe=1*) SAFE=1; STATE=safe; REASON="NEMESIS LivePatch safe mode is on: the stock files are shown"; return 0 ;; esac
     SAFE=0
     prof=$(lp_profile); rc=$?
     PROFILE=$(pv profile "$prof")
@@ -84,7 +380,7 @@ EOT
     for a in "$@"; do
         ts=$(target_state "/system/app/$a.odex"); TARGETS="$TARGETS $a=$ts"
         case "$ts" in
-            mounted) PATCHED="$PATCHED,$(tag_of "$a")" ;;
+            mounted) PATCHED="$PATCHED,$(tag_of "$a")"; PA=$a; port_mounted ;;
             unmounted) unm="$unm $a" ;;
             *) miss="$miss $a" ;;
         esac
@@ -109,7 +405,10 @@ EOT
     st=$(sh "$PKG/tools/hud-step" stale 2>/dev/null); rc=$?
     if [ $rc -eq 12 ]; then
         STATE=failed; REASON="mounted result is stale: ${st#stale=} is the stock file, not our build. Run nemesis livepatch repair $ID, or install a newer version"
+        [ "$DECIDE_REPAIR" = 1 ] && stale_repair "${st#stale=}"
         return 0
     fi
     STATE=active; REASON=""
+    [ "$DECIDE_REPAIR" = 1 ] && stale_fixed
+    ports_check
 }

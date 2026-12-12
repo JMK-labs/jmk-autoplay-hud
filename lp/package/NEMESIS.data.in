@@ -2,22 +2,19 @@
 version=1.2
 id=jmk-autoplay-hud
 name=JMK AutoPlay 확장 (HUD · 계기판 길안내)
-types=application,service
+types=service
 package-version=@VERSION@
 short-desc="Wireless CarPlay bridge and phone turn-by-turn on cluster/HUD"
-detailed-desc="The CarPlay Bluetooth bridge for wireless CarPlay, and Android Auto / CarPlay turn-by-turn on the stock cluster and HUD, rebuilt on the head unit from its own stock files (projection.tbt, HMG Leafia Plus). LivePatch build. AGPL-3.0."
+detailed-desc="The CarPlay Bluetooth bridge for wireless CarPlay, and Android Auto / CarPlay turn-by-turn on the stock cluster and HUD, rebuilt on the head unit to fit its firmware (projection.tbt, HMG Leafia Plus). LivePatch build. AGPL-3.0."
 os="*.KOR.*"
 models=any
-depends="jmk-autoplay@>=1.0.0,usb-handler@>=1.17.1,!danpung,!enhanced.projection,!wireless.carplay.aa"
+depends="jmk-autoplay@>=1.3.1,usb-handler@>=1.17.1,!jmk-map-menu@<=3.7.3,!danpung,!enhanced.projection,!wireless.carplay.aa"
 preinstall=scripts/preinstall.sh
 postinstall=scripts/postinstall.sh
 preuninstall=scripts/preuninstall.sh
 # licence: AGPL-3.0 (LICENSE); lpatch: GPL-3.0 (LICENSES/GPL-3.0.txt); source: https://github.com/JMK-labs/jmk-autoplay-hud
 
-[app.0]
-kind=sh
-path=bin/launch.sh
-uid=root
+# no [app.N] (only the MAP menu opens a screen from NEMESIS's Launch; Launch here says "package has nothing to launch")
 
 [service.0]
 name=settings
@@ -26,5 +23,5 @@ path=svc/hud.sh
 uid=root
 mode=background
 
-# LivePatch (NEMESIS 1.17): one exec step per stock file. tools/hud-step asks Wireless AutoPlay what to build for the stock file it is given and gives back the rebuilt file; NEMESIS mounts it at the next boot and takes it down on uninstall.
+# LivePatch (NEMESIS 1.17): one exec step per app file. tools/hud-step asks Wireless AutoPlay what to build for the file it is given and gives back the rebuilt file; NEMESIS mounts it at the next boot and takes it down on uninstall.
 # The sections below are written by build_lp_package.py from lp/package/targets, never by hand.

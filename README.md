@@ -29,7 +29,7 @@ tamper-safe restore, the settings bridge and the MAP menu side are JMK's own; wh
 | Guidance clears at once when the phone disconnects or the session ends | yes | yes |
 | Bridge for wireless CarPlay, now playing and call state | | yes |
 
-Cars (by `ro.build.product`, each target rebuilt from its own stock file only when that file has the exact stock md5):
+Cars (by `ro.build.product`, each target rebuilt from the app on the car only when that file has exactly the original md5):
 
 | Group | Cars |
 |---|---|
@@ -39,13 +39,17 @@ Cars (by `ro.build.product`, each target rebuilt from its own stock file only wh
 | Other markets | Ioniq 5 US / Canada, EV6 US / Canada, Kia Sportage (US) |
 
 **Car-tested** (by us or reported by owners): the Ioniq 5 Korea NEEV.KOR 260902 (our development car) and the cars owners
-have confirmed in their reports. Everything else in the table is built from that car's own stock files and checked on the
-Mac against them (md5, patch, dexopt); it is **not car-tested** until an owner reports it. The release notes in git
+have confirmed in their reports. Everything else in the table is built for that car's firmware and checked on the
+Mac (md5, patch, dexopt); it is **not car-tested** until an owner reports it. The release notes in git
 history say which build was driven. A car whose files are not exactly a known stock set is left unchanged
 (`state=locked`, with the reason in the status).
 
 ## Releases (results)
 
+- **0.6.6**: 안드로이드 오토에서 회전을 지난 뒤 다음 안내가 오기 전까지 계기판과 HUD에 직진 안내와 남은 거리가 나옵니다. Wireless AutoPlay 1.3.1 이상이 필요합니다.
+- **0.6.4**: 삭제할 때 남던 기록 파일까지 지웁니다. 무선 CarPlay를 연결할 때 핫스팟을 한 곳에서만 켜도록 정리했습니다. 느린 차에서 설치 중 준비 단계가 시간 초과로 멈추던 문제를 고쳤습니다. Wireless AutoPlay 1.2.7 이상이 필요합니다.
+- **0.6.3**: 삭제할 때 안정성을 높였습니다. MAP 메뉴가 없어도 기본 설정으로 동작합니다. 안드로이드 오토 길안내에서 회전교차로가 가까울 때 시계 방향 그림이 나오던 것을 반시계 방향 그림으로 고쳤습니다. Wireless AutoPlay 1.2.0 이상이 필요합니다.
+- **0.6.2**: 길안내를 쓸 수 있는 펌웨어가 늘어납니다. V040 펌웨어 차에서도 Android Auto · CarPlay 길안내와 CarPlay 차선 안내, 무선 CarPlay를 지원합니다. Wireless AutoPlay 1.1.0 이상이 필요합니다.
 - **0.5.1**: 예전 HUD를 쓰던 차에서 새 HUD가 설치되지 않던 문제를 고쳤습니다.
 - **0.5.0**: 계기판과 HUD에 늘 같은 길안내가 나오도록 고쳤습니다. 갈림길 · 진입로 화살표가 계기판과 HUD에서 같은 방향으로 나옵니다. CarPlay에서 차선 안내를 지금 회전에 맞는 것만 보여 줍니다. 앞뒤 회전의 차선이 잘못 보이던 경우가 줄어듭니다. CarPlay(네이버 지도 등)에서 길안내 그림이 멈추던 문제를 고쳤습니다. 고가차도 옆길 등 시설 안내가 가까워져도 순정과 같은 그림으로 나옵니다. 설치가 맞지 않는 차에서는 순정 그대로 두고, 옛 버전에서 옮길 때 더 안전하게 바꿉니다. 설치 직후 잘못 나오던 오류 안내를 없앴습니다. Wireless AutoPlay 1.0.0 이상이 필요합니다.
 - **0.3.15**: 새 펌웨어(V040)를 쓰는 차에서도 계기판 길안내가 나오도록 지원을 추가했습니다.
@@ -54,7 +58,7 @@ history say which build was driven. A car whose files are not exactly a known st
 - **0.3.11**: TMAP · 카카오내비에서 카플레이 중 추천 차선이 보이지 않던 문제를 고쳤습니다. 길안내 앱이 현재 구간의 차선을 주지 않는데 먼 갈림길의 차선이 뜨던 문제와, 교차로를 지난 뒤에도 차선이 남아 있던 문제를 줄였습니다. 회전 안내 단어를 켜면 카플레이 길안내에서 지하차도 · 고가차도 진입과 옆길을 계기판과 HUD에 전용 그림으로, 계기판에는 '지하차도 진입' · '고가차도 진입' 글자로도 알려 줍니다. 무선 카플레이 중에는 이제 순정처럼 폰 블루투스 연결을 끊습니다. 유지하려면 런처 메뉴 3.0.5부터 설정 › HUD의 '블루투스 연결 끄기'를 끄면 됩니다.
 - **0.3.9**: 계기판 길안내의 도로명 앞에 '좌측 방향' · '좌회전' 같은 말을 붙일 수 있습니다. 런처 메뉴 › 설정 › HUD의 **회전 안내 단어**로 켭니다(런처 메뉴 3.0.3부터, 기본 꺼짐). 예전 HUD가 깔려 있어 새 버전을 받지 못하던 일부 차종(셀토스 부분변경 등)도 옮길 수 있게 했습니다. 길안내 문구에 지하차도 · 고가 · 터널이 나오는지 종류만 집계해 보냅니다. 문구 자체는 보내지 않습니다.
 - **0.3.8**: 길안내가 멈추거나 차선이 다른 지점 것으로 보이는 문제를 찾기 위해, 오류 보고가 켜져 있으면 이상이 감지된 순간의 앞뒤 기록을 자동으로 보냅니다. 길 이름 · 주소는 보내지 않습니다.
-- **0.3.7**: 설치 중 순정 파일을 읽지 못하면, HUD가 빠진 채로 설치를 마치지 않고 설치 실패로 알립니다. 잠시 뒤 다시 설치하면 됩니다. 부팅했을 때 HUD가 적용되지 않은 상태이면 상태 화면에 알립니다. 안드로이드 오토 화면 밀도 195를 지원합니다.
+- **0.3.7**: 설치 중 필요한 파일을 읽지 못하면, HUD가 빠진 채로 설치를 마치지 않고 설치 실패로 알립니다. 잠시 뒤 다시 설치하면 됩니다. 부팅했을 때 HUD가 적용되지 않은 상태이면 상태 화면에 알립니다. 안드로이드 오토 화면 밀도 195를 지원합니다.
 - **0.3.6**: 길안내 중 다음 안내(예: 300 m 앞 우회전)를 런처 메뉴 3.0 메인 화면에 보여 줄 수 있게 합니다. HUD · 계기판 아이콘이 새로 바뀌었습니다.
 - **0.3.5**: 설치 직후 다시 시작하기 전에 "설치 실패"로 잘못 알리던 문제를 고쳤습니다. 이제 다시 시작할 때까지는 "다시 시작 필요"로 보입니다. 안드로이드 오토 **화면 밀도**와 **무선 음악 끊김 줄이기**를 AutoPlay 설정에서 고를 수 있습니다. 고르지 않으면 순정 그대로입니다. 카플레이 길안내에서 AR 거리 막대와 갈림길 방향 그림이 더 알맞게 나오고, 무선 카플레이를 다시 연결한 뒤에도 길안내가 이어집니다. NEMESIS 1.17.1 이상이 필요합니다. 1.17.0이면 설치하지 않고 업데이트가 필요하다고 안내합니다.
 - **0.3.3**: NEMESIS 1.17에서 시스템 파일을 수정하지 않고 설치됩니다. 카플레이 길안내 중 내비 앱이 보내는 차선 안내를 계기판·HUD에 표시합니다. 경로를 다시 찾거나 앱을 바꿀 때 길안내가 꺼지던 문제를 고쳤습니다. 확인되지 않은 시스템 파일이 있는 차에는 설치하지 않습니다. 길안내가 끝난 이유와 차선 정보를 받은 횟수를 하루 한 번 집계해 보냅니다.
@@ -65,7 +69,7 @@ history say which build was driven. A car whose files are not exactly a known st
 - **0.2.2**: 안드로이드 오토 길안내가 직진 구간에서 꺼졌다 켜졌다 하지 않습니다. 계기판으로 넘기는 안내 문구의 길이를 기록합니다(문구 내용은 기록하지 않습니다).
 - **0.2.1**: no change in behaviour (internal cleanup).
 - **0.2.0**: HUD DiPO bridge: at the point where Leafia starts the car hotspot it asks a local JMK service (`jmk.core`) first and skips its own start when the service answers that it should (the hotspot is already on or being started, or the car's settings keep it off) — readable in the public HUD source.
-- **0.1.38**: 펌웨어를 업데이트한 차에서 삭제 · 업데이트할 때 순정 파일을 예전 것으로 되돌리지 않습니다. 스포티지 하이브리드(이전 펌웨어 V038)에서 계기판 · HUD 길안내가 설치됩니다.
+- **0.1.38**: 펌웨어를 업데이트한 차에서 삭제 · 업데이트할 때 예전 펌웨어의 파일로 되돌리지 않습니다. 스포티지 하이브리드(이전 펌웨어 V038)에서 계기판 · HUD 길안내가 설치됩니다.
   Technical: an `.odex` now counts as ours only by its own md5 (the made list) once the firmware fingerprint differs from the one recorded at install,
   so an uninstall or an update never writes the old firmware's stock odex over a new one (the file is left as it is and reported).
   New by-code profile `krq`: Kia Sportage Hybrid Korea NQ5HEV V038 (260604), turn-by-turn only. Its GPM, DiPO and Navigation code is the
@@ -74,7 +78,7 @@ history say which build was driven. A car whose files are not exactly a known st
   Technical: on the stock `libCarPlayCore.so` md5 ef49c09b (the Korean Ioniq 5 260902 build) `recipes/carplay-core-frames-ef49c09b.recipe`
   (from the Open-HMG wireless CarPlay + Android Auto mod, AGPL-3.0) lets `ProcessFrames` wait 10 s for a video frame instead of
   about 200 ms, so a short Wi-Fi stall no longer ends the stream. Five bytes of the file change; any other build of the file is
-  left alone (the whole-file md5 is checked first), and uninstall puts the stock file back.
+  left alone (the whole-file md5 is checked first), and uninstall puts the original back.
 - **0.1.36**: 길안내만 설치된 차종에서도 카플레이 고속도로 진입 · 출구 그림이 순정 내비처럼 표시됩니다.
   Technical: the turn-by-turn-only DiPO results (no bridge part) carried the CarPlay far-icon table of the Korean-firmware mod
   code base with its US numbers. `src/tbt/cpstock.sh` puts eleven constants of that table back to the car's own stock values
@@ -87,7 +91,7 @@ history say which build was driven. A car whose files are not exactly a known st
   (Kia K5 / Sorento / K7 / Stinger / Mohave / Seltos / Soul EV / Niro, Hyundai Avante / Tucson / Santa Fe / Sonata /
   Palisade, Ioniq 6, EV6, G70) when their framework files match a verified set.
 - **0.1.31 / 0.1.27 / 0.1.26 / 0.1.25 / 0.1.24 / 0.1.23**: installs and updates finish on every car, also after a full
-  remove and reinstall or an interrupted install; every stock copy is archived by md5 and restored byte for byte.
+  remove and reinstall or an interrupted install; every original is kept by md5 and restored byte for byte.
 - **0.1.30**: CarPlay lane guidance is drawn as on the phone, on the cluster and the HUD.
 - **0.1.22 / 0.1.21**: wireless CarPlay starts for an iPhone whose Bluetooth data has not arrived yet.
 - **0.1.19**: guidance disappears at once when Android Auto or CarPlay drops or ends.
@@ -103,14 +107,14 @@ Test commands and rebuild scripts for each of these are under `test/` and `src/t
 - **preinstall**: a first install needs `jmk-autoplay` installed and refuses next to another phone-projection package
   (Leafia, the upstream NEMESIS projection packages, Evergreen, 단풍, another Korean-firmware wireless mod, aa.usbwifi, an HMG-API mod).
   An update always goes ahead.
-- **postinstall**: the gate checks every target first; a file that is neither the stock one nor ours: `state=locked`,
-  nothing changed. Then everything is rebuilt into `/data/nemesis/jmk-autoplay-hud/build`, the stock copies go to
+- **postinstall**: the gate checks every target first; a file that is neither the original nor ours: `state=locked`,
+  nothing changed. Then everything is rebuilt into `/data/nemesis/jmk-autoplay-hud/build`, the originals go to
   `/data/nemesis/backups/jmk-autoplay-hud` (md5-checked), the enabled apps among them are stopped, the files go in
   (beside + rename), odex rewritten with dexopt, dalvik-cache cleared/filled where root may, the apps started again.
-  Any failure puts every stock file back (`state=failed`). Then `state=reboot`: restart the head unit.
+  Any failure puts every original back (`state=failed`). Then `state=reboot`: restart the head unit.
 - **update** (NEMESIS runs the old preuninstall with the new package staged): the patched files stay; the new
   postinstall rebuilds only what changed.
-- **uninstall**: every stock file back byte-identical (md5-checked), the converter removed, the `persist.leafia.*`
+- **uninstall**: every original back byte-identical (md5-checked), the converter removed, the `persist.leafia.*`
   switches cleared, our state removed. Restart the head unit.
 - **/system is never made read-only.** dalvik-cache entries that root cannot remove (adb's root has no capabilities)
   are only logged: Dalvik rebuilds a stale entry at boot, and a stock apk runs from its odex.
@@ -156,6 +160,6 @@ owner.r4bridge, delete.aa) are cleared when set, so the apps run with their defa
 
     python3 lp/build_lp_package.py                    # dist/test/jmk-autoplay-hud-<v>-lp.zip (--release: dist/release)
     bash test/check-scripts.sh                        # syntax (mksh if present, else bash/sh/ksh), banned commands
-    bash lp/test/hud-step-ask-test.sh                 # the install step against a stand-in for Wireless AutoPlay (no stock files needed)
+    bash lp/test/hud-step-ask-test.sh                 # the install step against a stand-in for Wireless AutoPlay (no car files needed)
 
 Test zips stay in `dist/` (never `dist/release`, never the public repo).

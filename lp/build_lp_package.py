@@ -17,7 +17,9 @@ PROJECT = LP.parent
 
 PKG = LP / 'package'
 RECIPES_DIR = LP / 'recipes'     # the four CarPlay library recipes (data; the zip carries them as tools/recipes/<id>.recipe)
-TOP_FILES = ('LICENSE', 'NOTICE.md', 'README.md', 'src/jmkhud/CodeSum.java', 'src/build-codesum.sh',   # 0.1.3: tools/codesum.jar's source rides along
+RECIPES2_DIR = LP / 'recipes2'   # 0.6.0 (6t / 5k): the v2 recipes of Wireless AutoPlay's so-port, byte for byte as tools/recipes2/<id>.r2, in the order of recipes2/order
+TOP_FILES = ('LICENSE', 'NOTICE.md', 'src/jmkhud/CodeSum.java',   # README.md not in the zip from the version after 0.6.2 (the version history is on GitHub and in the notes)
+             'src/build-codesum.sh',   # 0.1.3: tools/codesum.jar's source rides along
              # 0.1.11: the source of the GPM / DiPO near-turn change (our class and the hooks on Leafia's code)
              'src/tbt/com/jmk/hud/Near.java', 'src/tbt/near-hooks.diff', 'src/tbt/build.sh',
              # 0.1.13: the DiPO wireless iAP2 fix (applied by src/tbt/build.sh)
@@ -84,7 +86,7 @@ FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '0.5.1'    # this build's version (the work called 0.3.22 ships under 0.5.0: the floor of AutoPlay is 1.0.0)
+LP_VERSION = '0.6.6'    # this build's version (0.6.6: set h36 = h33 with the 17 HKMC_GPM lines of src/tbt/c52.sh after the review of 0.6.5 (AaEnd.stop ends the primary step's guidance, Leafia's side rule 1..3 in the match, a legacy distance keeps its turn event current, a replay counted once; §6u); the V040 porter groups open without the Mac gate (lp-ci accept only); the floor of AutoPlay is 1.3.1 (it carries h36). 0.6.5: set h35 = h33 with the 17 HKMC_GPM lines of src/tbt/c52.sh: Leafia's primary step decided by Out (§6u; h34 void, carried by AutoPlay 1.2.9, never published); the floor of AutoPlay is 1.3.0 (it carries h35). 0.6.4: set h32 = h31 (h30 + the Release ticker's end, the bridge's own.start rule with no answer (AutoPlay 1.2.1), EndLog's wording; a real uninstall removes STORE; the porter's guard counts seconds without cpu time; the floor of AutoPlay is 1.2.3 (the set gate pairs the floor with the AutoPlay zip; 1.2.2 was void). 0.6.3: set h30 = h29 + the AA roundabout near picture 32 in HKMC_GPM; the add-on's own folders, requests, outbox, port records and canary (AutoPlay 1.2.0 --ports-dir / --outbox / canary); the floor of AutoPlay is 1.2.0)
 LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(\.\d+)?$')   # 0.3.20: a test build may carry a fourth number (0.3.19.1); a release has three
 
@@ -95,6 +97,15 @@ def recipe_lib(rid):
         if w and w[0] == 'file':
             return w[1].rsplit('/', 1)[1]
     raise SystemExit('recipe %s names no file' % rid)
+
+
+def recipes2_order():
+    """the ids of lp/recipes2/order ('#' lines skipped); every one must have its .r2 file, and no .r2 file may be left out"""
+    ids = [l.strip() for l in (RECIPES2_DIR / 'order').read_text().splitlines() if l.strip() and not l.startswith('#')]
+    have = sorted(p.stem for p in RECIPES2_DIR.glob('*.r2'))
+    if sorted(ids) != have:
+        raise SystemExit('lp/recipes2/order %s does not name exactly the .r2 files %s' % (ids, have))
+    return ids
 
 
 def targets():
@@ -175,6 +186,8 @@ def main():
     entries['migrate.meta'] = (PKG / 'migrate.meta.in').read_text().replace('@VERSION@', ver).replace('@LEGACY_BELOW@', LEGACY_BELOW).encode('utf-8')
     for rid in RECIPES:
         entries['tools/recipes/%s.recipe' % rid] = (RECIPES_DIR / (rid + '.recipe')).read_bytes()
+    for rid in recipes2_order():
+        entries['tools/recipes2/%s.r2' % rid] = (RECIPES2_DIR / (rid + '.r2')).read_bytes()
     for name in TOP_FILES:
         if not (PROJECT / name).is_file():
             raise SystemExit('missing ' + name)
@@ -185,6 +198,8 @@ def main():
     if '--release' in sys.argv[1:]:
         car_code_gate(entries)
     out = PROJECT / 'dist' / 'release' / ('jmk-autoplay-hud-%s.zip' % ver) if '--release' in sys.argv[1:] else PROJECT / 'dist' / 'test' / ('jmk-autoplay-hud-%s-lp.zip' % ver)
+    if '--release' in sys.argv[1:] and os.environ.get('JMK_LP_OUT_DIR'):   # release.sh stages the zip and moves it into dist/release after its gates
+        out = Path(os.environ['JMK_LP_OUT_DIR']) / out.name
     out.parent.mkdir(parents=True, exist_ok=True)
     execs = ('tools/hud-step', 'tools/lpatch')
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:

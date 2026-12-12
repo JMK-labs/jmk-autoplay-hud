@@ -1,0 +1,7 @@
+# sha1  file  source (Maven Central; checked 2026-12-06 against repo1.maven.org/maven2/<path>.jar.sha1)
+ef0ee6a014840cf520ee5dd5fe2f7617a58399f7 smali-2.5.2.jar org/smali/smali/2.5.2
+1375ac2ff5531e14c308c0342703d9842602388f baksmali-2.5.2.jar org/smali/baksmali/2.5.2
+8b664182af455b0757a7f59a42020fa5608c7d0e dexlib2-2.5.2.jar org/smali/dexlib2/2.5.2
+8aca9e1ca27ac0f6b9d42a1bbd95cde9bb5e0e12 util-2.5.2.jar org/smali/util/2.5.2
+cd9cd41361c155f3af0f653009dcecb08d8b4afd antlr-runtime-3.5.2.jar org/antlr/antlr-runtime/3.5.2
+59ec8083721eae215c6f3caee944c410d2be34de stringtemplate-3.2.1.jar org/antlr/stringtemplate/3.2.1

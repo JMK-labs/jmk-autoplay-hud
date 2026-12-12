@@ -72,12 +72,14 @@ public final class TurnsOut {
     }
 
     /**
-     * LeafiaTurn.standard, in front of LeafiaStandard.format (same arguments): the near layout of an on-ramp or a
-     * fork inside the window Near just set, or null (LeafiaStandard.format decides as before)
+     * LeafiaTurn.standard, in front of LeafiaStandard.format (same arguments): the near layout of an on-ramp, a
+     * fork or (0.6.3) a roundabout inside the window Near just set, or null (LeafiaStandard.format decides as before)
      */
     public static synchronized int[] aaNear(int event, int side, int far, int farDir, int meters) {
         try {
-            int[] r = Turns.aaNear(event, side, meters, Near.window());
+            int d = Near.window();
+            int[] r = Turns.aaNear(event, side, meters, d);
+            if (r == null) r = Turns.aaRound(event, farDir, meters, d);   // 0.6.3: the roundabout is always the counter-clockwise picture
             aaNearEvent = event;
             aaNearOurs = r != null;
             return r;

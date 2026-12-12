@@ -38,6 +38,7 @@ public final class AaEnd {
         line("stop", "-", mgr);
         Guide.sessionEnd();   // 0.3.21: the projection session ended: an Android Auto drop gets its own capture label (drop-moving), not end-moving
         Guide.end();
+        Out.aaStepEnd();      // 0.6.5: the primary step's sums and fingerprint, and the server switches read again at the next guidance (a session drop has no releaseGuidance)
     }
 
     private static void line(String where, String st, Object mgr) {

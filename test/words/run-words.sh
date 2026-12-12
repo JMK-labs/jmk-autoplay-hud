@@ -14,5 +14,5 @@ jar=$sdk/platforms/android-19/android.jar
 [ -f "$jar" ] || { echo "words order: no $jar"; exit 1; }
 out2=$(mktemp -d)
 trap 'rm -rf "$out" "$out2"' EXIT
-javac -nowarn -encoding UTF-8 -cp "$jar" -sourcepath "$src/bar:$src:$src/stubs" -d "$out2" $(find "$here/stub" -name '*.java') "$src/bar/com/jmk/hud/Word.java" "$here/com/jmk/hud/WordsOrderTest.java" 2>&1 | grep -v '^Note: ' || true
+javac -nowarn -encoding UTF-8 -cp "$jar" -sourcepath "$src/bar:$src:$src/stubs:$here/../stock-stub" -d "$out2" $(find "$here/stub" -name '*.java') "$src/bar/com/jmk/hud/Word.java" "$here/com/jmk/hud/WordsOrderTest.java" 2>&1 | grep -v '^Note: ' || true
 java -cp "$out2:$jar" com.jmk.hud.WordsOrderTest

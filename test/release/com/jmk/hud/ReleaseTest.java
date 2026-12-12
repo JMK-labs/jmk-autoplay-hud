@@ -117,6 +117,14 @@ public final class ReleaseTest {
         Trig.ended();
         ticks(2, 10);
         check("the guidance ended: nothing", clears == 0);
+        // 0.6.4: the ticker stops by itself after the guidance ended and a new guidance starts it again (the loop's own check, keepTicking)
+        setup(R_ON);
+        Trig.update("aa", "left", small, 1, -1, 0);
+        check("ticker: a live guidance keeps it going", Release.keepTicking());
+        Trig.ended();
+        check("ticker: after the end it stops and forgets itself", !Release.keepTicking() && !Release.tickerOn());
+        Trig.update("aa", "left", small, 1, -1, 0);
+        check("ticker: the next guidance goes on again", Release.keepTicking());
 
         // the switch and the calls
         setup(R_OFF);

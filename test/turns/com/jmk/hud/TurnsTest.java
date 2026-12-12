@@ -229,6 +229,26 @@ public final class TurnsTest {
         str("aa near rule ours on-ramp", "near-onramp", Turns.aaNearRule(7, true));
         str("aa near rule ours fork", "near-fork", Turns.aaNearRule(9, true));
         str("aa near rule Leafia's", "leafia", Turns.aaNearRule(4, false));
+        // 0.6.3: the roundabout near layout is 32 (counter-clockwise) whatever side the phone gives
+        for (int ev = 12; ev <= 13; ev++) {
+            for (int side : new int[] { L, R, NONE }) {
+                String w = "aa round ev " + ev + " side " + side;
+                arr(w + ", 200 m of 350, far direction 270", new int[] { 32, 270, 50, 0 }, Turns.aaRound(ev, 270, 200, 350));
+                is(w + ": outside the window", Turns.aaRound(ev, 90, 351, 350) == null);
+                is(w + ": no distance", Turns.aaRound(ev, 90, -1, 350) == null);
+                str(w + ": rule", "near-roundabout", Turns.aaNearRule(ev, true));
+                is(w + ": aaNear still leaves it (Leafia's columns above)", Turns.aaNear(ev, side, 200, 350) == null);
+            }
+        }
+        arr("aa round straight on, 0 m", new int[] { 32, 0, 10, 0 }, Turns.aaRound(13, 0, 0, 350));
+        arr("aa round at the window's edge", new int[] { 32, 90, 90, 0 }, Turns.aaRound(13, 90, 350, 350));
+        arr("aa round direction 360 -> 0", new int[] { 32, 0, 50, 0 }, Turns.aaRound(13, 360, 200, 350));
+        arr("aa round direction -90 -> 270", new int[] { 32, 270, 50, 0 }, Turns.aaRound(13, -90, 200, 350));
+        for (int dir = 0; dir < 360; dir += 45) arr("aa round each stock direction " + dir, new int[] { 32, dir, 50, 0 }, Turns.aaRound(13, dir, 200, 350));
+        is("aa round: another event", Turns.aaRound(11, 90, 200, 350) == null && Turns.aaRound(4, 90, 200, 350) == null && Turns.aaRound(14, 0, 200, 350) == null);
+        is("aa dir: the roundabout result (4 values) keeps its direction", Turns.aaDir(Turns.aaRound(13, 270, 200, 350), 270f) == 270f);
+        str("aa line, near roundabout", "aa ev 13 side 1 angle 270 -> far 105 (leafia) / near 32 @270 (near-roundabout)",
+                Turns.aaLine(13, 1, 270, 105, "leafia", 32, 270f, "near-roundabout"));
         eq("bar 1050 m window, 1050 m", 90, Turns.bar(1050, 1050));
         eq("bar 1050 m window, 500 m", 40, Turns.bar(500, 1050));
         eq("bar 350 m window, 175 m", 50, Turns.bar(175, 350));

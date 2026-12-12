@@ -21,6 +21,8 @@
 #       LENGTH is kept: compared with the last "Text: cross" length of the step (3 s); key xchk.<eq|short|long>.<difference>; report "hud cluster text check": "product=<ro.build.product>" and lines "res= d= n=")
 #   EVT out-sum proj=<cp|aa> frames=<n> dir=<n> hudpic=<n> text=<n> end=<n> rej=<n> late=<n> seq=<n> pid=<p>   (0.3.21: the frame record of the cluster and the HUD, at each end and every 500 frames:
 #       key out.<proj>.<what> adds the number; report "hud out checks", lines "proj= what=<frames|dir|hudpic|text|end|rej|late> n="; the "EVT out" / "out-c" / "out-end" lines are not counted, they ride in the ring)
+#   0.6.5: EVT aastep (why=) -> aastep.<why>; EVT aastep-sum (e2 e14 turn d opened held, gapd) -> aastep.<what> / aastep.gapd.<near|above|below>; report "aa primary step", lines "what= n=" / "gapd= n="
+#          EVT aafp (api u2 u3 gap) -> aafp.<N|L>.<tenth|whole|none>.<g20|g25|gx>; report "aa phone fingerprint", lines "api= unit= gap= n=" (numbers and fixed words only)
 #   Text: <turn|cross|dest|hud> chars=<n> utf16=<n> utf8=<n>                                (0.3.4: the length of a text handed to the cluster interface, written since 0.2.2 by TextLog (no seq / pid: the
 #                                                                                           report counts which lengths were seen, not how often); report "text lengths", lines "site= chars= utf16= utf8="; at most 80 per day)
 # This service reads them with ONE streaming logcat child (restarted only when it exits), adds them up per day in $EVT_DIR/<YYYYMMDD>/<key>, and sends
@@ -298,6 +300,15 @@ EOT
     rm -f "$PEND"
     return 0
 }
+# gapd_bucket <metres>: 0.6.5, the legacy distance minus the new-format current distance (median): near (within 50 m), above, below; -1 (none) and anything else adds nothing
+gapd_bucket() {
+    local v=$1 neg=
+    case "$v" in -1) return 0 ;; -*) neg=1; v=${v#-} ;; esac
+    case "$v" in ''|*[!0-9]*) return 0 ;; esac
+    [ ${#v} -le 6 ] || return 0
+    if [ "$v" -le 50 ]; then evt_add aastep.gapd.near 1; elif [ -n "$neg" ]; then evt_add aastep.gapd.below 1; else evt_add aastep.gapd.above 1; fi
+    return 0
+}
 # evt_line <one logcat line>: counts it when it is an EVT line not seen before
 evt_line() {
     case "$1" in *JMKHUD*"Text: "*) evt_text "${1#*Text: }"; return 0 ;; esac
@@ -322,6 +333,9 @@ evt_line() {
         *"EVT release "*) kind=release; rest=${1#*EVT release } ;;   # 0.3.12: the passed-maneuver release (would = the rule fired with the switch off, done = the cluster and HUD were cleared)
         *"EVT cp-raw "*) kind=raw; rest=${1#*EVT cp-raw } ;;
         *"EVT out-sum "*) kind=outsum; rest=${1#*EVT out-sum } ;;   # 0.3.21: the frame record's sums (frames and the four checks, rule C's drops)
+        *"EVT aastep-sum "*) kind=aasum; rest=${1#*EVT aastep-sum } ;;   # 0.6.5: what the legacy Android Auto events met at Leafia's primary step (numbers only)
+        *"EVT aastep "*) kind=aastep; rest=${1#*EVT aastep } ;;   # 0.6.5: Leafia's primary step answered by Out (why: orig, stale, t12, t36, nomatch, off, err)
+        *"EVT aafp "*) kind=aafp; rest=${1#*EVT aafp } ;;   # 0.6.5: the phone's distance units and resend gap per guidance (no place, no text)
         *) return 0 ;;
     esac
     for w in $rest; do
@@ -330,7 +344,7 @@ evt_line() {
     case "$seq" in ''|*[!0-9]*) return 0 ;; esac
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
-    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig|release|facility|vals|textcmp|outsum) ;; *) evt_plain "$proj" || return 0 ;; esac
+    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig|release|facility|vals|textcmp|outsum|aastep|aasum|aafp) ;; *) evt_plain "$proj" || return 0 ;; esac
     mkdir -p "$EVT_SEEN" 2>/dev/null
     f=$EVT_SEEN/$(boot_token)-$pid
     [ -f "$f" ] && read -r last < "$f"
@@ -423,6 +437,32 @@ evt_line() {
                 [ "$n" -gt 0 ] || continue
                 evt_add "out.$proj.${w%%=*}" "$n"
             done
+            return 0 ;;
+        aastep)   # 0.6.5: one count per answer kind, Android Auto only
+            [ "$proj" = aa ] || return 0
+            case "$why" in orig|stale|t12|t36|nomatch|off|err) evt_add "aastep.$why" 1 ;; esac
+            return 0 ;;
+        aasum)   # 0.6.5: e2= e14= turn= d= opened= held= added to aastep.<what> (1..6 digits; 0 adds nothing); gapd= (metres, may be negative) as one bucket
+            [ "$proj" = aa ] || return 0
+            for w in $rest; do
+                case "$w" in e2=*|e14=*|turn=*|d=*|opened=*|held=*) ;; gapd=*) gapd_bucket "${w#gapd=}"; continue ;; *) continue ;; esac
+                n=${w#*=}
+                case "$n" in ''|*[!0-9]*) continue ;; esac
+                [ ${#n} -le 6 ] || continue
+                [ "$n" -gt 0 ] || continue
+                evt_add "aastep.${w%%=*}" "$n"
+            done
+            return 0 ;;
+        aafp)   # 0.6.5: api=<N|L> u2= u3= (kilometre / tenth units of 1..10 km) gap= (ms): one count per guidance under aafp.<api>.<tenth|whole|none>.<g20|g25|gx>
+            [ "$proj" = aa ] || return 0
+            local api= u2= u3= gp=
+            for w in $rest; do case "$w" in api=*) api=${w#api=} ;; u2=*) u2=${w#u2=} ;; u3=*) u3=${w#u3=} ;; gap=*) gp=${w#gap=} ;; esac; done
+            case "$api" in N|L) ;; *) return 0 ;; esac
+            case "$u2$u3" in ''|*[!0-9]*) return 0 ;; esac
+            [ ${#u2} -le 6 ] && [ ${#u3} -le 6 ] || return 0
+            if [ "$u3" -gt "$u2" ]; then w=tenth; elif [ "$u2" -gt "$u3" ]; then w=whole; else w=none; fi
+            case "$gp" in ''|*[!0-9]*) gp=gx ;; *) if [ ${#gp} -gt 6 ]; then gp=gx; elif [ "$gp" -ge 1800 ] && [ "$gp" -le 2200 ]; then gp=g20; elif [ "$gp" -ge 2300 ] && [ "$gp" -le 2700 ]; then gp=g25; else gp=gx; fi ;; esac
+            evt_add "aafp.$api.$w.$gp" 1
             return 0 ;;
         resub)
             evt_plain "$res" || res=err
@@ -537,6 +577,10 @@ evt_lines() {
             echo "slot=${rest%%.*} got=${rest#*.got} n=$n"
         elif [ "$2" = out ]; then
             echo "proj=${rest%%.*} what=${rest#*.} n=$n"
+        elif [ "$2" = aastep ]; then
+            case "$rest" in gapd.*) echo "gapd=${rest#gapd.} n=$n" ;; *) echo "what=$rest n=$n" ;; esac   # 0.6.5: aastep.<why|e2|e14|turn|d|opened|held> and aastep.gapd.<near|above|below>
+        elif [ "$2" = aafp ]; then
+            a_=${rest#*.}; echo "api=${rest%%.*} unit=${a_%%.*} gap=${a_#*.} n=$n"   # 0.6.5: aafp.<N|L>.<tenth|whole|none>.<g20|g25|gx>
         elif [ "$2" = xcls ]; then
             xs_=${rest#*.}; xf_=${xs_#*.}; echo "src=${rest%%.*} chars=${xs_%%.*} first=${xf_%%.*} last=${xf_#*.} n=$n"
         elif [ "$2" = xchk ]; then
@@ -583,7 +627,7 @@ evt_send() {
     [ -d "$box" ] || return 1
     case "$VER" in ''|*[!0-9.]*) return 1 ;; esac
     y=${day%????}; mm=${day#????}; dd=${mm#??}; mm=${mm%??}; d=$y-$mm-$dd
-    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; xcls) msg="hud cluster text ends" ;; out) msg="hud out checks" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
+    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; xcls) msg="hud cluster text ends" ;; out) msg="hud out checks" ;; aastep) msg="aa primary step" ;; aafp) msg="aa phone fingerprint" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
     while IFS= read -r l; do [ -n "$l" ] && body="$body\\n$l"; done <<EOT
 $lines
 EOT
@@ -607,7 +651,7 @@ evt_flush() {
         day=${dd##*/}
         case "$day" in ''|*[!0-9]*|seen) continue ;; esac
         [ "$day" -lt "$today" ] || continue
-        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals textcmp xchk xcls out gdur lstale; do
+        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals textcmp xchk xcls out aastep aafp gdur lstale; do
             if [ -f "$dd/.sent-$kind" ]; then
                 [ -f "$box/$ID-hud-$day-$kind.json" ] && continue
                 for f in "$dd"/$kind.*; do [ -f "$f" ] && rm -f "$f"; done

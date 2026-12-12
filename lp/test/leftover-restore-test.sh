@@ -55,6 +55,11 @@ is_stock() { [ "$(cat "$T/system/app/HKMC_GPM.apk")" = "S:gpm.apk" ] && [ "$(cat
 is_ours() { [ "$(cat "$T/system/app/HKMC_GPM.apk")" = "O:gpm.apk" ] && [ "$(cat "$T/system/app/HKMC_GPM.odex")" = "O:gpm.odex" ]; }
 rep() { [ -f "$T/data/local/tmp/jmk-map-menu/outbox/jmk-autoplay-hud-install-$1.json" ]; }
 
+car ap; OUT=$(cd "$PK" && PKG="$PK" JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims JMK_PARK_RC=1 sh ./scripts/preinstall.sh 2>&1); RC=$?
+check "0.6.4 not P (the MAP menu says so): a first install stops (1)" test $RC = 1
+check "  the files are still ours" is_ours
+check "  the last line is the P sentence" has "P단에서 다시 설치해 주세요"
+check "  not reported as an unknown code" bash -c "! ls '$T/data/local/tmp/jmk-map-menu/outbox' 2>/dev/null | grep -q hud-unknown-code"
 car a; pre
 check "package gone + records + stock copies + our output: the install goes on (0)" test $RC = 0
 check "  the files are the stock files again" is_stock

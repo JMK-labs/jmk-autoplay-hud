@@ -63,7 +63,7 @@ public final class TbtClear extends BroadcastReceiver {
             Object r = mOwner.getMethod("jmkClear", Context.class).invoke(null, context);
             live = Boolean.TRUE.equals(r);
         } catch (Throwable t) {
-            Log.w(TAG, "TBT_CLEAR: " + mOwner.getName() + ".jmkClear: " + t);
+            Log.w(TAG, "TBT_CLEAR: " + (mOwner == null ? "no owner" : mOwner.getName()) + ".jmkClear: " + t);   // 0.6.4: never a second throw from the handler
         }
         if (!live) {
             try {

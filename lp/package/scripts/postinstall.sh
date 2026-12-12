@@ -8,9 +8,14 @@ PKG=$(cd "$PKG" && pwd)
 log "postinstall $ID $VER (LivePatch)"
 rm -f "$UPDATE_MARK"   # the update is through (the old version's preuninstall left it for our preinstall)
 release_stopped
+leftovers_clean
 mkdir -p "$STORE" 2>/dev/null
+hud_dirs   # 0.6.3: our folders now (the menu >= 3.7.3 no longer makes them)
+rm -f "$HUD_DIR/starts"   # 0.6.4: NEMESIS starts the service again after an install or update (same boot): that start counts as 1, not as a second start
 : > "$STORE/installed"
-boot_token > "$BOOT_FILE" 2>/dev/null
+boot_token > "$BOOT_FILE" 2>/dev/null || log "WARNING: the boot mark could not be written ($BOOT_FILE): the next boot judges without it"   # 0.6.4: never silent
+repair_dir_ensure   # 0.6.4: the folder the menu watches for our repair marks
+repair_mark_sweep   # 0.6.4: a repair-running mark of an earlier boot goes (the shared repair-marks rule)
 decide
 ST=$STATE
 case "$STATE" in active|reboot|"") ST=reboot ;; esac   # just installed: the mount happens at the next boot
