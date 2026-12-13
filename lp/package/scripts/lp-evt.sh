@@ -6,7 +6,7 @@
 #   EVT cp-turn type=<0..99> angle=<none|-180..180 in steps of 45> seq=<n> pid=<p>          (0.3.4: CarPlay's maneuver; report "cp turn: types seen", lines "type= angle= n=")
 #   EVT cp-resub why=restart gen=<n> res=<ok|none|err> seq=<n> pid=<p>                      (0.3.4: the route guidance subscribed again at a wireless handover)
 #   EVT cp-desc kind=<underpass|overpass|tunnel|none> [road=<same> app=<token>] type=<0..99> angle=<none|-180..180 in steps of 15> seq=<n> pid=<p>   (0.3.9: the class of the phone's maneuver description, words checked in the app, text never kept; 0.3.10: and of the road name, and the app token; report "cp desc: kinds", lines "kind= road= app= type= angle= n=")
-#   EVT release rel=<would|done> proj=<cp|aa> m=<0..30> kmh=<n> [lane=<0|1>] seq=<n> pid=<p>              (0.3.12: the passed-maneuver rule fired: would = switch off, only counted; done = the cluster and HUD were cleared; report "hud release: passed maneuver" with what= proj= n=; 0.3.13: lane=1 lines count the fires that also cleared / would clear a lane picture, CarPlay only)
+#   EVT release rel=<would|done> [why=nostep] proj=<cp|aa> m=<0..50> [kmh=<n>] [ms=<n>] [lane=<0|1>] seq=<n> pid=<p>              (0.3.12: the passed-maneuver rule fired: would = switch off, only counted; done = the cluster and HUD were cleared; report "hud release: passed maneuver" with what= proj= n=; 0.3.13: lane=1 lines count the fires that also cleared / would clear a lane picture, CarPlay only)
 #   EVT ar-speed res=<ok|fail> seq=<n> pid=<p>                                              (0.3.4: the speed reader of the near-turn window answered once per process; report "ar window: speed reader", lines "res= n=")
 #   EVT facility pic=<81|82|84|85|87|88|90|91> proj=cp seq=<n> pid=<p>                      (0.3.13: a facility picture (underpass / overpass entry or beside road) went to the cluster; report "hud facility: pictures drawn" with pic= proj= n=)
 #   EVT vals slot=<a|l|r|s|w|x> got=<0|1> seq=<n> pid=<p>                                    (0.3.17: a value slot of the local JMK service was read at a connection / guidance start: got=1 it was usable; report "hud values: slots read" with slot= got= n=)
@@ -20,7 +20,7 @@
 #   (0.3.19, only on SP2PE.* products: the stock cluster service's debug line "updateTPCrossroadName()::crossroadname is <text>" from the system buffer; read by the same one logcat child, never put in the ring, only its
 #       LENGTH is kept: compared with the last "Text: cross" length of the step (3 s); key xchk.<eq|short|long>.<difference>; report "hud cluster text check": "product=<ro.build.product>" and lines "res= d= n=")
 #   EVT out-sum proj=<cp|aa> frames=<n> dir=<n> hudpic=<n> text=<n> end=<n> rej=<n> late=<n> seq=<n> pid=<p>   (0.3.21: the frame record of the cluster and the HUD, at each end and every 500 frames:
-#       key out.<proj>.<what> adds the number; report "hud out checks", lines "proj= what=<frames|dir|hudpic|text|end|rej|late> n="; the "EVT out" / "out-c" / "out-end" lines are not counted, they ride in the ring)
+#       key out.<proj>.<what> adds the number; report "hud out checks", lines "proj= what=<frames|dir|hudpic|text|end|rej|late|pass> n="; the "EVT out" / "out-c" / "out-end" lines are not counted, they ride in the ring)
 #   0.6.5: EVT aastep (why=) -> aastep.<why>; EVT aastep-sum (e2 e14 turn d opened held, gapd) -> aastep.<what> / aastep.gapd.<near|above|below>; report "aa primary step", lines "what= n=" / "gapd= n="
 #          EVT aafp (api u2 u3 gap) -> aafp.<N|L>.<tenth|whole|none>.<g20|g25|gx>; report "aa phone fingerprint", lines "api= unit= gap= n=" (numbers and fixed words only)
 #   Text: <turn|cross|dest|hud> chars=<n> utf16=<n> utf8=<n>                                (0.3.4: the length of a text handed to the cluster interface, written since 0.2.2 by TextLog (no seq / pid: the
@@ -152,7 +152,7 @@ guide_expire() {
 RING0=$STORE/ring.0; RING1=$STORE/ring.1; RING_N=0; RING_MAX=3000
 ring_open() {   # at the service start: the run before is the older file
     mkdir -p "$STORE" 2>/dev/null
-    [ -f "$RING0" ] && mv -f "$RING0" "$RING1" 2>/dev/null
+    [ -f "$RING0" ] && mv "$RING0" "$RING1" 2>/dev/null
     : > "$RING0" 2>/dev/null && chmod 0644 "$RING0" 2>/dev/null
     RING_N=0
 }
@@ -173,7 +173,7 @@ ring_line() {   # ring_line <one logcat line, -v time or -v brief>
     echo "$now $t $pid $msg" >> "$RING0" 2>/dev/null
     RING_N=$((RING_N + 1))
     if [ $RING_N -ge $RING_MAX ]; then
-        mv -f "$RING0" "$RING1" 2>/dev/null
+        mv "$RING0" "$RING1" 2>/dev/null
         : > "$RING0" 2>/dev/null && chmod 0644 "$RING0" 2>/dev/null
         RING_N=0
     fi
@@ -215,7 +215,7 @@ trig_handle() {   # trig_handle <reason> <proj> <age>
     { echo "v=1"; echo "n=$n"; echo "reason=$code"; echo "t=$now"; echo "proj=$proj"; echo "age=$age"; } > "$tmp" 2>/dev/null || return 0
     chmod 0644 "$tmp" 2>/dev/null
     echo "$n" > "$STORE/capture.n"
-    mv -f "$tmp" "$STORE/capture"
+    mv "$tmp" "$STORE/capture"
     { echo "n=$n"; echo "t=$now"; echo "reason=$code"; echo "proj=$proj"; echo "age=$age"; echo "due=$((now + 45))"; } > "$STORE/capture.pending" 2>/dev/null
     echo $((cnt + 1)) > "$cdir/$code"; echo $((tot + 1)) > "$cdir/total"; echo "$now" > "$STORE/capture.last"
     log "capture: marker n=$n reason=$code proj=$proj age=$age"
@@ -229,6 +229,22 @@ trig_handle() {   # trig_handle <reason> <proj> <age>
 #   - a line is written as "<seconds from the trigger, signed> <pid> <message>" (the ring's own date text is left out);
 #   - the 7000 characters are split: the lines before the trigger (up to CAP_PRE characters, the newest of them) and after it (up to CAP_POST, the oldest of them); what one side does not use goes to the other.
 CAP_BEFORE=90; CAP_AFTER=45; CAP_MAX=7000; CAP_PRE=4300; CAP_POST=2500; CAP_GUIDE_S=3
+evt_emit_line() {   # raw line with literal \n preserved (no heredoc, no printf): mksh uses builtin print -r; POSIX sh fallback doubles backslashes if echo interprets them
+    if [ -n "${KSH_VERSION:-}" ]; then
+        print -r -- "$1"
+    elif [ "$(echo '\nx')" != '\nx' ]; then
+        local _s=$1 _o=
+        while :; do
+            case "$_s" in
+                *\\*) _o="${_o}${_s%%\\*}\\\\"; _s=${_s#*\\} ;;
+                *) _o="${_o}${_s}"; break ;;
+            esac
+        done
+        echo "$_o"
+    else
+        echo "$1"
+    fi
+}
 capture_flush() {
     local PEND=$STORE/capture.pending n= t= reason= proj= age= due= k v now box f l ep r pid msg gk rel line pre= post= body sep tmp name lb_cp= lb_ph= lb_tr= lbn= lbe=0 bn lgk= lge=0 pl ql prebud postbud
     [ -f "$PEND" ] || return 0
@@ -292,9 +308,7 @@ capture_flush() {
     body=$pre$post
     if [ -d "$box" ]; then
         tmp=$box/.$ID-hud-cap-$$.tmp; name=$box/$ID-hud-capture-$n.json
-        cat > "$tmp" 2>/dev/null <<EOT && { chmod 0644 "$tmp"; mv "$tmp" "$name"; } || rm -f "$tmp"
-{"kind":"jmk-report","type":"hud","app":"$ID","ver":"$VER","msg":"hud capture $reason n=$n","detail":"reason=$reason n=$n t=$t proj=$proj age=$age ver=$VER fmt=2$body","at":$(date +%s)000}
-EOT
+        evt_emit_line "{\"kind\":\"jmk-report\",\"type\":\"hud\",\"app\":\"$ID\",\"ver\":\"$VER\",\"msg\":\"hud capture $reason n=$n\",\"detail\":\"reason=$reason n=$n t=$t proj=$proj age=$age ver=$VER fmt=2$body\",\"at\":$(date +%s)000}" > "$tmp" 2>/dev/null && { chmod 0644 "$tmp"; mv "$tmp" "$name"; } || rm -f "$tmp"
         log "capture: report n=$n reason=$reason lines=${#body}"
     fi
     rm -f "$PEND"
@@ -423,6 +437,7 @@ evt_line() {
             case "$proj" in cp|aa) ;; *) return 0 ;; esac
             evt_add "release.$rel.$proj" 1
             [ "$lane" = 1 ] && evt_add "release.$rel.$proj.lane" 1   # 0.3.13: a lane picture was (would be / was) cleared with it
+            [ "$why" = nostep ] && evt_add "release.$rel.$proj.nostep" 1   # next batch: the phone said no current turn (Leafia holds the legacy events for the wait, 1 s by default; release.<rel>.aa itself counts both rules), not the speed rule
             return 0 ;;
         arspeed)
             case "$res" in ok|fail) evt_add "arspeed.$res" 1 ;; esac
@@ -430,7 +445,7 @@ evt_line() {
         outsum)   # 0.3.21: frames=<n> dir= hudpic= text= end= rej= late=: each number added to out.<proj>.<what> (a number of 1..6 digits; 0 adds nothing)
             case "$proj" in cp|aa) ;; *) return 0 ;; esac
             for w in $rest; do
-                case "$w" in frames=*|dir=*|hudpic=*|text=*|end=*|rej=*|late=*) ;; *) continue ;; esac
+                case "$w" in frames=*|dir=*|hudpic=*|text=*|end=*|rej=*|late=*|pass=*) ;; *) continue ;; esac
                 n=${w#*=}
                 case "$n" in ''|*[!0-9]*) continue ;; esac
                 [ ${#n} -le 6 ] || continue
@@ -593,6 +608,7 @@ evt_lines() {
             rl_=${rest#*.}
             case "$rl_" in
                 *.lane) echo "what=${rest%%.*} proj=${rl_%.lane} lane=1 n=$n" ;;
+                *.nostep) echo "what=${rest%%.*} proj=${rl_%.nostep} why=nostep n=$n" ;;   # next batch: the phone's no-current-turn blank
                 *) echo "what=${rest%%.*} proj=$rl_ n=$n" ;;
             esac
         elif [ "$2" = end ]; then
@@ -628,14 +644,15 @@ evt_send() {
     case "$VER" in ''|*[!0-9.]*) return 1 ;; esac
     y=${day%????}; mm=${day#????}; dd=${mm#??}; mm=${mm%??}; d=$y-$mm-$dd
     case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; xcls) msg="hud cluster text ends" ;; out) msg="hud out checks" ;; aastep) msg="aa primary step" ;; aafp) msg="aa phone fingerprint" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
-    while IFS= read -r l; do [ -n "$l" ] && body="$body\\n$l"; done <<EOT
-$lines
-EOT
+    local _nl='
+' _rem=$lines
+    while [ -n "$_rem" ]; do
+        case "$_rem" in *"$_nl"*) l=${_rem%%"$_nl"*}; _rem=${_rem#*"$_nl"} ;; *) l=$_rem; _rem= ;; esac
+        [ -n "$l" ] && body="$body\\n$l"
+    done
     name=$box/$ID-hud-$day-$kind.json
     tmp=$box/.$ID-hud-$$.tmp
-    cat > "$tmp" 2>/dev/null <<EOT || { rm -f "$tmp"; return 1; }
-{"kind":"jmk-report","type":"hud","app":"$ID","ver":"$VER","msg":"$msg","detail":"day=$d ver=$VER$body","period":"$day","at":$(date +%s)000}
-EOT
+    evt_emit_line "{\"kind\":\"jmk-report\",\"type\":\"hud\",\"app\":\"$ID\",\"ver\":\"$VER\",\"msg\":\"$msg\",\"detail\":\"day=$d ver=$VER$body\",\"period\":\"$day\",\"at\":$(date +%s)000}" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
     chmod 0644 "$tmp"
     mv "$tmp" "$name"
 }

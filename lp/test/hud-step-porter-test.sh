@@ -53,6 +53,9 @@ case "$jar" in
             slow) n=0; while [ $n -lt 4 ]; do n=$((n + 1)); mkdir -p "$JMK_HUD_TEST_ROOT/proc/$$"; echo "$$ (dalvikvm) R 1 1 1 0 -1 0 0 0 0 0 $((n * 50)) 3 0 0" > "$JMK_HUD_TEST_ROOT/proc/$$/stat"; sleep 1; done ;;   # 0.6.4: works on (cpu time grows) past the guard
 
             crash) echo "Aborted"; exit 134 ;;
+            mem) m=$JMK_HUD_TEST_ROOT/proc; mkdir -p "$m/$$"; echo $$ > "${FAKE_VM_LOG%/*}/vm.pid"; sleep 1.2   # 0.6.7: MemFree and VmHWM change while it runs (the step reads them once a second)
+                 for v in "200000 120000" "260000 180000" "250000 150000"; do set -- $v; printf 'MemTotal: 1000000 kB\nMemFree:  %s kB\n' "$1" > "$m/meminfo.t"; mv "$m/meminfo.t" "$m/meminfo"
+                     printf 'Name:\tdalvikvm\nVmHWM:\t  %s kB\n' "$2" > "$m/$$/status"; sleep 1.5; done ;;
             baddz) printf 'NDZ1garbage' > "$dz"; echo '{}' > "$rep"; echo "$app ok"; exit 0 ;;
         esac
         python3 -I -c 'import sys, zlib, struct
@@ -78,15 +81,16 @@ cat > "$AP/bin/hud-ask" <<'H'
 echo "$@" >> "$FAKE_LOG"
 verb=$1; shift; set=$1; shift; mode=$1; name=$2; in=$3; out=$4; work=
 case "$verb" in
-    portok) case "$FAKE_PORTOK" in no) echo "port switch: $mode off:list"; echo "portok=no why=switched off by the server (list)"; exit 10 ;; esac; echo "portok=yes"; exit 0 ;;
+    portok) case "$FAKE_PORTOK" in slow) echo $$ > "${FAKE_LOG%/*}/ask.pid"; sleep 4; echo "portok=yes"; exit 0 ;; running) echo "port mark: $mode running"; echo "portok=no why=running (another run of this boot holds the mark)"; exit 10 ;; interrupted) echo "port mark: $mode interrupted"; echo "portok=no why=interrupted (a port of this stock did not end before a boot)"; exit 10 ;; no) echo "port switch: $mode off:list"; echo "portok=no why=switched off by the server (list)"; exit 10 ;; esac; echo "portok=yes"; exit 0 ;;
     odexcheck) echo "odexcheck-args $set $*" >> "$FAKE_LOG"; case "$FAKE_VERIFY" in fail) echo "odex=miss why=our class Lcom/jmk/hud/X; is not preverified"; exit 10 ;; esac; echo "odex=ok"; exit 0 ;;
-    portrec) case "$FAKE_PORTREC" in mute) exit 71 ;; esac; echo "portrec=ok"; exit 0 ;;
+    portrec) case "$FAKE_PORTREC" in mute) exit 71 ;; slow) sleep 1.5 ;; esac; echo "portrec=ok"; exit 0 ;;
     ports) case "$FAKE_PORTS" in off) echo "port libx.so mounted=1 state=applied sw=off:list"; echo "ports=off:HKMC_GPM.odex,libx.so"; exit 13 ;; esac; echo "ports=ok"; exit 0 ;;
     port) case "$FAKE_SOPORT" in pass) echo "do=pass why=no recipe applies to $name"; exit 10 ;; refuse) echo "do=refuse why=the recipe x.r2 is not in the add-on's tools"; exit 1 ;; mute) exit 71 ;; esac
           echo "SO" > "$out"; echo "port ok $name x size=3 md5=y"; echo "do=written"; exit 0 ;;
 esac
 while [ $# -gt 0 ]; do [ "$1" = --work ] && work=$2; shift; done
 case "$mode" in lib|recipes) echo "port switch: $name on"; echo "port=x"; echo "want=none"; echo do=port; exit 0 ;; esac
+case "$FAKE_MODE" in slowplan) sleep 1.5 ;; esac
 echo "APK" > "$work/stock.apk"
 case "$FAKE_MODE" in
     table) echo "DEX" > "$work/d.$name"; echo "delta=aaaaaaaaaaaa"; echo "want=$FAKE_WANT"; echo "dex=$work/d.$name"; echo "apk=$work/stock.apk"; echo do=build; exit 0 ;;
@@ -219,6 +223,50 @@ rm -rf "$KD"; mkdir -p "${KD%/*}"; echo notadir > "$KD"; run odex HKMC_GPM
 check "keep: the keep folder cannot be made: a WARNING, the result stands (exit 0)" bash -c "[ $RC = 0 ] && [ -s '$WORK/out' ] && grep -q 'WARNING: keep: HKMC_GPM could not be kept' '$LOGF'"
 rm -f "$KD"; rm -f "$TL/porter/packs/INDEX"; run odex HKMC_GPM
 check "keep: a word that cannot be read (no packs/INDEX: sha -): nothing kept" bash -c "[ $RC = 0 ] && [ ! -e '$KD/HKMC_GPM.key' ]"
+# 0.6.7 interrupted ports (PROCESS-FLOWS 6t): the porter's memory, the .mem file a port that never ended leaves, a stop by a signal, AutoPlay's "interrupted" answer
+MEMD=$R/data/nemesis/jmk-autoplay-hud/ports/porting
+rm -rf "$R/proc"; FAKE_PORTREC= run odex HKMC_GPM
+check "0.6.7: no /proc/meminfo (nothing measured): portrec gets no memory words, no .mem stays" bash -c "[ $RC = 0 ] && grep '^portrec ' '$WORK/fake.log' | grep -qv -e --memfree -e --rss && [ ! -e '$MEMD/HKMC_GPM.mem' ]"
+mkdir -p "$R/proc"; printf 'MemTotal: 1000000 kB\nMemFree:  300000 kB\n' > "$R/proc/meminfo"
+FAKE_PORTER=mem run odex HKMC_GPM
+check "0.6.7: measured: portrec --memfree-start 300000 --memfree-min 200000 --rss 180000 (start, lowest, the VM's peak)" bash -c "[ $RC = 0 ] && grep '^portrec ' '$WORK/fake.log' | grep -q -- '--memfree-start 300000 --memfree-min 200000 --rss 180000'"
+check "  the log names the numbers; the .mem file is gone after portrec" bash -c "grep -q 'porter memory for HKMC_GPM: MemFree 300000 kB at the start, 200000 kB at the lowest; the VM.s peak 180000 kB' '$LOGF' && [ ! -e '$MEMD/HKMC_GPM.mem' ]"
+printf 'MemTotal: 1000000 kB\nMemFree:  300000 kB\n' > "$R/proc/meminfo"; FAKE_PORTER=mem FAKE_PORTREC=mute run odex HKMC_GPM
+check "0.6.7: portrec gives no answer: this package's own report carries mem=300000/200000/180000" grep -q 'mem=300000/200000/180000' "$RJ"
+runbg() {   # runbg <name>: hud-step in the background; HP = its pid
+    rm -f "$WORK/out" "$WORK/vm.pid"; : > "$WORK/fake.log"; : > "$WORK/vm.log"; rm -f "$LOGF"
+    env JMK_HUD_TEST_ROOT=$R JMK_LR_SHIMS=$WORK/shims JMK_LPATCH=$WORK/lpatch JMK_HUD_ASK_GUARD1=2 JMK_HUD_ASK_GUARD2=3 JMK_PORTER_GUARD=20 FAKE_LOG=$WORK/fake.log FAKE_VM_LOG=$WORK/vm.log \
+        PCHECK_CLASSES=$WORK/pc FAKE_PORTER="${FAKE_PORTER:-mem}" FAKE_PORTOK="${FAKE_PORTOK:-}" FAKE_PORTREC="${FAKE_PORTREC:-}" FAKE_MODE="${FAKE_MODE:-}" ${JMK_SH:-sh} "$TL/hud-step" odex "$1" "$WORK/in.odex" "$WORK/out" > "$WORK/bg.out" 2>&1 &
+    HP=$!
+}
+vmwait() {   # until the porter VM runs (the PortCheck steps before it take the host JVM a while), at most 60 s; then 1.5 s more (the start line is written)
+    local i=0; while [ ! -s "$WORK/vm.pid" ] && [ $i -lt 120 ]; do sleep 0.5; i=$((i + 1)); done; sleep 1.5
+}
+printf 'MemTotal: 1000000 kB\nMemFree:  300000 kB\n' > "$R/proc/meminfo"; rm -rf "$MEMD"
+runbg HKMC_GPM; vmwait; VP=$(cat "$WORK/vm.pid" 2>/dev/null); kill -9 "$HP" 2>/dev/null; [ -z "$VP" ] || kill -9 "$VP" 2>/dev/null; wait "$HP" 2>/dev/null
+check "0.6.7: a port cut short (SIGKILL = a power cut): the .mem line stays (start=300000 ..., secs=0) and no portrec was sent" bash -c "grep -q '^start=300000 min=300000 hwm=- secs=0$' '$MEMD/HKMC_GPM.mem' && ! grep -q '^portrec ' '$WORK/fake.log'"
+printf 'MemTotal: 1000000 kB\nMemFree:  300000 kB\n' > "$R/proc/meminfo"
+runbg HKMC_GPM; vmwait; VP=$(cat "$WORK/vm.pid" 2>/dev/null); kill -TERM "$HP" 2>/dev/null; wait "$HP"; RC=$?; sleep 1
+check "0.6.7: TERM while porter runs: a pass (10) 'stopped by signal TERM', portrec 10 with that why, the porter VM gone, no .mem" bash -c "[ $RC = 10 ] && grep -q 'pass-through: stopped by signal TERM' '$LOGF' && grep '^portrec ' '$WORK/fake.log' | grep -q ' HKMC_GPM 10 .*--why stopped by signal TERM' && [ -n '$VP' ] && ! kill -0 '$VP' 2>/dev/null && [ ! -e '$MEMD/HKMC_GPM.mem' ] && [ ! -s '$WORK/out' ]"
+FAKE_PORTOK=interrupted run odex HKMC_GPM
+check "0.6.7: AutoPlay answers portok=no why=interrupted: a pass (10), the app stays stock, porter never runs, the mark line is logged" bash -c "[ $RC = 10 ] && ! grep -q 'porter.jar porter.Main' '$WORK/vm.log' && grep -q 'hud-ask says no port of HKMC_GPM now (interrupted' '$LOGF' && grep -q 'hud-ask: port mark: HKMC_GPM interrupted' '$LOGF' && [ ! -s '$WORK/out' ]"
+cp "$R/data/nemesis/jmk-autoplay-hud.ports" "$WORK/ports.before"; FAKE_PORTOK=running run odex HKMC_GPM
+check "0.6.7: portok=no why=running (another run of this boot ports it): a pass (10) with NO port record change and NO portrec (the other run's mark stays judged right)" bash -c "[ $RC = 10 ] && ! grep -q '^portrec ' '$WORK/fake.log' && cmp -s '$R/data/nemesis/jmk-autoplay-hud.ports' '$WORK/ports.before' && grep -q 'another run ports HKMC_GPM now' '$LOGF'"
+waitfor() {   # waitfor <regex in fake.log>: at most 60 s
+    local i=0; while ! grep -qE "$1" "$WORK/fake.log" 2>/dev/null && [ $i -lt 120 ]; do sleep 0.5; i=$((i + 1)); done
+}
+nportrec() { grep -c '^portrec ' "$WORK/fake.log"; }
+cp "$R/data/nemesis/jmk-autoplay-hud.ports" "$WORK/ports.before"; rm -f "$WORK/ask.pid"
+FAKE_PORTOK=slow runbg HKMC_GPM; waitfor '^portok '; sleep 1; AP=$(cat "$WORK/ask.pid" 2>/dev/null); kill -TERM "$HP"; wait "$HP"; RC=$?; sleep 0.5
+check "0.6.7: TERM while portok is asked: a pass (10), the asking hud-ask stopped, portrec 10 'stopped by signal TERM' once, the .ports line unchanged (the answer was not read)" bash -c "[ $RC = 10 ] && [ -n '$AP' ] && ! kill -0 '$AP' 2>/dev/null && [ \$(grep -c '^portrec ' '$WORK/fake.log') = 1 ] && grep '^portrec ' '$WORK/fake.log' | grep -q ' HKMC_GPM 10 .*--why stopped by signal TERM' && cmp -s '$R/data/nemesis/jmk-autoplay-hud.ports' '$WORK/ports.before'"
+FAKE_MODE=slowplan runbg HKMC_GPM; waitfor '^plan '; sleep 0.5; kill -TERM "$HP"; wait "$HP"; RC=$?
+check "0.6.7: TERM before portok (the plan asked): refused (1, nothing cached, never the mksh 0), no portok, no portrec, the work folder gone" bash -c "[ $RC = 1 ] && grep -q 'stopped by signal TERM: nothing built' '$WORK/bg.out' && ! grep -qE '^(portok|portrec) ' '$WORK/fake.log' && [ ! -d '$R/data/local/tmp/jmk-hud-step.$HP' ]"
+printf 'MemTotal: 1000000 kB\nMemFree:  300000 kB\n' > "$R/proc/meminfo"
+runbg HKMC_GPM; vmwait; kill -TERM "$HP"; sleep 0.2; kill -TERM "$HP" 2>/dev/null; wait "$HP"; RC=$?; sleep 0.5
+check "0.6.7: a second TERM while the first is handled: still a pass (10) with ONE portrec, the work folder gone" bash -c "[ $RC = 10 ] && [ \$(grep -c '^portrec ' '$WORK/fake.log') = 1 ] && [ ! -d '$R/data/local/tmp/jmk-hud-step.$HP' ]"
+FAKE_PORTER= FAKE_PORTREC=slow runbg HKMC_GPM; waitfor '^portrec '; sleep 0.5; kill -TERM "$HP"; wait "$HP"; RC=$?
+check "0.6.7: TERM after the result is final (during portrec 0): ignored: exit 0, one portrec (0), the odex there, the .ports line says 0" bash -c "[ $RC = 0 ] && [ \$(grep -c '^portrec ' '$WORK/fake.log') = 1 ] && grep '^portrec ' '$WORK/fake.log' | grep -q ' HKMC_GPM 0 ' && [ -s '$WORK/out' ] && grep -q '^HKMC_GPM 0 ' '$R/data/nemesis/jmk-autoplay-hud.ports'"
+rm -rf "$R/proc"
 PIN=$(sed -n '/# keep-pin-start/,/# keep-pin-end/p;/^make_odex() {/,/^}/p' "$PK/tools/hud-step" | python3 -I -c 'import sys,hashlib;print(hashlib.md5(sys.stdin.buffer.read()).hexdigest())')
 check "keep: the steps after the porter and make_odex are pinned (changed them? raise KEEP_V in hud-step, then this pin) [$PIN]" test "$PIN" = 43f6b50d52dc3279f90f426dfaefe821
 echo "---- $PASS passed, $FAILN failed"

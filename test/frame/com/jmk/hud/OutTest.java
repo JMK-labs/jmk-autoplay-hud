@@ -57,10 +57,102 @@ public final class OutTest {
         fresh();
         c(66, 300, 0); c(66, 200, 10); c(66, 100, 20); c(66, 5, 29);
         b = Out.sink;
-        eq("rule C: the next maneuver after the turn: its first update waits", false, c(9 * 16 + 2, 3000, 30));
-        eq("rule C: the second update of it confirms it", true, c(9 * 16 + 2, 2990, 31));
-        eq("rule C: one update counted late", 1, Out.nLate);
-        yes("rule C: an out-c late line", lines(b, "EVT out-c res=late") == 1);
+        eq("rule C (next batch, the passed series): the next maneuver after the turn (5 m left): its first update goes out at once", true, c(9 * 16 + 2, 3000, 30));
+        yes("  one out-c pass line (exp: the passed series' projection, last: its metres)", lines(b, "EVT out-c res=pass m=3000 exp=-5 last=5 kmh=36 n=1") == 1);
+        eq("  counted pass, not late or rejected", "1/0/0", Out.nPass + "/" + Out.nLate + "/" + Out.nRej);
+        eq("  the second update of it goes on", true, c(9 * 16 + 2, 2990, 31));
+        fresh();   // the field (6YAY, TEEQ: the same maneuver kind next; 8 m / 25 m left, its projection still above 0)
+        c(66, 300, 0); c(66, 25, 27);
+        eq("rule C: the same key, 25 m left 1 s ago (projection 15 m): the next turn's 648 goes out at once", true, c(66, 648, 28));
+        fresh();   // XYK6: the phone repeats the shown metres; the projection runs from when they first came
+        kmh = 25;
+        c(66, 300, 0); c(66, 76, 30);
+        for (int s = 31; s <= 52; s++) c(66, 76, s);
+        eq("rule C: 76 m repeated for 22 s at 25 km/h (projection from its first time: under 0): the next turn's 630 goes out at once", true, c(66, 630, 53));
+        kmh = 36;
+        fresh();
+        c(66, 900, 0); c(66, 400, 50);
+        eq("rule C: the shown series 400 m away (not passed): a new series' first update still waits", false, c(9 * 16 + 2, 3000, 51));
+        eq("  and the second confirms it as before", true, c(9 * 16 + 2, 2990, 52));
+        eq("  counted late, no pass", "1/0", Out.nLate + "/" + Out.nPass);
+        fresh();
+        P.put(Out.P_PASS_OFF, "1");
+        c(66, 300, 0); c(66, 200, 10); c(66, 100, 20); c(66, 5, 29);
+        b = Out.sink;
+        eq("rule C, the switch off (persist.gen5w.hud.rulec.off=1): the first update after the turn waits as before", false, c(9 * 16 + 2, 3000, 30));
+        eq("  the second update of it confirms it", true, c(9 * 16 + 2, 2990, 31));
+        eq("  one update counted late", 1, Out.nLate);
+        yes("  an out-c late line", lines(b, "EVT out-c res=late") == 1);
+        P.remove(Out.P_PASS_OFF);
+        fresh();   // the phone alternating two maneuvers near the turn (40 m): the far one may show for one update, then the near one is back and stays
+        c(2 * 16 + 3, 100, 0); c(2 * 16 + 3, 40, 6);
+        int farShown = 0, nearBack = 0;
+        for (int s = 7; s < 11; s += 2) {
+            if (c(9 * 16 + 2, 3300 - 10 * s, s)) farShown++;
+            if (c(2 * 16 + 3, Math.max(1, 40 - 10 * (s - 6)), s + 1)) nearBack++;
+        }
+        yes("rule C: alternating near the turn: the far one shows once (pass), the near one comes back every time", farShown == 1 && nearBack == 2);
+        eq("  the near one back after the provisional far one: not counted late", 0, Out.nLate);
+        // review before the lock (F): the next turn already followed (its first updates dropped while the phone repeated the passed turn's 76 m): it goes out once the
+        // projection from when 76 first came is under 0, not only on a fresh series — and once shown, repeated 76 m never switches back (0.6.8 h40 alternation fix)
+        fresh();
+        kmh = 25;
+        c(66, 300, 0); c(66, 76, 30);
+        int outF = 0, flipBackF = 0;
+        for (int s = 31; s <= 70; s += 2) {
+            if (c(146, 630 - 7 * (s - 31), s)) outF++;
+            if (c(66, 76, s + 1) && outF > 0) flipBackF++;
+        }
+        yes("rule C (review F): the next turn while 76 m repeats at 25 km/h: it goes out within the first updates", outF >= 15);
+        eq("rule C (0.6.8): once next turn goes out, repeated passed 76 m never switches back (no alternation)", 0, flipBackF);
+        eq("rule C (0.6.8): no alternating late inflation", true, Out.nLate <= 6);
+        kmh = 36;
+        fresh();   // review G
+        c(66, 900, 0); c(66, 400, 50);
+        eq("rule C (review G): a far new series dropped while 400 m away", false, c(146, 3000, 51));
+        for (int s = 60; s <= 88; s++) c(66, 300 - 10 * (s - 60), s);
+        yes("  after the turn (20 m left 1 s ago), that followed series goes out once the near projection is 0 (within 2 s; <= 50 m alone does not switch a followed series: no flips)", c(146, 2620, 89) || c(146, 2610, 90));
+        // review A: a stop does not count as travel (the distance is summed update by update at each update's speed; a silent gap counts at most 5 s)
+        fresh();
+        kmh = 0;
+        for (int s = 0; s <= 60; s++) c(66, 400, s);
+        kmh = 50;
+        eq("rule C (review A): 400 m, a 60 s stop, then 50 km/h: another maneuver's 3000 m is NOT shown at once", false, c(146, 3000, 61));
+        fresh();
+        kmh = 30;
+        c(66, 300, 0); c(66, 150, 10);
+        eq("rule C (review A3): 150 m, then silent for 20 s, 30 km/h: the gap counts 5 s only (42 m): not passed", false, c(146, 3000, 30));
+        kmh = 36;
+        // review H: a mixed update (the shown key, far metres) within 50 m of the turn shows once, then the near series is back (documented in PROCESS-FLOWS)
+        fresh();
+        c(66, 100, 0); c(66, 40, 6);
+        eq("rule C (review H): the shown key at 3000 m with 40 m left: provisional, out once", true, c(66, 3000, 7));
+        eq("  the near 30 m back: out, not late", true, c(66, 30, 8));
+        eq("  counts: pass 1, late 0", "1/0", Out.nPass + "/" + Out.nLate);
+        // review B: the road name of the provisional series does not stay on the cluster when the older series comes back
+        fresh();
+        NavigationCluster ncb = new NavigationCluster();
+        Out.aaDecide(2, 3, 100, 0); Out.aaName("N1"); Out.aaGo(); Out.aaNameSend(ncb);
+        Out.aaDecide(2, 3, 40, 6000); Out.aaGo(); Out.aaNameSend(ncb);
+        Out.aaDecide(9, 2, 3230, 7000); Out.aaName("N2"); Out.aaGo(); Out.aaNameSend(ncb);
+        Out.aaDecide(2, 3, 30, 8000); Out.aaGo(); Out.aaNameSend(ncb);
+        eq("rule C (review B): N1, the provisional N2, then N1 again with the near series back", "[name N1, name N2, name N1]", NavigationCluster.CALLS.toString());
+        fresh();
+        Out.aaDecide(2, 3, 100, 0); Out.aaName("N1"); Out.aaGo(); Out.aaNameSend(ncb);
+        Out.aaDecide(2, 3, 40, 6000); Out.aaGo(); Out.aaNameSend(ncb);
+        Out.aaDecide(9, 2, 3230, 7000); Out.aaName("N2"); Out.aaGo(); Out.aaNameSend(ncb);
+        Out.aaDecide(9, 2, 3220, 8000); Out.aaGo(); Out.aaNameSend(ncb);
+        eq("  confirmed instead: N2 stays (no name sent again)", "[name N1, name N2]", NavigationCluster.CALLS.toString());
+        fresh();   // the field (62W2): 7 m passed, a near update of another maneuver (15 m), then the real next turn of the passed kind at 51 m: it is not held back
+        c(65, 100, 0); c(65, 7, 9);
+        eq("rule C: the other maneuver's 15 m right after the turn: provisional, out", true, c(66, 15, 10));
+        eq("  the real next turn (51 m, the passed series' kind) right after it: out, not held", true, c(65, 51, 11));
+        eq("  and it goes on", true, c(65, 45, 12));
+        fresh();   // the field (L2RJ): 3 m passed, 5100 m of the same kind, then 5100 m with the other side: the second new series also goes out at once
+        c(146, 100, 0); c(146, 3, 9);
+        eq("rule C: 5100 m right after the turn: out", true, c(146, 5100, 10));
+        eq("  5100 m with the other side right after it (the first not confirmed): out", true, c(145, 5100, 11));
+        eq("  and it goes on", true, c(145, 5090, 12));
 
         fresh();   // the phone alternating two maneuvers (the near one shown): the far one never goes out
         int shownFar = 0;
@@ -204,7 +296,7 @@ public final class OutTest {
         yes("check end: the HUD blanked and the cluster kept its picture is a miss", lines(b, "end=1") == 1);
         Out.cl("aa", -1, 67, 67, 0f); Out.close();
         Out.end("aa", "release", "cleared", "blank", true);
-        yes("end aa: its own sums with rule C's numbers", lines(b, "EVT out-sum proj=aa frames=1 dir=0 hudpic=1 text=0 end=0 rej=0 late=0") == 1);
+        yes("end aa: its own sums with rule C's numbers", lines(b, "EVT out-sum proj=aa frames=1 dir=0 hudpic=1 text=0 end=0 rej=0 late=0 pass=0") == 1);
         // the direction classes
         eq("dir: far 173 (fork right) and the near fork at 22.5", false, Out.dirMiss(173, 13, 22.5f));
         eq("dir: far 105 (roundabout left) and 33 at 270", false, Out.dirMiss(105, 33, 270f));

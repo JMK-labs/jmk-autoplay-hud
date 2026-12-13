@@ -3,6 +3,7 @@ package com.jmk.hud;
 import android.util.Log;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 
 /**
  * jmk-autoplay-hud 0.3.5 (AGPL-3.0, as this package; JMK's own code). Two settings of an Android Auto connection in the HKMC_GPM build, read once when a connection is set up
@@ -20,6 +21,8 @@ import java.lang.reflect.Field;
  */
 public final class AaConn {
     private static final String TAG = "JMKHUD";
+    static final String P_NW_DPI_OFF = "persist.gen5w.hud.nwdpi.off";
+    static final int NW_WIDTH = 800, NW_HEIGHT = 465, NW_STOCK_DPI = 160, NW_MIN_DPI = 80;
 
     private AaConn() { }
 
@@ -29,6 +32,8 @@ public final class AaConn {
     private static boolean askedBuf;
     private static boolean loaded;
     private static boolean dpiLogged;
+    private static boolean wideSeen;
+    private static boolean nwDpiOff;
     private static final boolean[] BUF_LOGGED = new boolean[64];
 
     /** the connection is being set up: read the two properties and say so */
@@ -41,6 +46,7 @@ public final class AaConn {
                 conn++;
                 load();
                 dpiLogged = false;
+                wideSeen = false;
                 for (int i = 0; i < BUF_LOGGED.length; i++) BUF_LOGGED[i] = false;
                 d = askedDpi;
                 b = askedBuf;
@@ -56,12 +62,41 @@ public final class AaConn {
         Vals.A a = Vals.a();
         askedDpi = a == null || a.dpi <= 0 ? -1 : a.dpi;
         askedBuf = a != null && a.frames > 0;
+        nwDpiOff = isNwDpiOff();
         loaded = true;
+    }
+
+    private static boolean isNwDpiOff() {
+        String v;
+        Vals.Prop p = Vals.prop;
+        if (p != null) {
+            v = p.get(P_NW_DPI_OFF);
+        } else {
+            try {
+                Method g = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class);
+                v = (String) g.invoke(null, P_NW_DPI_OFF, "");
+            } catch (Throwable t) {
+                v = "";
+            }
+        }
+        return v != null && "1".equals(v.trim());
     }
 
     /** the rule alone: only the stock density of the wide configuration, only to the density asked for */
     static int pickDpi(Vals.A a, int width, int density, int asked) {
         if (a != null && width == a.width && density == a.stockDpi && asked > 0) return asked;
+        return density;
+    }
+
+    /** proportional DPI for non-wide 800x465 @ 160dpi displays when no wider config was registered */
+    static int scaleNonWideDpi(Vals.A a, int width, int height, int density, int asked, boolean seenWide, boolean off) {
+        if (!off && !seenWide && a != null && a.stockDpi > 0 && asked > 0
+                && width == NW_WIDTH && height == NW_HEIGHT && density == NW_STOCK_DPI) {
+            int scaled = (density * asked + (a.stockDpi / 2)) / a.stockDpi;
+            if (scaled < NW_MIN_DPI) scaled = NW_MIN_DPI;
+            if (scaled > density) scaled = density;
+            return scaled;
+        }
         return density;
     }
 
@@ -74,9 +109,20 @@ public final class AaConn {
             synchronized (LOCK) {
                 if (!loaded) load();
                 asked = askedDpi;
-                r = pickDpi(a, width, density, asked);
-                first = a != null && width == a.width && density == a.stockDpi && !dpiLogged;
-                if (first) dpiLogged = true;
+                boolean isWide = a != null && width == a.width && density == a.stockDpi;
+                if (isWide || width > NW_WIDTH) wideSeen = true;
+                if (isWide) {
+                    r = pickDpi(a, width, density, asked);
+                    first = !dpiLogged;
+                    if (first) dpiLogged = true;
+                } else if (!wideSeen && !nwDpiOff && a != null && width == NW_WIDTH && height == NW_HEIGHT && density == NW_STOCK_DPI) {
+                    r = scaleNonWideDpi(a, width, height, density, asked, false, false);
+                    first = !dpiLogged;
+                    if (first) dpiLogged = true;
+                } else {
+                    r = density;
+                    first = false;
+                }
             }
             if (first) line("what=dpi val=" + r + " asked=" + (asked < 0 ? "-" : String.valueOf(asked)) + " w=" + width);
             return r;
@@ -144,6 +190,8 @@ public final class AaConn {
             askedBuf = false;
             loaded = false;
             dpiLogged = false;
+            wideSeen = false;
+            nwDpiOff = false;
             for (int i = 0; i < BUF_LOGGED.length; i++) BUF_LOGGED[i] = false;
         }
     }

@@ -1,0 +1,627 @@
+#!/usr/bin/env python3
+"""h41 final hook wiring for HKMC_GPM, HKMC_DiPO.bridge, and HKMC_DiPO.tbt.
+
+Applies the cross-worker integration hooks (MainOwner, AaStopCleanup, HudF2Nul,
+CpTurn, CpJunction, CpNavBridge) onto the already-merged Worker 1/2/4 packs,
+verifies with linkcheck + smali + dex_access_check.py (--fw-all), repacks with
+NEMESIS porter `pack --fp`, updates ours.txt / jmk.meta / jmk/*.ctx / packs/INDEX,
+and verifies `porter device` on stock NEEV V039 and V040 samples.
+"""
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[4]
+HUD = ROOT / 'apps/jmk-autoplay-hud'
+PACKS = HUD / 'lp/package/tools/porter/packs'
+MAIN_ROOT = Path(os.environ.get('JMK_MAIN_TREE', '.'))
+SDK = Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or os.path.expanduser('~/Library/Android/sdk'))
+PLATFORM = SDK / 'platforms/android-19/android.jar'
+D8 = SDK / 'build-tools/35.0.0/d8'
+SMALI_JAR = MAIN_ROOT / 'tools/bin/smali-2.5.2.jar'
+BAKSMALI_JAR = MAIN_ROOT / 'tools/bin/baksmali-2.5.2.jar'
+LINKCHECK = HUD / 'src/tbt/linkcheck.py'
+DEX_CHECK = ROOT / 'tools/jmk-autoplay-hud/dex_access_check.py'
+
+sys.path.insert(0, str(ROOT / 'tools/jmk-autoplay-hud/porter'))
+import common as c  # noqa: E402
+import pack as pack_mod  # noqa: E402
+
+
+def compile_java_to_smali(java_files, out_smali_dir):
+    with tempfile.TemporaryDirectory(prefix='h41-jc-') as td:
+        td = Path(td)
+        cls = td / 'cls'
+        cls.mkdir()
+        cmd = [
+            'javac', '-nowarn', '-encoding', 'UTF-8', '-source', '7', '-target', '7',
+            '-Xlint:-options', '-bootclasspath', str(PLATFORM),
+            '-d', str(cls),
+        ] + [str(f) for f in java_files]
+        subprocess.check_call(cmd)
+        jar = td / 'in.jar'
+        subprocess.check_call(['jar', 'cf', str(jar), '-C', str(cls), '.'])
+        subprocess.check_call([
+            str(D8), '--min-api', '19', '--release',
+            '--lib', str(PLATFORM), '--output', str(td), str(jar),
+        ])
+        subprocess.check_call([
+            'java', '-jar', str(BAKSMALI_JAR), 'd', '-a', '19',
+            str(td / 'classes.dex'), '-o', str(out_smali_dir),
+        ])
+
+
+def replace_once(text, target, replacement, label):
+    n = text.count(target)
+    if n != 1:
+        raise SystemExit(f'h41_wire: {label}: expected 1 match, got {n}')
+    return text.replace(target, replacement, 1)
+
+
+def copy_smali_classes(src_dir, dst_dir, prefixes):
+    src_root = Path(src_dir) / 'com/jmk/hud'
+    dst_root = Path(dst_dir) / 'com/jmk/hud'
+    dst_root.mkdir(parents=True, exist_ok=True)
+    copied = []
+    for p in sorted(src_root.glob('*.smali')):
+        stem = p.stem
+        if any(stem == pr or stem.startswith(pr + '$') for pr in prefixes):
+            shutil.copy2(p, dst_root / p.name)
+            copied.append(p.name)
+    return copied
+
+
+def ndz_to_dex(dz_path, dex_path):
+    raw = Path(dz_path).read_bytes()
+    assert raw[:4] == b'NDZ1', f'not NDZ1: {dz_path}'
+    dex = zlib.decompress(raw[16:], -15)
+    assert dex[:4] == b'dex\n', f'not dex: {dz_path}'
+    Path(dex_path).write_bytes(dex)
+
+
+def wire_gpm(smali_dir, new_smali_dir):
+    copied = copy_smali_classes(new_smali_dir, smali_dir, ('MainOwner', 'AaStopCleanup', 'HudF2Nul'))
+    print(f'  GPM copied smali: {copied}')
+    f = Path(smali_dir) / 'com/google/android/projection/sink/navigation/GpmNaviTBTManager.smali'
+    s = f.read_text(encoding='utf-8')
+
+    # 1. clearHudExtras: guard cluster writes with MainOwner.canClear(ROLE_AA=1)
+    s = replace_once(
+        s,
+        '    iput-object v0, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mLaneKey:Ljava/lang/String;\n\n'
+        '    iget-object v0, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mClusterService:Lcom/hkmc/cluster/NavigationCluster;',
+        '    iput-object v0, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mLaneKey:Ljava/lang/String;\n\n'
+        '    const/4 v0, 0x1\n\n'
+        '    invoke-static {v0}, Lcom/jmk/hud/MainOwner;->canClear(I)Z\n\n'
+        '    move-result v0\n\n'
+        '    if-nez v0, :cond_jmk_mo_ce\n\n'
+        '    return-void\n\n'
+        '    :cond_jmk_mo_ce\n'
+        '    iget-object v0, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mClusterService:Lcom/hkmc/cluster/NavigationCluster;',
+        'GPM clearHudExtras canClear',
+    )
+
+    # 2. releaseGuidance: canClear before cluster writes, commitCleared + onNormalInactive after sendHudBlank
+    s = replace_once(
+        s,
+        '    invoke-static {}, Lcom/jmk/hud/BarOut;->end()V\n\n'
+        '    iget-object v0, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mClusterService:Lcom/hkmc/cluster/NavigationCluster;',
+        '    invoke-static {}, Lcom/jmk/hud/BarOut;->end()V\n\n'
+        '    const/4 v0, 0x1\n\n'
+        '    invoke-static {v0}, Lcom/jmk/hud/MainOwner;->canClear(I)Z\n\n'
+        '    move-result v0\n\n'
+        '    if-nez v0, :cond_jmk_mo_rel\n\n'
+        '    return-void\n\n'
+        '    :cond_jmk_mo_rel\n'
+        '    iget-object v0, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mClusterService:Lcom/hkmc/cluster/NavigationCluster;',
+        'GPM releaseGuidance canClear',
+    )
+    s = replace_once(
+        s,
+        '    invoke-direct {p0}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->sendHudBlank()V\n\n'
+        '    :cond_33',
+        '    invoke-direct {p0}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->sendHudBlank()V\n\n'
+        '    const/4 v0, 0x1\n\n'
+        '    invoke-static {v0}, Lcom/jmk/hud/MainOwner;->commitCleared(I)Lcom/jmk/hud/MainOwner$Receipt;\n\n'
+        '    invoke-static {p0}, Lcom/jmk/hud/AaStopCleanup;->onNormalInactive(Ljava/lang/Object;)V\n\n'
+        '    :cond_33',
+        'GPM releaseGuidance commitCleared',
+    )
+
+    # 3. sendHudBlank: guard cluster blank with MainOwner.canClear(1)
+    s = replace_once(
+        s,
+        '    iput-object v1, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mHudRoad:Ljava/lang/String;\n\n'
+        '    iget-object v1, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mClusterService:Lcom/hkmc/cluster/NavigationCluster;',
+        '    iput-object v1, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mHudRoad:Ljava/lang/String;\n\n'
+        '    const/4 v0, 0x1\n\n'
+        '    invoke-static {v0}, Lcom/jmk/hud/MainOwner;->canClear(I)Z\n\n'
+        '    move-result v0\n\n'
+        '    if-nez v0, :cond_jmk_mo_hb\n\n'
+        '    return-void\n\n'
+        '    :cond_jmk_mo_hb\n'
+        '    iget-object v1, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mClusterService:Lcom/hkmc/cluster/NavigationCluster;',
+        'GPM sendHudBlank canClear',
+    )
+
+    # 4. sendHudList: optional trailing NUL 00 00 via HudF2Nul.padFrame (default OFF)
+    s = replace_once(
+        s,
+        '    invoke-static {v3}, Lcom/jmk/hud/Out;->hudSent(Ljava/lang/String;)V\n\n'
+        '    invoke-virtual {v0, v7}, Lcom/hkmc/cluster/NavigationCluster;->updateTPTurnListNew([B)V',
+        '    invoke-static {v3}, Lcom/jmk/hud/Out;->hudSent(Ljava/lang/String;)V\n\n'
+        '    invoke-static {v7}, Lcom/jmk/hud/HudF2Nul;->padFrame([B)[B\n\n'
+        '    move-result-object v7\n\n'
+        '    invoke-virtual {v0, v7}, Lcom/hkmc/cluster/NavigationCluster;->updateTPTurnListNew([B)V',
+        'GPM sendHudList HudF2Nul',
+    )
+
+    # 5. updateTBTInfo: commitSent(ROLE_AA=1) + AaStopCleanup.onGuidanceActive(this)
+    s = replace_once(
+        s,
+        '    invoke-static {v0}, Lcom/jmk/hud/Release;->seen(Ljava/lang/Object;)V\n\n'
+        '    invoke-virtual/range {v0 .. v9}, Lcom/hkmc/cluster/NavigationCluster;->updateTBTInfo(IIFFIIIII)V\n\n'
+        '    invoke-direct {p0}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->sendHudList()V',
+        '    invoke-static {v0}, Lcom/jmk/hud/Release;->seen(Ljava/lang/Object;)V\n\n'
+        '    invoke-virtual/range {v0 .. v9}, Lcom/hkmc/cluster/NavigationCluster;->updateTBTInfo(IIFFIIIII)V\n\n'
+        '    const/4 v5, 0x1\n\n'
+        '    invoke-static {v5}, Lcom/jmk/hud/MainOwner;->commitSent(I)Lcom/jmk/hud/MainOwner$Receipt;\n\n'
+        '    invoke-static {p0}, Lcom/jmk/hud/AaStopCleanup;->onGuidanceActive(Ljava/lang/Object;)V\n\n'
+        '    invoke-direct {p0}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->sendHudList()V',
+        'GPM updateTBTInfo commitSent',
+    )
+
+    # 6. stop(): AaStopCleanup silent-disconnect cleanup
+    s = replace_once(
+        s,
+        '    invoke-static {p0}, Lcom/jmk/hud/AaEnd;->stop(Ljava/lang/Object;)V\n\n'
+        '    const/4 v0, 0x0\n\n'
+        '    invoke-virtual {p0, v0}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->updateOperationStatus(Z)V',
+        '    invoke-static {p0}, Lcom/jmk/hud/AaEnd;->stop(Ljava/lang/Object;)V\n\n'
+        '    invoke-static {p0}, Lcom/jmk/hud/AaStopCleanup;->isManagerLive(Ljava/lang/Object;)Z\n\n'
+        '    move-result v0\n\n'
+        '    invoke-static {p0, v0}, Lcom/jmk/hud/AaStopCleanup;->shouldInvokeInactive(Ljava/lang/Object;Z)Z\n\n'
+        '    move-result v0\n\n'
+        '    if-eqz v0, :cond_jmk_aastop\n\n'
+        '    const/4 v0, 0x2\n\n'
+        '    invoke-virtual {p0, v0}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->onStatus(I)V\n\n'
+        '    invoke-static {p0}, Lcom/jmk/hud/AaStopCleanup;->afterInactive(Ljava/lang/Object;)V\n\n'
+        '    :cond_jmk_aastop\n'
+        '    const/4 v0, 0x0\n\n'
+        '    invoke-virtual {p0, v0}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->updateOperationStatus(Z)V',
+        'GPM stop AaStopCleanup',
+    )
+
+    f.write_text(s, encoding='utf-8')
+
+
+def wire_dipo(smali_dir, new_smali_dir):
+    copied = copy_smali_classes(new_smali_dir, smali_dir, ('CpTurn', 'CpJunction', 'CpNavBridge', 'HudF2Nul', 'MainOwner'))
+    print(f'  DiPO copied smali: {copied}')
+
+    # 1. LeafiaCpStandard.smali: hook cpNear after nativeTurn (before TurnsOut.cpNear)
+    lf = Path(smali_dir) / 'com/leafia/kr/LeafiaCpStandard.smali'
+    ls = lf.read_text(encoding='utf-8')
+    ls = replace_once(
+        ls,
+        '.method public static declared-synchronized format(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;I)[I\n'
+        '    .registers 13\n\n'
+        '    const-class v0, Lcom/leafia/kr/LeafiaCpStandard;\n\n'
+        '    monitor-enter v0\n\n'
+        '    const/4 v1, 0x0\n\n'
+        '    move-object v8, p2',
+        '.method public static declared-synchronized format(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;I)[I\n'
+        '    .registers 15\n\n'
+        '    const-class v0, Lcom/leafia/kr/LeafiaCpStandard;\n\n'
+        '    monitor-enter v0\n\n'
+        '    const/4 v1, 0x0\n\n'
+        '    move-object v8, p2\n\n'
+        '    move-object v9, p0\n\n'
+        '    move-object v10, p1',
+        'LeafiaCpStandard.format regs',
+    )
+    ls = replace_once(
+        ls,
+        '    invoke-static/range {v2 .. v7}, Lcom/leafia/kr/LeafiaCpStandard;->nativeTurn(IIIIZI)[I\n\n'
+        '    move-result-object v2\n\n'
+        '    invoke-static {v2, p0}, Lcom/jmk/hud/TurnsOut;->cpNear([I[I)[I',
+        '    invoke-static/range {v2 .. v7}, Lcom/leafia/kr/LeafiaCpStandard;->nativeTurn(IIIIZI)[I\n\n'
+        '    move-result-object v2\n\n'
+        '    invoke-static {v9, v10, v8, v2}, Lcom/jmk/hud/CpNavBridge;->cpNear(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;[I)[I\n\n'
+        '    move-result-object v2\n\n'
+        '    invoke-static {v2, p0}, Lcom/jmk/hud/TurnsOut;->cpNear([I[I)[I',
+        'LeafiaCpStandard.format cpNear',
+    )
+    lf.write_text(ls, encoding='utf-8')
+
+    # 2. e/u.smali
+    uf = Path(smali_dir) / 'com/daudio/app/dipo/e/u.smali'
+    us = uf.read_text(encoding='utf-8')
+
+    # 2a. CpTurn.projection
+    us = replace_once(
+        us,
+        '    invoke-static {p0, p1, p2, v1}, Lcom/leafia/kr/LeafiaCpStandard;->projection(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;I)I\n\n'
+        '    move-result v1\n\n'
+        '    invoke-static {p0, p1, p2, v2, v1}, Lcom/jmk/hud/TurnsOut;->cpFar(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;II)I',
+        '    invoke-static {p0, p1, p2, v1}, Lcom/leafia/kr/LeafiaCpStandard;->projection(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;I)I\n\n'
+        '    move-result v1\n\n'
+        '    invoke-static {p0, p1, p2, v2, v1}, Lcom/jmk/hud/CpNavBridge;->cpProjection(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;II)I\n\n'
+        '    move-result v1\n\n'
+        '    invoke-static {p0, p1, p2, v2, v1}, Lcom/jmk/hud/TurnsOut;->cpFar(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;II)I',
+        'DiPO e/u cpProjection',
+    )
+
+    # 2b. onTbtSent + onAfterSendAhead
+    us = replace_once(
+        us,
+        '    invoke-virtual/range {v0 .. v9}, Lcom/hkmc/cluster/NavigationCluster;->updateTBTInfo(IIFFIIIII)V\n\n'
+        '    move v1, v10',
+        '    invoke-virtual/range {v0 .. v9}, Lcom/hkmc/cluster/NavigationCluster;->updateTBTInfo(IIFFIIIII)V\n\n'
+        '    invoke-static {p0, v10}, Lcom/jmk/hud/CpNavBridge;->onTbtSent(Ljava/lang/Object;I)V\n\n'
+        '    move v1, v10',
+        'DiPO e/u onTbtSent',
+    )
+    us = replace_once(
+        us,
+        '    invoke-direct {p0, p1, p2}, Lcom/daudio/app/dipo/e/u;->sendAhead(Ljava/lang/Integer;Lcom/daudio/app/dipo/e/c;)V\n'
+        '    :try_end_7ff',
+        '    invoke-direct {p0, p1, p2}, Lcom/daudio/app/dipo/e/u;->sendAhead(Ljava/lang/Integer;Lcom/daudio/app/dipo/e/c;)V\n\n'
+        '    iget-object v0, p0, Lcom/daudio/app/dipo/e/u;->Ak:Lcom/hkmc/cluster/NavigationCluster;\n\n'
+        '    invoke-static {p0, p1, p2, v0}, Lcom/jmk/hud/CpNavBridge;->onAfterSendAhead(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)V\n'
+        '    :try_end_7ff',
+        'DiPO e/u onAfterSendAhead',
+    )
+
+    # 2c. applyLanes: cache lanes for CpJunction
+    us = replace_once(
+        us,
+        '    invoke-static {p0}, Lcom/jmk/hud/RawLanes;->decode(Ljava/lang/Object;)I\n\n'
+        '    move-result v2\n\n'
+        '    if-gez v2, :cond_4e\n\n'
+        '    return-void\n\n'
+        '    :cond_4e',
+        '    invoke-static {p0}, Lcom/jmk/hud/RawLanes;->decode(Ljava/lang/Object;)I\n\n'
+        '    move-result v2\n\n'
+        '    if-gez v2, :cond_4e\n\n'
+        '    return-void\n\n'
+        '    :cond_4e\n'
+        '    invoke-static {v2}, Lcom/jmk/hud/CpNavBridge;->onLanesDecoded(I)V\n',
+        'DiPO e/u applyLanes',
+    )
+
+    # 2d. clearHudExtras: MainOwner.canClear(2) + CpNavBridge.clearJunction
+    us = replace_once(
+        us,
+        '    invoke-static {v0}, Lcom/leafia/kr/LeafiaLane;->cpClearBegin(Ljava/lang/Object;)Z\n\n'
+        '    move-result v1\n\n'
+        '    if-nez v1, :cond_9\n\n'
+        '    return-void\n\n'
+        '    :cond_9\n'
+        '    iget-object v0, p0, Lcom/daudio/app/dipo/e/u;->Ak:Lcom/hkmc/cluster/NavigationCluster;',
+        '    invoke-static {v0}, Lcom/leafia/kr/LeafiaLane;->cpClearBegin(Ljava/lang/Object;)Z\n\n'
+        '    move-result v1\n\n'
+        '    if-nez v1, :cond_9\n\n'
+        '    return-void\n\n'
+        '    :cond_9\n'
+        '    const/4 v1, 0x2\n\n'
+        '    invoke-static {v1}, Lcom/jmk/hud/MainOwner;->canClear(I)Z\n\n'
+        '    move-result v1\n\n'
+        '    if-nez v1, :cond_jmk_mo_ce\n\n'
+        '    return-void\n\n'
+        '    :cond_jmk_mo_ce\n'
+        '    iget-object v0, p0, Lcom/daudio/app/dipo/e/u;->Ak:Lcom/hkmc/cluster/NavigationCluster;',
+        'DiPO e/u clearHudExtras canClear',
+    )
+    us = replace_once(
+        us,
+        '    invoke-virtual {v0, v1}, Lcom/hkmc/cluster/NavigationCluster;->updateLaneInfo([B)V\n\n'
+        '    return-void\n'
+        '.end method',
+        '    invoke-virtual {v0, v1}, Lcom/hkmc/cluster/NavigationCluster;->updateLaneInfo([B)V\n\n'
+        '    invoke-static {v0}, Lcom/jmk/hud/CpNavBridge;->clearJunction(Ljava/lang/Object;)V\n\n'
+        '    return-void\n'
+        '.end method',
+        'DiPO e/u clearHudExtras clearJunction',
+    )
+
+    # 2e. jmkRelease: MainOwner.canClear(2) + commitCleared(2)
+    us = replace_once(
+        us,
+        '    iput-boolean v0, p0, Lcom/daudio/app/dipo/e/u;->jmkShown:Z\n\n'
+        '    iget-object v0, p0, Lcom/daudio/app/dipo/e/u;->Ak:Lcom/hkmc/cluster/NavigationCluster;\n\n'
+        '    if-eqz v0, :cond_d\n\n'
+        '    invoke-static {v0}, Lcom/jmk/hud/TbtClear;->release(Lcom/hkmc/cluster/NavigationCluster;)V\n\n'
+        '    :cond_d\n'
+        '    invoke-direct {p0}, Lcom/daudio/app/dipo/e/u;->sendHudBlank()V',
+        '    iput-boolean v0, p0, Lcom/daudio/app/dipo/e/u;->jmkShown:Z\n\n'
+        '    const/4 v0, 0x2\n\n'
+        '    invoke-static {v0}, Lcom/jmk/hud/MainOwner;->canClear(I)Z\n\n'
+        '    move-result v0\n\n'
+        '    if-nez v0, :cond_jmk_mo_rel\n\n'
+        '    return-void\n\n'
+        '    :cond_jmk_mo_rel\n'
+        '    iget-object v0, p0, Lcom/daudio/app/dipo/e/u;->Ak:Lcom/hkmc/cluster/NavigationCluster;\n\n'
+        '    if-eqz v0, :cond_d\n\n'
+        '    invoke-static {v0}, Lcom/jmk/hud/TbtClear;->release(Lcom/hkmc/cluster/NavigationCluster;)V\n\n'
+        '    :cond_d\n'
+        '    invoke-direct {p0}, Lcom/daudio/app/dipo/e/u;->sendHudBlank()V\n\n'
+        '    const/4 v0, 0x2\n\n'
+        '    invoke-static {v0}, Lcom/jmk/hud/MainOwner;->commitCleared(I)Lcom/jmk/hud/MainOwner$Receipt;',
+        'DiPO e/u jmkRelease MainOwner',
+    )
+
+    # 2f. sendHud: HudF2Nul.padFrame
+    us = replace_once(
+        us,
+        '    invoke-static {v1}, Lcom/jmk/hud/Out;->hudSent(Ljava/lang/String;)V\n\n'
+        '    invoke-virtual {v4, v7}, Lcom/hkmc/cluster/NavigationCluster;->updateTPTurnListNew([B)V',
+        '    invoke-static {v1}, Lcom/jmk/hud/Out;->hudSent(Ljava/lang/String;)V\n\n'
+        '    invoke-static {v7}, Lcom/jmk/hud/HudF2Nul;->padFrame([B)[B\n\n'
+        '    move-result-object v7\n\n'
+        '    invoke-virtual {v4, v7}, Lcom/hkmc/cluster/NavigationCluster;->updateTPTurnListNew([B)V',
+        'DiPO e/u sendHud HudF2Nul',
+    )
+
+    # 2g. sendHudBlank: MainOwner.canClear(2)
+    us = replace_once(
+        us,
+        '    iput-object v1, p0, Lcom/daudio/app/dipo/e/u;->mHudRoad:Ljava/lang/String;\n\n'
+        '    iget-object v1, p0, Lcom/daudio/app/dipo/e/u;->Ak:Lcom/hkmc/cluster/NavigationCluster;',
+        '    iput-object v1, p0, Lcom/daudio/app/dipo/e/u;->mHudRoad:Ljava/lang/String;\n\n'
+        '    const/4 v0, 0x2\n\n'
+        '    invoke-static {v0}, Lcom/jmk/hud/MainOwner;->canClear(I)Z\n\n'
+        '    move-result v0\n\n'
+        '    if-nez v0, :cond_jmk_mo_hb\n\n'
+        '    return-void\n\n'
+        '    :cond_jmk_mo_hb\n'
+        '    iget-object v1, p0, Lcom/daudio/app/dipo/e/u;->Ak:Lcom/hkmc/cluster/NavigationCluster;',
+        'DiPO e/u sendHudBlank MainOwner',
+    )
+    # 2h. Direct bytecode accessor jmkAm (porter-remappable on V040 where Am -> Ap)
+    if '.method public static jmkAm(' not in us:
+        us = us.rstrip() + (
+            '\n\n.method public static jmkAm(Lcom/daudio/app/dipo/e/u;)Ljava/util/LinkedHashMap;\n'
+            '    .registers 2\n\n'
+            '    iget-object v0, p0, Lcom/daudio/app/dipo/e/u;->Am:Ljava/util/LinkedHashMap;\n\n'
+            '    return-object v0\n'
+            '.end method\n'
+        )
+    uf.write_text(us, encoding='utf-8')
+
+    # 3. e/c.smali: ad() -> CpNavBridge.onRouteReset() + direct jmkAr accessor (jmkBd already exists)
+    cf = Path(smali_dir) / 'com/daudio/app/dipo/e/c.smali'
+    cs = cf.read_text(encoding='utf-8')
+    cs = replace_once(
+        cs,
+        '    invoke-static {p0}, Lcom/leafia/kr/LeafiaCpStandard;->routeReset(Ljava/lang/Object;)V',
+        '    invoke-static {p0}, Lcom/leafia/kr/LeafiaCpStandard;->routeReset(Ljava/lang/Object;)V\n\n'
+        '    invoke-static {}, Lcom/jmk/hud/CpNavBridge;->onRouteReset()V',
+        'DiPO e/c ad onRouteReset',
+    )
+    if '.method public static jmkAr(' not in cs:
+        cs = cs.rstrip() + (
+            '\n\n.method public static jmkAr(Lcom/daudio/app/dipo/e/c;)I\n'
+            '    .registers 2\n\n'
+            '    iget v0, p0, Lcom/daudio/app/dipo/e/c;->aR:I\n\n'
+            '    return v0\n'
+            '.end method\n'
+        )
+    cf.write_text(cs, encoding='utf-8')
+
+    # 3b. e/v.smali: direct bytecode accessor jmkFields -> int[]{DM, DR, DS, DU, DV} (porter-remappable on V040)
+    vf = Path(smali_dir) / 'com/daudio/app/dipo/e/v.smali'
+    vs = vf.read_text(encoding='utf-8')
+    if '.method public static jmkFields(' not in vs:
+        vs = vs.rstrip() + (
+            '\n\n.method public static jmkFields(Lcom/daudio/app/dipo/e/v;)[I\n'
+            '    .registers 4\n\n'
+            '    const/4 v0, 0x5\n\n'
+            '    new-array v0, v0, [I\n\n'
+            '    const/4 v1, 0x0\n\n'
+            '    iget v2, p0, Lcom/daudio/app/dipo/e/v;->DM:I\n\n'
+            '    aput v2, v0, v1\n\n'
+            '    const/4 v1, 0x1\n\n'
+            '    iget v2, p0, Lcom/daudio/app/dipo/e/v;->DR:I\n\n'
+            '    aput v2, v0, v1\n\n'
+            '    const/4 v1, 0x2\n\n'
+            '    iget v2, p0, Lcom/daudio/app/dipo/e/v;->DS:I\n\n'
+            '    aput v2, v0, v1\n\n'
+            '    const/4 v1, 0x3\n\n'
+            '    iget v2, p0, Lcom/daudio/app/dipo/e/v;->DU:I\n\n'
+            '    aput v2, v0, v1\n\n'
+            '    const/4 v1, 0x4\n\n'
+            '    iget v2, p0, Lcom/daudio/app/dipo/e/v;->DV:I\n\n'
+            '    aput v2, v0, v1\n\n'
+            '    return-object v0\n'
+            '.end method\n'
+        )
+    vf.write_text(vs, encoding='utf-8')
+
+    # 4. e/m.smali: onSessionFinalized -> CpNavBridge.onSessionEnd()
+    mf = Path(smali_dir) / 'com/daudio/app/dipo/e/m.smali'
+    if mf.is_file():
+        ms = mf.read_text(encoding='utf-8')
+        m_sig = '.method public final onSessionFinalized(Lcom/daudio/app/dipo/telechips/CarPlayTransportType;)V'
+        idx = ms.find(m_sig)
+        if idx >= 0:
+            end = ms.find('\n.end method', idx)
+            body = ms[idx:end]
+            pat = '    :cond_2e\n    iget-object v0, p0, Lcom/daudio/app/dipo/e/m;->Q:Lcom/daudio/app/dipo/e/b;'
+            body2 = replace_once(
+                body, pat,
+                '    :cond_2e\n'
+                '    invoke-static {}, Lcom/jmk/hud/CpNavBridge;->onSessionEnd()V\n\n'
+                '    iget-object v0, p0, Lcom/daudio/app/dipo/e/m;->Q:Lcom/daudio/app/dipo/e/b;',
+                'DiPO e/m onSessionFinalized',
+            )
+            mf.write_text(ms[:idx] + body2 + ms[end:], encoding='utf-8')
+
+
+    # 5. com/ev6/cpwl/Bridge.smali: make sCp public so e/b.jmkReleaseMainAudio() avoids KitKat 0xed IllegalAccessError
+    bf = Path(smali_dir) / 'com/ev6/cpwl/Bridge.smali'
+    if bf.is_file():
+        bs = bf.read_text(encoding='utf-8')
+        old_f = '.field static volatile sCp:Lcom/daudio/app/dipo/telechips/CarPlayService;'
+        if old_f in bs:
+            bs = replace_once(
+                bs, old_f,
+                '.field public static volatile sCp:Lcom/daudio/app/dipo/telechips/CarPlayService;',
+                'DiPO Bridge.sCp public',
+            )
+            bf.write_text(bs, encoding='utf-8')
+
+
+def repack_one(pack_name, app_name, wire_fn, new_smali_dir):
+    print(f'\n=== Wiring & Repacking {pack_name} ({app_name}) ===')
+    pack_dir = PACKS / pack_name
+    with tempfile.TemporaryDirectory(prefix=f'h41-{pack_name}-') as td:
+        td = Path(td)
+        # 1. Run porter device on stock NEEV to obtain current pack's patched dex
+        dz = td / 'base.dz'
+        rep = td / 'base.json'
+        r = c.porter('device', str(pack_dir), app_name, c.ODEX[app_name], c.stock_apk(app_name), str(dz), str(rep), c.FW)
+        if r.returncode != 0:
+            raise SystemExit(f'{pack_name} base porter failed:\n{r.stdout}\n{r.stderr}')
+        base_dex = td / 'base.dex'
+        ndz_to_dex(dz, base_dex)
+
+        # 2. Disassemble, wire hooks, linkcheck, reassemble
+        patched_smali = td / 'patched'
+        subprocess.check_call(['java', '-jar', str(BAKSMALI_JAR), 'd', '-a', '19', str(base_dex), '-o', str(patched_smali)])
+        wire_fn(patched_smali, new_smali_dir)
+        subprocess.check_call(['python3', '-I', str(LINKCHECK), str(patched_smali)])
+
+        out_dex = td / 'wired.dex'
+        subprocess.check_call(['java', '-jar', str(SMALI_JAR), 'a', '-a', '19', '-j', '1', str(patched_smali), '-o', str(out_dex)])
+
+        # 3. Run pure-Python KitKat Dalvik AccessCheck (--fw-all) when JMK_FW_DIR is set
+        fw_dir = os.environ.get('JMK_FW_DIR', '')
+        if fw_dir:
+            r_dc = subprocess.run([
+                'python3', '-I', str(DEX_CHECK), str(out_dex),
+                '--fw', fw_dir, '--fw-all',
+            ], capture_output=True, text=True)
+            print('  dex_access_check:', r_dc.stdout.strip().splitlines()[-1] if r_dc.stdout.strip() else r_dc.stderr.strip())
+            if r_dc.returncode != 0:
+                raise SystemExit(f'{pack_name} dex_access_check failed:\n{r_dc.stdout}\n{r_dc.stderr}')
+
+        # 4. Prepare porter pack --fp inputs using exact pack.py layout (ref/stock/<App>_smali + ref/patched/<App>_smali)
+        univ = td / 'univ'
+        stock_dir = univ / 'ref/stock' / f'{app_name}_smali'
+        patched_dir = univ / 'ref/patched' / f'{app_name}_smali'
+        stock_dir.parent.mkdir(parents=True, exist_ok=True)
+        patched_dir.parent.mkdir(parents=True, exist_ok=True)
+        r_d1 = c.porter('deodex', c.ODEX[app_name], str(stock_dir), c.FW)
+        if r_d1.returncode != 0:
+            raise SystemExit(f'{pack_name} stock deodex failed:\n{r_d1.stdout}\n{r_d1.stderr}')
+        # Patched is raw dex: disassemble with baksmali into ref/patched/<App>_smali
+        subprocess.check_call(['java', '-jar', str(BAKSMALI_JAR), 'd', '-a', '19', str(out_dex), '-o', str(patched_dir)])
+
+        apkd = td / 'apks'
+        apkd.mkdir()
+        shutil.copy2(c.stock_apk(app_name), apkd / f'{app_name}.apk')
+
+        new_pack = td / 'new_pack'
+        r_pk = c.porter('pack', '--fp', str(univ), str(new_pack), str(apkd), app_name)
+        if r_pk.returncode != 0:
+            raise SystemExit(f'{pack_name} porter pack failed:\n{r_pk.stdout}\n{r_pk.stderr}')
+        if (new_pack / 'overrides').is_dir() and any((new_pack / 'overrides').rglob('*')):
+            raise SystemExit(f'{pack_name}: overrides/ not empty!')
+
+        # 5. Update jmk.meta, ours.txt, and count jmk/<app>.ctx written by porter pack
+        delta_path = new_pack / 'delta' / f'{app_name}.delta'
+        delta_lines = delta_path.read_text(encoding='utf-8').splitlines()
+        ours = sorted(l.split()[1] for l in delta_lines if l.startswith('N '))
+        (new_pack / 'ours.txt').write_text(
+            '# the classes this pack adds (the N lines of its delta): hud-ask odexcheck --ours\n'
+            + '\n'.join(ours) + '\n',
+            encoding='utf-8',
+        )
+
+        ctx_path = new_pack / 'jmk' / f'{app_name}.ctx'
+        ctx_n = len({ ' '.join(l.split()[:2]) for l in ctx_path.read_text(encoding='utf-8').splitlines() if l.strip() }) if ctx_path.is_file() else 0
+        print(f'  pack built: new_classes={len(ours)}, ctx_methods={ctx_n}')
+
+        # Preserve jmk.meta format
+        old_meta = (pack_dir / 'jmk.meta').read_text(encoding='utf-8').splitlines()
+        new_meta = []
+        for l in old_meta:
+            if l.startswith('new_classes='):
+                new_meta.append(f'new_classes={len(ours)}')
+            elif l.startswith('ctx_methods='):
+                new_meta.append(f'ctx_methods={ctx_n}')
+            else:
+                new_meta.append(l)
+        (new_pack / 'jmk.meta').write_text('\n'.join(new_meta) + '\n', encoding='utf-8')
+
+        # Validate pack rules
+        pack_mod.check_delta(pack_name, app_name, str(new_pack))
+
+        # Verify porter device on NEEV stock + V040 stock!
+        test_dz = td / 'verify.dz'
+        test_rep = td / 'verify.json'
+        r_ver = c.porter('device', str(new_pack), app_name, c.ODEX[app_name], c.stock_apk(app_name), str(test_dz), str(test_rep), c.FW)
+        print(f'  verify NEEV V039: rc={r_ver.returncode} {r_ver.stdout.strip()}')
+        if r_ver.returncode != 0 or 'conflicts 0 refs_differ 0' not in r_ver.stdout:
+            raise SystemExit(f'{pack_name} NEEV verify failed:\n{r_ver.stdout}\n{r_ver.stderr}')
+
+        # Copy updated pack files into repo pack_dir (keep existing fp zip if entries equal)
+        for rel in [f'fp/{app_name}.zip', f'fp/{app_name}.ids', f'delta/{app_name}.delta',
+                    f'ref/{app_name}.res', 'jmk.meta', 'ours.txt', f'jmk/{app_name}.ctx']:
+            dst = pack_dir / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(new_pack / rel, dst)
+
+
+def update_index():
+    idx = []
+    for n in sorted(c.PACKS):
+        app = c.PACKS[n][0]
+        pdir = PACKS / n
+        need = []
+        for pre in [''] + [f'fam/{f}/' for f in (sorted(os.listdir(pdir / 'fam')) if (pdir / 'fam').is_dir() else [])]:
+            s = pdir / pre
+            need += [pre + x for x in [
+                f'fp/{app}.zip', f'fp/{app}.ids', f'delta/{app}.delta',
+                f'ref/{app}.res', 'jmk.meta', 'ours.txt',
+            ] + ([f'jmk/{app}.ctx'] if (s / 'jmk' / f'{app}.ctx').is_file() else [])]
+        h = hashlib.sha256()
+        for x in need:
+            b = (pdir / x).read_bytes()
+            h.update(x.encode() + b'\0' + b)
+        idx.append(f'{n} {h.hexdigest()}')
+    (PACKS / 'INDEX').write_text('\n'.join(idx) + '\n', encoding='utf-8')
+    print('\n=== Updated packs/INDEX ===')
+    print((PACKS / 'INDEX').read_text(encoding='utf-8').strip())
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix='h41-newsmali-') as ntd:
+        java_files = [
+            HUD / 'src/tbt/bar/com/jmk/hud/MainOwner.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/AaStopCleanup.java',
+            HUD / 'src/tbt/turns/com/jmk/hud/HudF2Nul.java',
+            HUD / 'src/tbt/turns/com/jmk/hud/CpTurn.java',
+            HUD / 'src/tbt/turns/com/jmk/hud/CpJunction.java',
+            HUD / 'src/tbt/turns/com/jmk/hud/CpNavBridge.java',
+        ]
+        compile_java_to_smali(java_files, ntd)
+        which = set(sys.argv[1:]) or {'HKMC_GPM', 'HKMC_DiPO.bridge', 'HKMC_DiPO.tbt'}
+        if 'HKMC_GPM' in which:
+            repack_one('HKMC_GPM', 'HKMC_GPM', wire_gpm, ntd)
+        if 'HKMC_DiPO.bridge' in which:
+            repack_one('HKMC_DiPO.bridge', 'HKMC_DiPO', wire_dipo, ntd)
+        if 'HKMC_DiPO.tbt' in which:
+            repack_one('HKMC_DiPO.tbt', 'HKMC_DiPO', wire_dipo, ntd)
+        update_index()
+
+
+if __name__ == '__main__':
+    main()

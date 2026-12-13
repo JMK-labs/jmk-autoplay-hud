@@ -54,6 +54,14 @@ public final class Release {
     private static long lastTick;
     private static double travelled;
     private static boolean fired;
+    /** the phone's own "no current turn" on Android Auto. When Leafia has held the
+     *  legacy events (a fresh state whose answer is not 0: nobody draws; Out.aaHeldMs) for the wait (Out.aaBlankMs, 1 s by default) while the shown maneuver is near or passed
+     *  (its last distance 0..NOSTEP_NEAR m), the same three calls clear the cluster and the HUD, once until the next accepted update. It does not need slot r (no guess: the
+     *  phone says it); the switch is the server flag hud_aablank (Out.aaBlankOff: off = rel=would, counted only). Line "EVT release rel=<done|would> why=nostep proj=aa m= ms=". */
+    static final int NOSTEP_NEAR = 50;   // the wait is Out.aaBlankMs() (1 s by default, the server's preset flags)
+    private static boolean nsFired;
+    /** next batch (review): when the last accepted update came: a hold that began before it is not holding that drawing */
+    private static long updAt = -1L;
     private static WeakReference<Object> aaRef;
     private static Thread ticker;
     private static boolean failLogged;
@@ -86,7 +94,7 @@ public final class Release {
     /** Trig.update: one update of the maneuver; changed = the distance, the maneuver or the index is not the one before (or the guidance is new) */
     static synchronized void update(String p, int raw, boolean changed) {
         try {
-            if (Vals.r() == null) return;      // no slot: the rule does not run
+            // next batch: the update is followed without slot r too (the nostep rule needs no slot); the speed rule itself still does not run without the slot (tick)
             if (!live || !p.equals(proj)) {
                 live = true;
                 changed = true;
@@ -97,6 +105,8 @@ public final class Release {
                 travelled = 0;
                 lastTick = now();
                 fired = false;
+                nsFired = false;
+                updAt = Trig.now();
             }
             startTicker();
         } catch (Throwable t) {
@@ -110,6 +120,7 @@ public final class Release {
         lastRaw = -1;
         travelled = 0;
         fired = false;
+        nsFired = false;
     }
 
     private static void startTicker() {
@@ -145,6 +156,7 @@ public final class Release {
 
     /** once a second: integrate the speed, apply the rule */
     static void tick() {
+        if (nostep()) return;
         boolean fire = false;
         int m = -1, v = -1;
         String p;
@@ -191,6 +203,41 @@ public final class Release {
         }
     }
 
+    /** the nostep rule (above), first in every tick: true when it fired this tick (the speed rule then waits for the next one) */
+    static boolean nostep() {
+        int m;
+        long ms;
+        synchronized (Release.class) {
+            try {
+                if (!live || !"aa".equals(proj) || nsFired || lastRaw < 0 || lastRaw > NOSTEP_NEAR) return false;
+                long since = Out.aaHeldSince();
+                if (since < 0 || since < updAt) return false;   // no hold now, or the maneuver on display was drawn after the hold began (the hold does not hold it)
+                ms = Math.max(0L, Trig.now() - since);
+                if (ms < Out.aaBlankMs()) return false;
+                nsFired = true;
+                m = lastRaw;
+            } catch (Throwable x) {
+                return false;
+            }
+        }
+        try {
+            boolean doIt = !Out.aaBlankOff();
+            boolean done = doIt && act.clear();
+            if (done) synchronized (Release.class) { fired = true; }   // review: only a real clear stops the speed rule for this maneuver (off / a failed call leave it as it was)
+            if (doIt && !done) {
+                if (!failLogged) {
+                    failLogged = true;
+                    log("Release: the cluster could not be cleared (no cluster object or a failing call)");
+                }
+                return true;
+            }
+            log("EVT release rel=" + (done ? "done" : "would") + " why=nostep proj=aa m=" + m + " ms=" + ms + " seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
+        } catch (Throwable x) {
+            Trig.err("release", x);
+        }
+        return true;
+    }
+
     // ------------------------------------------------------------------------------------------------ the three calls
     /** the cluster object: Android Auto's (Release.seen), else CarPlay's (the DiPO update instance's field Ak) */
     private static Object cluster() {
@@ -228,6 +275,8 @@ public final class Release {
         lastTick = 0;
         travelled = 0;
         fired = false;
+        nsFired = false;
+        updAt = -1L;
         failLogged = false;
         aaRef = null;
         clock = -1L;

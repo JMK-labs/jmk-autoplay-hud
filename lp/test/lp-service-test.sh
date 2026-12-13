@@ -9,7 +9,7 @@ check() { local n=$1; shift; if "$@"; then ok "$n"; else fail "$n"; fi; }
 cat > "$WORK/shims" <<'SH'
 md5() { command md5 -r "$1" 2>/dev/null; }
 getprop() { case "$1" in sys.boot_completed) echo 1 ;; ro.build.product) echo NEEV.KOR.0000.V039.001.260902 ;; *) grep "^$1=" "$JMK_HUD_TEST_ROOT/props" 2>/dev/null | { IFS== read -r k v; echo "$v"; } ;; esac; }
-setprop() { echo "$1=$2" >> "$JMK_HUD_TEST_ROOT/setprop.log"; grep -v "^$1=" "$JMK_HUD_TEST_ROOT/props" > "$JMK_HUD_TEST_ROOT/props.n" 2>/dev/null; echo "$1=$2" >> "$JMK_HUD_TEST_ROOT/props.n"; mv "$JMK_HUD_TEST_ROOT/props.n" "$JMK_HUD_TEST_ROOT/props"; }
+setprop() { if [ ${#1} -gt 31 ]; then echo "setprop: name exceeds 31 bytes: $1" >&2; return 1; fi; echo "$1=$2" >> "$JMK_HUD_TEST_ROOT/setprop.log"; grep -v "^$1=" "$JMK_HUD_TEST_ROOT/props" > "$JMK_HUD_TEST_ROOT/props.n" 2>/dev/null; echo "$1=$2" >> "$JMK_HUD_TEST_ROOT/props.n"; mv "$JMK_HUD_TEST_ROOT/props.n" "$JMK_HUD_TEST_ROOT/props"; case "$1" in persist.*) mkdir -p "$JMK_HUD_TEST_ROOT/data/property"; printf '%s' "$2" > "$JMK_HUD_TEST_ROOT/data/property/$1" ;; esac; }
 sleep() { :; }
 ps() { echo "USER PID PPID VSIZE RSS WCHAN PC NAME"; command ps -A -o user=,pid=,ppid=,comm= 2>/dev/null; }   # the toolbox columns: USER PID PPID … (killtree reads PPID as the 3rd word)
 am() { echo "am $*" >> "$JMK_HUD_TEST_ROOT/am.log"; return 0; }
@@ -87,9 +87,32 @@ echo boot-B2 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "  the next boot, still stale: a repair again, n=2" bash -c "[ \$(grep -c '^repair' '$T/nem.log') = 2 ] && grep -q 'names=HKMC_GPM n=2' '$OB6/jmk-autoplay-hud-stale-repair-asked.json'"
 (cd "$P" && env_run sh ./scripts/postinstall.sh) > "$WORK/out" 2>&1
 check "  the postinstall's judgement never asks for a repair" test "$(grep -c '^repair' "$T/nem.log")" = 2
+# next batch (a NQ5 V040 car 12-12, repeated boots): still stale after 2 repairs -> no third repair, one stale-repair-stopped report, failed with that reason
+echo boot-B2b > "$T/proc/sys/kernel/random/boot_id"; svc
+check "  the third boot still stale after 2 repairs: NO third repair" test "$(grep -c '^repair' "$T/nem.log")" = 2
+check "  one report stale-repair-stopped n=2, the reason says so" bash -c "grep -q '\"msg\":\"install: stale-repair-stopped\",\"detail\":\"names=HKMC_GPM n=2 boot=' '$OB6/jmk-autoplay-hud-stale-repair-stopped.json' && grep -q 'repaired 2 times and still stale: not asked again' '$T/data/nemesis/jmk-autoplay-hud/status'"
+rm -f "$OB6/jmk-autoplay-hud-stale-repair-stopped.json"; echo boot-B2c > "$T/proc/sys/kernel/random/boot_id"; svc
+check "  a fourth boot: still no repair, the stop not reported again" bash -c "[ \$(grep -c '^repair' '$T/nem.log') = 2 ] && [ ! -e '$OB6/jmk-autoplay-hud-stale-repair-stopped.json' ]"
+export STALE_LINE="stale=HKMC_DiPO" STALE_RC=12; echo boot-B2d > "$T/proc/sys/kernel/random/boot_id"; svc
+check "  other names stale: a new count, a repair again" test "$(grep -c '^repair' "$T/nem.log")" = 3
 export STALE_LINE=stale=none STALE_RC=0; echo boot-B3 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "stale=none: active again" test "$(st state)" = active
-check "  report stale-repaired after 2 repairs, the mark gone" bash -c "grep -q '\"msg\":\"install: stale-repaired\",\"detail\":\"names=HKMC_GPM n=2\"' '$OB6/jmk-autoplay-hud-stale-repaired.json' && [ ! -e '$T/data/nemesis/jmk-autoplay-hud/stale-asked' ]"
+check "  report stale-repaired, the mark gone" bash -c "grep -q '\"msg\":\"install: stale-repaired\",\"detail\":\"names=HKMC_DiPO n=1\"' '$OB6/jmk-autoplay-hud-stale-repaired.json' && [ ! -e '$T/data/nemesis/jmk-autoplay-hud/stale-asked' ]"
+# 0.6.7 (the review before the hand-over): two stale names in one line, a boot with no answer, and the count a fix reports
+rm -f "$OB6"/jmk-autoplay-hud-stale-*.json
+export STALE_LINE="stale=HKMC_GPM PhoneProjection" STALE_RC=12; echo boot-S1 > "$T/proc/sys/kernel/random/boot_id"; svc
+echo boot-S2 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "two stale names: a repair in each of two boots (n=2)" bash -c "[ \$(grep -c '^repair' '$T/nem.log') = 5 ] && grep -q 'names=HKMC_GPM PhoneProjection n=2' '$OB6/jmk-autoplay-hud-stale-repair-asked.json'"
+export STALE_LINE= STALE_RC=1; echo boot-S3 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "  a boot with no answer (hud-ask timed out): no repair, no stale-repaired, the count kept" bash -c "[ \$(grep -c '^repair' '$T/nem.log') = 5 ] && [ ! -e '$OB6/jmk-autoplay-hud-stale-repaired.json' ] && grep -q '^2 HKMC_GPM PhoneProjection\$' '$T/data/nemesis/jmk-autoplay-hud/stale-asked'"
+export STALE_LINE="stale=HKMC_GPM PhoneProjection" STALE_RC=12; echo boot-S4 > "$T/proc/sys/kernel/random/boot_id"; svc
+echo boot-S5 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "  still stale after the two: no third repair for two names either, the stop reported once" bash -c "[ \$(grep -c '^repair' '$T/nem.log') = 5 ] && grep -q 'names=HKMC_GPM PhoneProjection n=2 boot=' '$OB6/jmk-autoplay-hud-stale-repair-stopped.json'"
+export STALE_LINE=stale=none STALE_RC=0; echo boot-S6 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "  no longer stale after the stop: stale-repaired n=2 (the repairs asked, not the stop's count)" grep -q '"msg":"install: stale-repaired","detail":"names=HKMC_GPM PhoneProjection n=2"' "$OB6/jmk-autoplay-hud-stale-repaired.json"
+printf 'HKMC_GPM 2\n' > "$T/data/nemesis/jmk-autoplay-hud/stale-asked"; export STALE_LINE="stale=HKMC_GPM" STALE_RC=12; echo boot-S7 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "  an older '<names> <count>' line: read as no count, a repair, the new form written" bash -c "[ \$(grep -c '^repair' '$T/nem.log') = 6 ] && grep -q '^1 HKMC_GPM\$' '$T/data/nemesis/jmk-autoplay-hud/stale-asked'"
+rm -f "$T/data/nemesis/jmk-autoplay-hud/stale-asked"; export STALE_LINE=stale=none STALE_RC=0
 # the code could not be read at all: failed with that reason, never "locked" (no patch for this firmware)
 export PROFILE_LINE="profile=none (the code could not be read)"; svc
 check "profile=none (the code could not be read): failed, not locked" test "$(st state)" = failed
@@ -283,9 +306,31 @@ check "step flags: the test car's own file comes first" grep -q "persist.gen5w.h
 rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"; printf 'hud_aastep=x\nhud_aastep36=yes\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-FE > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "step flags: a value that is not 0 or 1 is no flag (on)" bash -c "grep -q 'persist.gen5w.hud.aastep.off=\$' '$T/props' && ! grep -q 'persist.gen5w.hud.aastep.n36=1' '$T/props'"
-printf 'hud_aastep=0\n' > "$T/data/nemesis/jmk-updates/flags"; echo boot-FF > "$T/proc/sys/kernel/random/boot_id"; svc
+# next batch (owner 12-12 "그냥 비우자" / "줄여 봐"): the blank's switch and its wait from boolean flags (the flags file carries name=1|0 only): hud_aablank=0 -> aablank.off=1;
+# the first of hud_aablank_wait0 / 500 / 2000 / 3000 that is on -> aablank.ms (none: empty = Out's 1000 ms)
+printf 'hud_aablank=0\nhud_aablank_wait500=1\n' > "$T/data/nemesis/jmk-updates/flags"
+echo boot-G1 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "rule C's passed series OFF by default (no hud_rulec flag -> rulec.off=1, <=31B)" grep -q 'persist.gen5w.hud.rulec.off=1$' "$T/props"
+check "  setprop shim rejects >31B property name (negative control)" bash -c ". '$WORK/shims'; JMK_HUD_TEST_ROOT='$T' setprop persist.gen5w.hud.rulec.pass.off 1 2>/dev/null && exit 1 || exit 0"
+printf 'hud_rulec=1\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; echo boot-G1r > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "  hud_rulec=1 (a test car's own file) -> rulec.off cleared (on) and /data/property file removed" bash -c "grep -q 'persist.gen5w.hud.rulec.off=\$' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.rulec.off' ]"
+printf 'hud_rulec=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; echo boot-G1s > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "  hud_rulec=0 -> off again" grep -q 'persist.gen5w.hud.rulec.off=1$' "$T/props"
+rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"
+check "blank flags: hud_aablank=0 -> aablank.off=1, hud_aablank_wait500=1 -> aablank.ms=500" bash -c "grep -q 'persist.gen5w.hud.aablank.off=1' '$T/props' && grep -q 'persist.gen5w.hud.aablank.ms=500' '$T/props'"
+printf 'hud_aablank_wait2000=1\nhud_aablank_wait0=1\n' > "$T/data/nemesis/jmk-updates/flags"
+echo boot-G2 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "blank flags: wait0 and wait2000 both on: 0 wins (the order 0, 500, 2000, 3000); no hud_aablank: off cleared (on)" bash -c "grep -q 'persist.gen5w.hud.aablank.ms=0\$' '$T/props' && grep -q 'persist.gen5w.hud.aablank.off=\$' '$T/props'"
+printf 'hud_aablank_wait0=1\n' > "$T/data/nemesis/jmk-updates/flags"; printf 'hud_aablank_wait2000=1\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
+echo boot-G4 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "blank flags: the test car's own file decides first (its 2000 over the menu's 0)" grep -q 'persist.gen5w.hud.aablank.ms=2000' "$T/props"
+rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"
+printf 'hud_aablank_wait500=0\nhud_aablank_wait3000=x\n' > "$T/data/nemesis/jmk-updates/flags"
+echo boot-G3 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "blank flags: a wait flag 0 or not 1: the property empty (Out's 1000 ms)" bash -c "grep -q 'persist.gen5w.hud.aablank.ms=\$' '$T/props'"
+printf 'hud_aastep=0\nhud_aablank=0\nhud_aablank_wait3000=1\n' > "$T/data/nemesis/jmk-updates/flags"; echo boot-FF > "$T/proc/sys/kernel/random/boot_id"; svc
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
-check "preuninstall: the step switches cleared too" bash -c "grep -q 'persist.gen5w.hud.aastep.off=\$' '$T/props'"
+check "preuninstall: the step switches cleared too (the blank's two as well) and /data/property files removed" bash -c "grep -q 'persist.gen5w.hud.aastep.off=\$' '$T/props' && grep -q 'persist.gen5w.hud.aablank.off=\$' '$T/props' && grep -q 'persist.gen5w.hud.aablank.ms=\$' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.aastep.off' ] && [ ! -e '$T/data/property/persist.gen5w.hud.rulec.off' ]"
 # leftovers of older versions: removed once by the postinstall; current state, the menu's config, the stock copies and the lane logs stay
 car lo; S=$T/data/nemesis/jmk-autoplay-hud; mkdir -p "$S/auto/built" "$S/build" "$T/data/nemesis/backups/jmk-autoplay-hud" "$T/data/nemesis/backups/jmk-autoplay-hud.stock" \
     "$T/data/local/tmp/jmk-hud-step.123/ad" "$T/data/local/tmp/jmk-autoplay-hud.restore.77" "$T/data/dalvik-cache" "$T/system/app" "$T/data/data/com.mnsoft.navi/files"
@@ -348,6 +393,7 @@ check "safe mode: state=safe (not failed), the reason says NEMESIS safe mode" ba
 check "  no boot-failed report, a log line instead" bash -c "! ls '$HS/outbox' '$T/data/local/tmp/jmk-map-menu/outbox' 2>/dev/null | grep -q boot-failed && grep -q 'safe mode: not a failure of this add-on, nothing reported' '$T/data/nemesis/jmk-autoplay-hud.log'"
 echo boot-S2 > "$T/proc/sys/kernel/random/boot_id"; export LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex mounted\n/system/app/HKMC_DiPO.odex mounted\n/system/lib/libautoreceiver_infobank.so mounted\n/system/lib/libCarPlayCore.so mounted'; svc
 check "  the next boot without safe mode: active again" bash -c "[ \"\$(grep '^state=' '$HS/status')\" = state=active ]"
+export JMK_STALE_MAX=99   # the repair-B cases test the repair itself (one stale name, many boots), not the stale count
 # ---- 0.6.4 repair B (the shared repair-marks rule): our mark first, then busy / P, the 180 s limit with the whole tree, the mark always goes
 car rp; post; HS=$T/data/nemesis/jmk-autoplay-hud; RM=$HS/repair-running/jmk-autoplay-hud; OBR=$HS/outbox
 check "repair B: the postinstall makes the marks' folder (the menu watches it), root only" bash -c "[ -d '$HS/repair-running' ] && [ \"\$(stat -f %Lp '$HS/repair-running' 2>/dev/null || stat -c %a '$HS/repair-running')\" = 700 ]"

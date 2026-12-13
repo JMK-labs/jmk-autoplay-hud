@@ -82,6 +82,64 @@ public final class AaConnTest {
         char[] longv = new char[92]; java.util.Arrays.fill(longv, '1');
         AaConn.reset(); P.put(Vals.NAMES[0], new String(longv)); Vals.forget();
         check("a value of more characters than a property holds is not there", Vals.a() == null);
+
+        // Non-wide (800x465 @ 160dpi, e.g. Casper) proportional DPI & wide 1920x720 100% preservation
+        P.clear();
+        final String W216 = "1;1920;240;216;2;4,20;24;36";
+        final String W200 = "1;1920;240;200;2;4,20;24;36";
+        final String W180 = "1;1920;240;180;2;4,20;24;36";
+        final String W160 = "1;1920;240;160;2;4,20;24;36";
+        final String W240 = "1;1920;240;240;2;4,20;24;36";
+        final String WNONE = "1;1920;240;0;2;4,20;24;36";
+
+        // Wide 1920x720 connection: primary 1920x720 gets 216, fallback 1280x480 and 800x465 stay 160
+        AaConn.reset(); setA(W216);
+        err(new Runnable() { public void run() { AaConn.connect(); } });
+        o = err(new Runnable() { public void run() {
+            check("wide 1920x720 -> 216", AaConn.density(1920, 720, 240) == 216);
+            check("wide fallback 1280x480 stays 160", AaConn.density(1280, 480, 160) == 160);
+            check("wide fallback 800x465 stays 160", AaConn.density(800, 465, 160) == 160);
+        } });
+        check("wide logs once for w=1920 only", o.contains("what=dpi val=216 asked=216 w=1920") && o.indexOf("what=dpi") == o.lastIndexOf("what=dpi"));
+
+        // Split-wide 1240x720 followed by 800x465 fallback: 800x465 must NOT be scaled
+        AaConn.reset(); setA(W216);
+        err(new Runnable() { public void run() { AaConn.connect(); } });
+        err(new Runnable() { public void run() {
+            check("split-wide 1240x720 stays 240", AaConn.density(1240, 720, 240) == 240);
+            check("split-wide fallback 800x465 stays 160", AaConn.density(800, 465, 160) == 160);
+        } });
+
+        // Non-wide 800x465 @ 160dpi (no wide config registered): proportional DPI
+        AaConn.reset(); setA(W216);
+        err(new Runnable() { public void run() { AaConn.connect(); } });
+        o = err(new Runnable() { public void run() {
+            check("non-wide 216/240 -> 144", AaConn.density(800, 465, 160) == 144);
+            check("non-wide wrong height 800x480 stays 160", AaConn.density(800, 480, 160) == 160);
+        } });
+        check("non-wide logs once for w=800", o.contains("what=dpi val=144 asked=216 w=800") && o.indexOf("what=dpi") == o.lastIndexOf("what=dpi"));
+
+        AaConn.reset(); setA(W200);
+        err(new Runnable() { public void run() { AaConn.connect(); check("non-wide 200/240 -> 133", AaConn.density(800, 465, 160) == 133); } });
+        AaConn.reset(); setA(W180);
+        err(new Runnable() { public void run() { AaConn.connect(); check("non-wide 180/240 -> 120", AaConn.density(800, 465, 160) == 120); } });
+        AaConn.reset(); setA(W160);
+        err(new Runnable() { public void run() { AaConn.connect(); check("non-wide 160/240 -> 107", AaConn.density(800, 465, 160) == 107); } });
+        AaConn.reset(); setA(W240);
+        err(new Runnable() { public void run() { AaConn.connect(); check("non-wide 240/240 -> 160", AaConn.density(800, 465, 160) == 160); } });
+        AaConn.reset(); setA(WNONE);
+        err(new Runnable() { public void run() { AaConn.connect(); check("non-wide asked=0 -> 160", AaConn.density(800, 465, 160) == 160); } });
+        check("non-wide floor clamp >= 80", AaConn.scaleNonWideDpi(Vals.parseA(W216), 800, 465, 160, 100, false, false) == 80);
+
+        // Non-wide off-switch: persist.gen5w.hud.nwdpi.off=1 -> stock 160
+        AaConn.reset(); P.put(AaConn.P_NW_DPI_OFF, "1"); setA(W216);
+        err(new Runnable() { public void run() { AaConn.connect(); } });
+        o = err(new Runnable() { public void run() {
+            check("non-wide off-switch -> stock 160", AaConn.density(800, 465, 160) == 160);
+        } });
+        check("non-wide off-switch emits no dpi override line", !o.contains("what=dpi"));
+        P.clear();
+
         System.out.println(fails == 0 ? "aaconn: passed" : "aaconn: FAILED " + fails);
         System.exit(fails == 0 ? 0 : 1);
     }

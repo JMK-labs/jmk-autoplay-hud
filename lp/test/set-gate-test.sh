@@ -61,7 +61,7 @@ REL="$here/../../release.sh"
 ap "$WORK/ap-bad.zip" 0.6.18 'h19\nh18\n'
 before=$(ls "$here/../../dist/release" 2>/dev/null | wc -l)
 (cd "$here/../../dist/release" 2>/dev/null && shasum -a 256 * 2>/dev/null) > "$WORK/rel.sums"
-OUT=$(JMK_MAIN_TREE=$M bash "$REL" --ap-zip "$WORK/ap-bad.zip" 2>&1); RC=$?
+OUT=$(JMK_LP_VERSION=9.9.9 JMK_MAIN_TREE=$M bash "$REL" --ap-zip "$WORK/ap-bad.zip" 2>&1); RC=$?   # a release version of its own: a test build of the tree (four numbers) is refused by the builder before the gate this case is about
 check "release.sh: a gate that fails stops the release (exit 1)" test $RC = 1
 check "  it says the staged zip was removed and dist/release untouched" has "dist/release untouched"
 check "  dist/release holds the same files as before (nothing new, nothing taken away)" test "$(ls "$here/../../dist/release" 2>/dev/null | wc -l)" = "$before"
