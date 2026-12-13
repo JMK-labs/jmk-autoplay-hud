@@ -133,7 +133,11 @@ leftovers_clean() {
             [ -f "$c" ] && rm -f "$c" && n=$((n + 1)) && log "leftover removed: $c (the app has its odex)"
         done
     done
-    for f in $STALE_PROPS; do [ -n "$(getprop "$f")" ] && setprop "$f" "" && n=$((n + 1)) && log "leftover cleared: $f"; done
+    for f in $STALE_PROPS; do
+        if [ -n "$(getprop "$f")" ] || [ -f "$R/data/property/$f" ]; then
+            setprop "$f" "" && { case "$f" in persist.*) rm -f "$R/data/property/$f" 2>/dev/null ;; esac; } && n=$((n + 1)) && log "leftover cleared: $f"
+        fi
+    done
     [ $n -eq 0 ] || log "leftovers: $n removed"
     return 0
 }
@@ -186,16 +190,17 @@ real_uninstall() {
 # It never refuses an install itself: the gate after it decides what is left. One install report per version and outcome (leftover-restored, leftover-refused, leftover-failed).
 LEFTOVER_PATHS="/system/app/HKMC_GPM.odex /system/app/HKMC_DiPO.odex /system/app/Iap2ServerApp.odex /system/app/HKMC_Navi_ExSL.odex /system/app/PhoneProjection.odex"
 lp_holds_ours() {
-    local st l p
+    local st l p _rem _nl='
+'
     st=$("$NEMESIS_BIN" livepatch status 2>/dev/null)
     [ -n "$st" ] || return 0
-    while IFS= read -r l || [ -n "$l" ]; do
+    _rem=$st
+    while [ -n "$_rem" ]; do
+        case "$_rem" in *"$_nl"*) l=${_rem%%"$_nl"*}; _rem=${_rem#*"$_nl"} ;; *) l=$_rem; _rem= ;; esac
         for p in $LEFTOVER_PATHS; do
             case "$l" in *"$p"*) case "$l" in *unmounted*) ;; *mounted*|*farmed*) return 0 ;; esac ;; esac
         done
-    done <<EOT
-$st
-EOT
+    done
     return 1
 }
 LEFTOVER_RC=

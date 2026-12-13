@@ -25,12 +25,12 @@ pv() {   # pv <key> <profile line>
 # target_state <path>: mounted | unmounted | none, from `nemesis livepatch status` ([ASSUMED] one line per target with the word mounted, farmed or unmounted)
 LPST=
 target_state() {
-    local l
-    while IFS= read -r l || [ -n "$l" ]; do
+    local l _rem=$LPST _nl='
+'
+    while [ -n "$_rem" ]; do
+        case "$_rem" in *"$_nl"*) l=${_rem%%"$_nl"*}; _rem=${_rem#*"$_nl"} ;; *) l=$_rem; _rem= ;; esac
         case "$l" in *"$1"*) case "$l" in *unmounted*) echo unmounted; return 0 ;; *mounted*|*farmed*) echo mounted; return 0 ;; esac ;; esac
-    done <<EOT
-$LPST
-EOT
+    done
     echo none
 }
 # first_boot_after_install: this boot is the one the install ran in (LivePatch mounts the outputs only at the NEXT boot): nothing is reported as failed in it
@@ -335,20 +335,37 @@ repair_mark_sweep() {
     report_line install "install: repair-cut" "cause=power was=$c boot=${b%"${b#????????}"}" "repair-cut-power" || true
 }
 # 0.6.4: a stale mount asks for the repair once in every boot that finds it (only the boot service: DECIDE_REPAIR=1); STORE/stale-asked keeps
-# "<names> <count of boots asked>". Reports, so the server counts how often a repair fixes it (report_line: not held back by the once-per-version rule):
+# "<count of boots asked> <names>" (0.6.7: the count first, the names may hold spaces: hud-ask stale names every stale app, "HKMC_GPM PhoneProjection"; an older
+# "<names> <count>" line reads as no count and starts over once). Reports, so the server counts how often a repair fixes it (report_line: not held back by the once-per-version rule):
 #   asked   install "install: stale-repair-asked" detail "names=<n> n=<k> boot=<8>"    the boot after: no longer stale -> "install: stale-repaired" detail "names=<n> n=<k>"
+# next batch (a NQ5 V040 car 12-12: AutoPlay's canary sent PhoneProjection back to stock, hud-ask kept calling it stale, every boot asked a repair; the boots repeated):
+# after STALE_MAX boots that asked a repair for the same names and are still stale, no repair is asked again (a repair that did not help twice will not help a
+# third time: it only re-runs the steps, the porter too). One report "install: stale-repair-stopped"; the state stays failed with that reason. The count goes only when
+# a boot finds it no longer stale (stale_fixed: hud-step stale answered 0, never on no answer) or with the whole folder at a real uninstall; an update keeps it.
+STALE_MAX=2; [ -z "$R" ] || STALE_MAX=${JMK_STALE_MAX:-2}   # the Mac tests of the repair's own mechanics raise it (a sandbox root only)
 stale_repair() {
-    local k=0 b; b=$(boot_token)
-    [ -f "$STORE/stale-asked" ] && { read -r _n k < "$STORE/stale-asked"; case "$k" in ''|*[!0-9]*) k=0 ;; esac; }
+    local k=0 b n0=; b=$(boot_token)
+    [ -f "$STORE/stale-asked" ] && { read -r k n0 < "$STORE/stale-asked"; case "$k" in ''|*[!0-9]*) k=0; n0= ;; esac; }
+    [ "$n0" = "$1" ] || k=0   # other names: a new count
+    if [ "$k" -ge "$STALE_MAX" ]; then
+        REASON="$REASON (repaired $STALE_MAX times and still stale: not asked again)"
+        if [ "$k" -eq "$STALE_MAX" ]; then
+            echo "$((k + 1)) $1" > "$STORE/stale-asked" 2>/dev/null   # one more than the repairs: the stop was reported
+            log "boot: still stale after $k repairs ($1): no repair is asked again"
+            report_line install "install: stale-repair-stopped" "names=$1 n=$k boot=${b%"${b#????????}"}" "stale-repair-stopped" || true
+        fi
+        return 0
+    fi
     REPAIR_WAIT=
     repair_once "stale:$1" || { [ -z "$REPAIR_WAIT" ] || REASON="$REASON (the repair waits for $REPAIR_WAIT)"; return 0; }
-    k=$((k + 1)); echo "$1 $k" > "$STORE/stale-asked" 2>/dev/null
+    k=$((k + 1)); echo "$k $1" > "$STORE/stale-asked" 2>/dev/null
     report_line install "install: stale-repair-asked" "names=$1 n=$k boot=${b%"${b#????????}"}" "stale-repair-asked" || true
 }
 stale_fixed() {
     local n k
     [ -f "$STORE/stale-asked" ] || return 0
-    read -r n k < "$STORE/stale-asked"; rm -f "$STORE/stale-asked"
+    read -r k n < "$STORE/stale-asked"; rm -f "$STORE/stale-asked"
+    case "$k" in ''|*[!0-9]*) k=0 ;; esac; [ "$k" -le "$STALE_MAX" ] || k=$STALE_MAX   # the repairs asked (a stopped count is one more)
     log "boot: no longer stale after $k repair(s) ($n)"
     report_line install "install: stale-repaired" "names=$n n=$k" "stale-repaired" || true
 }
@@ -356,9 +373,12 @@ decide() {
     local prof rc a l apps libs miss= unm= t k st ts
     STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=; LP_HEAD=; TARGETS=
     LPST=$("$NEMESIS_BIN" livepatch status 2>/dev/null)
-    while IFS= read -r l || [ -n "$l" ]; do case "$l" in *wrapper=*) LP_HEAD=$l; break ;; esac; [ -n "$LP_HEAD" ] || LP_HEAD=$l; done <<EOT
-$LPST
-EOT
+    local _rem=$LPST _nl='
+'
+    while [ -n "$_rem" ]; do
+        case "$_rem" in *"$_nl"*) l=${_rem%%"$_nl"*}; _rem=${_rem#*"$_nl"} ;; *) l=$_rem; _rem= ;; esac
+        case "$l" in *wrapper=*) LP_HEAD=$l; break ;; esac; [ -n "$LP_HEAD" ] || LP_HEAD=$l
+    done
     LP_HEAD=${LP_HEAD:0:80}
     # 0.6.4: NEMESIS's own safe mode (livepatch/safe, or a boot loop) shows the stock files on purpose: not a failure of ours. Its own state word "safe"
     # (the menu: not "설치 실패"), no boot-failed report; the next boot without safe mode judges as always (active again when the targets are mounted).
@@ -409,6 +429,6 @@ EOT
         return 0
     fi
     STATE=active; REASON=""
-    [ "$DECIDE_REPAIR" = 1 ] && stale_fixed
+    [ "$DECIDE_REPAIR" = 1 ] && [ $rc -eq 0 ] && stale_fixed   # 0.6.7 (review): only a real "not stale" ends the count; no answer (1: hud-ask timed out, a signal) keeps it
     ports_check
 }

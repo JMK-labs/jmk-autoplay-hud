@@ -30,8 +30,10 @@ import com.hkmc.cluster.NavigationCluster;
  *   EVT out proj= idx= far= near=<type@dir|none> m= txt=<len>/<16-bit sum> hudtxt=<len>/<sum> cl=sent hud=<sent|same|twin|blank|none> mis=<dir,hudpic,text|-> seq pid
  *       when anything but the metres changed, or a check failed (at most 200 lines in 5 minutes)
  *   EVT out-c res=<reject|late> m= exp= dev= tol= kmh= n= seq pid      rule C (at most 60 lines in 5 minutes; every one is counted)
+ *   EVT out-c res=pass m= exp= last= kmh= n= seq pid      next batch: the shown series was passed, the new series' first update went out at once (exp: its projection)
+ *   EVT out-c res=back m= exp= dev= tol= kmh= n=0 seq pid  next batch: the older series came back after a provisional one (not counted late)
  *   EVT out-end proj= why= cl=<cleared|kept|none> hud=<blank|none> seq pid
- *   EVT out-sum proj= frames= dir= hudpic= text= end= rej= late= seq pid   at each end and every 500 frames: the settings service adds these up per day ("hud out checks")
+ *   EVT out-sum proj= frames= dir= hudpic= text= end= rej= late= pass= seq pid   at each end and every 500 frames: the settings service adds these up per day ("hud out checks")
  * persist.gen5w.hud.textdump=1 (the tester's own car): one line to the log tag JMKTXT (never uploaded) with the exact text sent to each unit, when it changes.
  *
  * No timer, no thread: everything happens in the update that calls it. Every entry is inside try / catch Throwable: a failure gives the stock behaviour back.
@@ -45,6 +47,10 @@ public final class Out {
     static final int TOL_PCT = 50;
     /** rule C: the accepted series counts as still coming when it had an update within this many updates */
     static final int ALIVE_N = 3;
+    /** next batch (rule C, the passed series): the shown series counts as passed when its last metres are at most this, or its projection from the time those metres first came
+     *  is 0 m or less; then a new series' first update goes out at once (the same 50 m as Trig's jump rule: a rise from a few metres is the next maneuver). Switch: P_PASS_OFF */
+    static final int PASS_NEAR = 50;
+    static final String P_PASS_OFF = "persist.gen5w.hud.rulec.off";
     static final int SUM_EVERY = 500;
     static final int LOGS_MAX = 200, REJ_LOGS_MAX = 60;
     static final long LOG_WINDOW_MS = 300000L;
@@ -60,7 +66,15 @@ public final class Out {
     static final class Track {
         int key = Integer.MIN_VALUE, m = -1, hits;
         long t;
+        /** when its metres last changed (a phone that repeats the same metres does not move this) */
+        long mt;
+        /** metres travelled since mt, summed update by update at each update's speed (a stop adds nothing; review before the lock) */
+        double trav;
+        /** shown by the passed-series rule on its first update and not yet confirmed (hits 1): provisional, it does not hold back the next series either */
+        boolean pass;
         int firstSeq, lastSeq, prevSeq;
+
+        boolean prov() { return pass && hits == 1; }
 
         boolean valid() { return m >= 0; }
     }
@@ -73,7 +87,9 @@ public final class Out {
     /** the maneuver (event and side) of the update being handled */
     private static int curKey = Integer.MIN_VALUE;
     private static boolean noSpeedLogged;
-    static int nRej, nLate;
+    static int nRej, nLate, nPass;
+    /** the passed-series switch, read once per guidance (aaReset reads it again) */
+    private static boolean passRead, passOff;
 
     /** the expected metres of a track now, and whether m fits it: [0] expected, [1] deviation, [2] tolerance */
     static long[] fit(Track tr, int m, long t, double v) {
@@ -85,8 +101,18 @@ public final class Out {
         return new long[] { exp, dev, tol };
     }
 
-    private static void take(Track tr, int key, int m, long t) {
+    /** the longest gap between two updates counted at the speed of now (a phone silent through a stop must not count the stop at the speed after it) */
+    static final long PASS_GAP_MS = 5000L;
+
+    /** the passed-series projection of a track now: its metres minus the distance travelled since they first came (summed per update) and since its last update (at most PASS_GAP_MS) */
+    static long passProj(Track tr, long t, double v) {
+        return Math.round(tr.m - tr.trav - v * Math.min(PASS_GAP_MS, Math.max(0L, t - tr.t)) / 1000.0);
+    }
+
+    private static void take(Track tr, int key, int m, long t, double v) {
         if (tr.key != key || !tr.valid()) { tr.hits = 0; tr.firstSeq = seqC; tr.lastSeq = seqC; }
+        if (tr.key != key || !tr.valid() || tr.m != m) { tr.mt = t; tr.trav = 0; }
+        else tr.trav += v * Math.min(PASS_GAP_MS, Math.max(0L, t - tr.t)) / 1000.0;
         tr.key = key;
         tr.m = m;
         tr.t = t;
@@ -130,7 +156,7 @@ public final class Out {
             if (!noSpeedLogged) { noSpeedLogged = true; log("Out: no speed reading, rule C off for now"); }
             clear();
             acc = 0;
-            take(TR[0], key, m, t);
+            take(TR[0], key, m, t, 0);
             return true;
         }
         if (noSpeedLogged) { noSpeedLogged = false; log("Out: speed reading back, rule C on"); }
@@ -138,7 +164,7 @@ public final class Out {
         if (acc < 0 || !TR[acc].valid()) {
             clear();
             acc = 0;
-            take(TR[0], key, m, t);
+            take(TR[0], key, m, t, 0);
             return true;
         }
         Track a = TR[acc];
@@ -152,16 +178,29 @@ public final class Out {
             if (f[1] <= f[2] && (f[1] < bestDev || (f[1] == bestDev && i == acc))) { best = i; bestDev = f[1]; bestFit = f; }
         }
         if (best == acc) {
-            take(a, key, m, t);
+            take(a, key, m, t, v);
             return true;
         }
         if (best >= 0) {
             Track o = TR[best];
-            take(o, key, m, t);
+            take(o, key, m, t, v);
             long[] now = fit(a, a.m, t, v);
-            boolean coming = a.lastSeq > o.firstSeq && a.lastSeq >= seqC - ALIVE_N && now[0] > 0;
+            boolean pOn = !passOff();
+            // next batch: a provisional series is not "coming", nor one whose projection from when its metres first came is 0 or less (a phone repeating them; review F / G)
+            boolean coming = a.lastSeq > o.firstSeq && a.lastSeq >= seqC - ALIVE_N && now[0] > 0 && !(pOn && (a.prov() || passProj(a, t, v) <= 0));
             boolean both = o.lastSeq - o.prevSeq <= ALIVE_N;
-            if (o.hits >= 2 && (!coming || (both && m < now[0]))) {
+            // 0.6.8 (h40): never switch back to a series whose own passed-series projection is 0 or less (prevents alternating every update when the phone repeats a passed turn's metres alongside the next turn)
+            boolean oPassed = pOn && passProj(o, t, v) <= 0;
+            if (o.hits >= 2 && !oPassed && (!coming || (both && m < now[0]))) {
+                boolean back = pOn && a.prov();
+                if (back) {
+                    // the older series back after a provisional one (review: not counted late, nothing of it was dropped for the provisional one; the cluster gets back the
+                    // road name it had before the provisional update, with this update, unless the update has a name of its own)
+                    if (bpName != null) { carry = bpName; carryRaw = bpRaw; carryText = bpText; carryKey = key; }
+                    acc = best;
+                    rej("back", m, bestFit, kmh, 0);
+                    return true;
+                }
                 int late = o.hits - 1;
                 nLate += late;
                 acc = best;
@@ -177,7 +216,18 @@ public final class Out {
         for (int i = 0; i < TR.length; i++) if (i != acc && (slot < 0 || !TR[i].valid() || (TR[slot].valid() && TR[i].lastSeq < TR[slot].lastSeq))) slot = i;
         Track n = new Track();
         TR[slot] = n;
-        take(n, key, m, t);
+        take(n, key, m, t, v);
+        // next batch: the shown series is passed (a few metres left, or its projection from when those metres came is 0 or less): the new series is the next maneuver and
+        // goes out with its first update (the field 12-04..12-11: 4 stretches where the phone never sent that first distance again and the passed turn's metres stayed 80-141 s)
+        long proj = passProj(a, t, v);
+        if (!passOff() && (a.m <= PASS_NEAR || proj <= 0 || a.prov())) {
+            n.pass = true;
+            if (!a.prov()) { bpName = sentName; bpRaw = sentRaw; bpText = sentText; }   // the road name on the cluster before the provisional update (given back if the older series returns)
+            acc = slot;
+            nPass++;
+            rej("pass", m, new long[] { proj, a.m, 0 }, kmh, 1);
+            return true;
+        }
         nRej++;
         rej("reject", m, a.key == key ? fit(a, m, t, v) : null, kmh, 1);
         return false;
@@ -205,9 +255,11 @@ public final class Out {
         clear();
         acc = -1;
         verdict = -1;
+        passRead = false;
         aaPending = null;
         carry = null;
         pendRaw = null;
+        sentName = null; sentRaw = null; sentText = null; bpName = null; bpRaw = null; bpText = null;
     }
 
     private static long rejWindow;
@@ -218,7 +270,14 @@ public final class Out {
         if (now - rejWindow >= LOG_WINDOW_MS) { rejWindow = now; rejLogs = 0; }
         if (rejLogs >= REJ_LOGS_MAX) return;
         rejLogs++;
+        if ("pass".equals(res)) { line("EVT out-c res=pass m=" + m + " exp=" + f[0] + " last=" + f[1] + " kmh=" + kmh + " n=" + n); return; }   // exp: the passed series' projection, last: its metres
         line("EVT out-c res=" + res + " m=" + m + (f != null ? " exp=" + f[0] + " dev=" + f[1] + " tol=" + f[2] : "") + " kmh=" + kmh + " n=" + n);
+    }
+
+    /** the passed-series switch (persist.gen5w.hud.rulec.off=1: rule C as before, the first update of a new series always waits) */
+    private static boolean passOff() {
+        if (!passRead) { passRead = true; passOff = "1".equals(prop(P_PASS_OFF)); }
+        return passOff;
     }
 
     // ------------------------------------------------------------------------------------------------ the road name of Android Auto
@@ -228,6 +287,8 @@ public final class Out {
     private static int carryKey;
     /** the last {@link #aaGo} dropped its update (nothing goes out with it) */
     private static boolean dropped;
+    /** next batch: the last road name sent to the cluster, and the one before a provisional series (rule C, the passed series) */
+    private static String sentName, sentRaw, sentText, bpName, bpRaw, bpText;
 
     /** GpmNaviTBTManager.updateTPCrossroadName (its whole body now): the joined text waits for the update's decision */
     public static synchronized void aaName(String text) {
@@ -244,7 +305,7 @@ public final class Out {
             aaPending = null;
             if (s == null && carry != null && carryKey == curKey) { s = carry; raw = carryRaw; txt = carryText; }
             carry = null;   // a name of its own replaces the waiting one; an update of another maneuver drops it
-            if (s != null) { clRaw = raw; clText = txt; }   // the HUD list frame of this update gets the text of the name that went out
+            if (s != null) { clRaw = raw; clText = txt; sentName = s; sentRaw = raw; sentText = txt; }   // the HUD list frame of this update gets the text of the name that went out
         }
         if (s == null || !(cluster instanceof NavigationCluster)) return;
         try {
@@ -445,11 +506,11 @@ public final class Out {
 
     private static void sum(int p) {
         int[] c = CNT[p];
-        if (c[0] == 0 && c[4] == 0 && (p == 1 || (nRej == 0 && nLate == 0))) return;
+        if (c[0] == 0 && c[4] == 0 && (p == 1 || (nRej == 0 && nLate == 0 && nPass == 0))) return;
         String s = "EVT out-sum proj=" + (p == 0 ? "aa" : "cp") + " frames=" + c[0] + " dir=" + c[1] + " hudpic=" + c[2] + " text=" + c[3] + " end=" + c[4]
-                + (p == 0 ? " rej=" + nRej + " late=" + nLate : " rej=0 late=0");
+                + (p == 0 ? " rej=" + nRej + " late=" + nLate + " pass=" + nPass : " rej=0 late=0 pass=0");
         for (int i = 0; i < c.length; i++) c[i] = 0;
-        if (p == 0) { nRej = 0; nLate = 0; }
+        if (p == 0) { nRej = 0; nLate = 0; nPass = 0; }
         line(s);
     }
 
@@ -542,7 +603,15 @@ public final class Out {
     /** the last legacy turn event (aaSeenTurn, before Leafia's gate) counts for the match only this long */
     static final long EV_FRESH_MS = 10000L;
     private static final Object STEP_LOCK = new Object();
-    private static boolean stepRead, stepOff, stepN36;
+    private static boolean stepRead, stepOff, stepN36, blankOff;
+    /** since when Leafia HOLDS the legacy events (a fresh state with steps and an answer that is not 0: its gates open only for 0, and its
+     *  render draws only lanes, so nobody draws the turn or the metres), -1 not now; Release blanks a near or passed maneuver after a while. Covers "nomatch" (a first step
+     *  1 / 2 / 36 with no matching event), the other non-turn first steps (0, 30, 31: Leafia's -1) and [2, a turn] with the next turn's event (Leafia's 1). */
+    private static long nmSince = -1L;
+    static final String P_BLANK_OFF = "persist.gen5w.hud.aablank.off", P_BLANK_MS = "persist.gen5w.hud.aablank.ms";
+    /** the wait before the blank: 1 s by default; the HUD service writes the property from the server's preset flags (lp-settings.sh blank_ms) */
+    static final long BLANK_MS_DEFAULT = 1000L, BLANK_MS_MAX = 10000L;
+    private static long blankMs = BLANK_MS_DEFAULT;
     private static String stepKey = "";
     private static int lastOrig = -1, lastP = -1, lastEv = -1, lastSide = -1;
     private static long lastEvAt = -1L, seenAt = -1L;
@@ -613,17 +682,23 @@ public final class Out {
                     stepRead = true;
                     stepOff = "1".equals(prop(P_STEP_OFF));
                     stepN36 = "1".equals(prop(P_STEP_N36));
+                    blankOff = "1".equals(prop(P_BLANK_OFF));
+                    blankMs = blankWait(prop(P_BLANK_MS));
                 }
                 int ev = lastEv >= 0 && Trig.now() - lastEvAt <= EV_FRESH_MS ? lastEv : -1;
                 p = aaPick(orig, fresh, types, stepOff, stepN36, ev, lastSide);
                 lastOrig = orig;
                 lastP = p;
+                long prevAsk = lastAskAt;   // next batch (review): a hold that was not asked about for STEP_FRESH_MS is not one hold (Leafia lets events pass without asking)
                 lastAskAt = Trig.now();
                 lastCur = fresh && n > 0 ? cur : -1;
                 if (fresh && n > 0) fpNew = true;
                 StringBuilder t = new StringBuilder();
                 for (int i = 0; i < types.length; i++) t.append(i == 0 ? "" : ",").append(Math.max(0, Math.min(99, types[i])));
                 String why = stepWhy(orig, p, fresh, types, stepOff, stepN36);
+                long after = -1L;   // how long the hold lasted when it ends (the field's gap between the step state and what opens it: the blank's wait is tuned from it)
+                boolean held = fresh && n > 0 && p != 0;
+                if (held) { if (nmSince < 0 || prevAsk < 0 || Trig.now() - prevAsk > STEP_FRESH_MS) nmSince = Trig.now(); } else { if (nmSince >= 0) after = Math.max(0L, Trig.now() - nmSince); nmSince = -1L; }
                 String k = t + "/" + orig + "/" + p + "/" + why;
                 if (!k.equals(stepKey)) {
                     stepKey = k;
@@ -631,7 +706,7 @@ public final class Out {
                     if (now - stepWindow >= LOG_WINDOW_MS) { stepWindow = now; stepLogs = 0; }
                     if (stepLogs < STEP_LOGS_MAX) {
                         stepLogs++;
-                        line = "EVT aastep proj=aa n=" + n + " t=" + (t.length() > 0 ? t : "-") + " orig=" + orig + " p=" + p + " why=" + why;
+                        line = "EVT aastep proj=aa n=" + n + " t=" + (t.length() > 0 ? t : "-") + " orig=" + orig + " p=" + p + " why=" + why + (after >= 0 ? " after=" + after : "");
                     }
                 }
             }
@@ -696,6 +771,43 @@ public final class Out {
         }
     }
 
+    /** next batch: how long Leafia has held the legacy events (ms; see nmSince), -1 when it does not; Release asks once a second. Never decides anything itself. */
+    static long aaHeldMs() {
+        long s = aaHeldSince();
+        return s < 0 ? -1L : Math.max(0L, Trig.now() - s);
+    }
+
+    /** next batch (review before the lock): since when the hold runs, -1 when there is none NOW: Leafia asks primaryIndex() only while its suppression lasts (2 s after a
+     *  new-format commit); when it was not asked for STEP_FRESH_MS it lets the legacy events through without asking, so an old answer says nothing about now */
+    static long aaHeldSince() {
+        synchronized (STEP_LOCK) {
+            if (nmSince < 0 || lastAskAt < 0 || Trig.now() - lastAskAt > STEP_FRESH_MS) return -1L;
+            return nmSince;
+        }
+    }
+
+    /** next batch: the wait before the blank (ms), read with the step switches once per guidance */
+    static long aaBlankMs() {
+        synchronized (STEP_LOCK) {
+            return blankMs;
+        }
+    }
+
+    /** the property's value: digits only, 0..BLANK_MS_MAX; anything else (empty, a sign, letters, too long) is the default */
+    static long blankWait(String v) {
+        if (v == null || v.length() == 0 || v.length() > 5) return BLANK_MS_DEFAULT;
+        for (int i = 0; i < v.length(); i++) if (v.charAt(i) < '0' || v.charAt(i) > '9') return BLANK_MS_DEFAULT;
+        long x = Long.parseLong(v);
+        return x <= BLANK_MS_MAX ? x : BLANK_MS_DEFAULT;
+    }
+
+    /** next batch: the blank switch (server flag hud_aablank=0 -> persist.gen5w.hud.aablank.off=1), read with the step switches once per guidance */
+    static boolean aaBlankOff() {
+        synchronized (STEP_LOCK) {
+            return blankOff;
+        }
+    }
+
     /** opened / held, near: our last answer while it is fresh */
     private static void gate() {
         if (lastAskAt < 0 || Trig.now() - lastAskAt > STEP_FRESH_MS || lastOrig == 0) return;
@@ -738,6 +850,7 @@ public final class Out {
                 if (!fpDone && fpN > 0) f = fpLine();
                 stepRead = false;
                 stepKey = "";
+                nmSince = -1L;
                 lastEv = -1;
                 lastSide = -1;
                 lastEvAt = -1L;
@@ -772,6 +885,7 @@ public final class Out {
         seqC = 0;
         nRej = 0;
         nLate = 0;
+        nPass = 0;
         noSpeedLogged = false;
         clRaw = null;
         clText = null;

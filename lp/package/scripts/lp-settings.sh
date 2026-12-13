@@ -44,7 +44,9 @@ LEAFIA_OTHER_PROPS="persist.leafia.lane.src persist.leafia.lane.hl persist.leafi
 # A missing flag or 1: the property empty (on). This service is the only writer of the two.
 FLAGS=$R/data/nemesis/jmk-updates/flags
 FLAGS_OVERRIDE=$R/data/nemesis/$ID/flags-override
-STEP_PROPS="persist.gen5w.hud.aastep.off persist.gen5w.hud.aastep.n36"
+STEP_PROPS="persist.gen5w.hud.aastep.off persist.gen5w.hud.aastep.n36 persist.gen5w.hud.aablank.off persist.gen5w.hud.aablank.ms persist.gen5w.hud.rulec.off"   # next batch: hud_aablank=0 -> aablank.off=1 (Release keeps the passed turn instead of blanking it: rel=would)
+# 0.6.7+: rule C's passed series (Out, 6s) is OFF unless the flag hud_rulec=1: rulec.off=1 by default (<=31B KitKat prop name limit; the review before the hand-over: a passed turn's repeated metres and
+# the next turn sent in turns can make the display switch on every update; the fix needs a new set). Without the flag the rule is 0.6.6's.
 flag_get() {   # flag_get <name>: 1 / 0 from the test car's file, else the menu's file, else nothing
     local f l
     for f in "$FLAGS_OVERRIDE" "$FLAGS"; do
@@ -53,15 +55,40 @@ flag_get() {   # flag_get <name>: 1 / 0 from the test car's file, else the menu'
     done
     return 0
 }
-step_flags() {   # the two properties from the flags (only when they differ); the changed ones are added to $changed
+# next batch: the blank's wait (Release, why=nostep) from boolean flags (the flags file carries only name=1|0): the first one on wins,
+# hud_aablank_wait0 -> 0, hud_aablank_wait500 -> 500, hud_aablank_wait2000 -> 2000, hud_aablank_wait3000 -> 3000; none -> the property empty (Out's own 1000 ms)
+blank_ms() {   # review: decided per file, the test car's own file first (as flag_get), then the menu's; in one file the first preset on wins
+    local f w l
+    for f in "$FLAGS_OVERRIDE" "$FLAGS"; do
+        [ -f "$f" ] || continue
+        for w in 0 500 2000 3000; do
+            while IFS= read -r l || [ -n "$l" ]; do [ "$l" = "hud_aablank_wait$w=1" ] && { echo $w; return 0; }; done < "$f"
+        done
+    done
+    return 0
+}
+prop_clear() {   # KitKat setprop "" leaves an empty /data/property/<name> file behind for persist.*: remove it too
+    setprop "$1" "" || return 1
+    case "$1" in persist.*) rm -f "$R/data/property/$1" 2>/dev/null ;; esac
+    return 0
+}
+step_flags() {   # the properties from the flags (only when they differ); the changed ones are added to $changed
     local p want
     for p in $STEP_PROPS; do
-        case "$p" in *.off) want=$( [ "$(flag_get hud_aastep)" = 0 ] && echo 1 ) ;; *) want=$( [ "$(flag_get hud_aastep36)" = 0 ] && echo 1 ) ;; esac
-        [ "$(getprop "$p")" = "$want" ] && continue
-        setprop "$p" "$want" && changed="$changed $p=${want:-(cleared)}"
+        case "$p" in *.rulec.off) want=$( [ "$(flag_get hud_rulec)" = 1 ] || echo 1 ) ;; *.aablank.ms) want=$(blank_ms) ;; *.aablank.off) want=$( [ "$(flag_get hud_aablank)" = 0 ] && echo 1 ) ;; *.off) want=$( [ "$(flag_get hud_aastep)" = 0 ] && echo 1 ) ;; *) want=$( [ "$(flag_get hud_aastep36)" = 0 ] && echo 1 ) ;; esac
+        if [ -z "$want" ]; then
+            [ -n "$(getprop "$p")" ] || [ -f "$R/data/property/$p" ] || continue
+            prop_clear "$p" && changed="$changed $p=(cleared)"
+        else
+            [ "$(getprop "$p")" = "$want" ] && continue
+            setprop "$p" "$want" && changed="$changed $p=$want"
+        fi
     done
 }
-LEAFIA_PROPS="persist.leafia.log persist.leafia.lane.log persist.leafia.lane.dist persist.leafia.cp.lanes persist.leafia.cp.keepbt persist.gen5w.hud.ar.dist persist.gen5w.hud.ar.speed persist.gen5w.hud.ar.low.kmh persist.gen5w.hud.ar.low.m persist.gen5w.hud.ar.high.kmh persist.gen5w.hud.ar.high.m persist.gen5w.hud.word.on $LEAFIA_OTHER_PROPS $STEP_PROPS"
+# 0.6.8 (h41): per-feature kill-switches and opt-in switches (all <= 31B KitKat prop name limit).
+# Not cleared by apply_config (may be toggled by a test car or owner); cleared on a real uninstall in leafia_props_clear.
+H41_PROPS="persist.gen5w.hud.distkm.off persist.gen5w.hud.usbe0.off persist.gen5w.hud.nwdpi.off persist.gen5w.hud.aac.off persist.gen5w.hud.rfcomm.off persist.gen5w.hud.wver.off persist.gen5w.hud.callkey.off persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.cpturn.off persist.gen5w.hud.cpjunc.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off persist.gen5w.hud.junc.off"
+LEAFIA_PROPS="persist.leafia.log persist.leafia.lane.log persist.leafia.lane.dist persist.leafia.cp.lanes persist.leafia.cp.keepbt persist.gen5w.hud.ar.dist persist.gen5w.hud.ar.speed persist.gen5w.hud.ar.low.kmh persist.gen5w.hud.ar.low.m persist.gen5w.hud.ar.high.kmh persist.gen5w.hud.ar.high.m persist.gen5w.hud.word.on $LEAFIA_OTHER_PROPS $STEP_PROPS $H41_PROPS"
 conf_get() {
     local l
     [ -f "$CONF" ] || return 1
@@ -75,26 +102,33 @@ CONF_SIG=
 apply_config() {   # apply_config <profile> [force] (the keys are KNOB_KEYS): when the config changed (or force), each knob's switch set to its value (only when it differs)
     local sig= l k want p f changed=
     if [ -f "$CONF" ]; then while IFS= read -r l || [ -n "$l" ]; do sig="$sig|$l"; done < "$CONF"; else sig=none; fi
-    for f in "$FLAGS_OVERRIDE" "$FLAGS"; do [ -f "$f" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in hud_aastep*) sig="$sig|$f:$l" ;; esac; done < "$f"; done   # the flags too
+    for f in "$FLAGS_OVERRIDE" "$FLAGS"; do [ -f "$f" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in hud_aastep*|hud_aablank*|hud_rulec*) sig="$sig|$f:$l" ;; esac; done < "$f"; done   # the flags too
     [ "$2" = force ] || [ "$sig" != "$CONF_SIG" ] || return 0
     CONF_SIG=$sig
     for k in $(knob_keys "$1"); do
         want=$(knob_value "$k" "$(conf_get "$k")") || continue
         for p in $(knob_props "$k"); do
-            [ "$(getprop "$p")" = "$want" ] && continue
-            setprop "$p" "$want" && changed="$changed $p=$want"
+            if [ -z "$want" ]; then
+                [ -n "$(getprop "$p")" ] || [ -f "$R/data/property/$p" ] || continue
+                prop_clear "$p" && changed="$changed $p=(cleared)"
+            else
+                [ "$(getprop "$p")" = "$want" ] && continue
+                setprop "$p" "$want" && changed="$changed $p=$want"
+            fi
         done
     done
     for p in $LEAFIA_OTHER_PROPS; do
-        [ -n "$(getprop "$p")" ] || continue
-        setprop "$p" "" && changed="$changed $p=(cleared)"
+        [ -n "$(getprop "$p")" ] || [ -f "$R/data/property/$p" ] || continue
+        prop_clear "$p" && changed="$changed $p=(cleared)"
     done
     step_flags
     [ -n "$changed" ] && log "settings:$changed"
     return 0
 }
-leafia_props_clear() {   # a real uninstall leaves no switch behind
+leafia_props_clear() {   # a real uninstall leaves no switch or /data/property/ file behind
     local p
-    for p in $LEAFIA_PROPS $STALE_PROPS; do [ -n "$(getprop "$p")" ] && setprop "$p" ""; done
+    for p in $LEAFIA_PROPS $STALE_PROPS; do
+        if [ -n "$(getprop "$p")" ] || [ -f "$R/data/property/$p" ]; then prop_clear "$p"; fi
+    done
     return 0
 }

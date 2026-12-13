@@ -521,21 +521,22 @@ size_bytes() {
 # sys_free: the bytes /system has left, from `df /system`. The 4.4 toolbox prints a table (header "Filesystem Size Used Free Blksize", then one line: the 4th column is Free, "300.0M"); an older form says
 # "221M available". Empty when neither is there.
 sys_free() {
-    local l w prev= hdr= out
+    local l w prev= hdr= out _rem _nl='
+'
     out=$(df "$R/system" 2>/dev/null)
-    while IFS= read -r l || [ -n "$l" ]; do
+    _rem=$out
+    while [ -n "$_rem" ]; do
+        case "$_rem" in *"$_nl"*) l=${_rem%%"$_nl"*}; _rem=${_rem#*"$_nl"} ;; *) l=$_rem; _rem= ;; esac
         case "$l" in
             *available*) prev=; for w in $l; do case "$w" in available|available,) size_bytes "$prev"; return $? ;; esac; prev=$w; done ;;
         esac
-    done <<EOT
-$out
-EOT
-    while IFS= read -r l || [ -n "$l" ]; do
+    done
+    _rem=$out
+    while [ -n "$_rem" ]; do
+        case "$_rem" in *"$_nl"*) l=${_rem%%"$_nl"*}; _rem=${_rem#*"$_nl"} ;; *) l=$_rem; _rem= ;; esac
         if [ -n "$hdr" ]; then set -f; set -- $l; set +f; [ -n "$4" ] || return 1; size_bytes "$4"; return $?; fi
         case "$l" in *Filesystem*Free*) hdr=1 ;; esac
-    done <<EOT
-$out
-EOT
+    done
     return 1
 }
 

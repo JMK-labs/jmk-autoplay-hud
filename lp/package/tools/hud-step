@@ -46,6 +46,24 @@ refuse() { say "$1"; cleanup; exit 1; }
 W=$R/data/local/tmp/jmk-hud-step.$$
 cleanup() { rm -rf "$W" 2>/dev/null; }
 trap cleanup 0
+# 0.6.7 (the review before the lock): ONE handler for TERM / INT / HUP from the start; SIG_AT says where a signal lands:
+#   ""   nothing of a port begun: refused (exit 1, nothing cached), never the 0 that mksh gives an "exit" from a signal trap while an EXIT trap is set (0 = "built")
+#   ask  portok asked (AutoPlay may hold a mark for this --work): the asking hud-ask goes, portrec 10 only (no .ports line), pass (10)
+#   port after portok=yes: port_signal (the porter VM goes, port record 10 + portrec 10, pass)
+#   done the result is final (made, or a pass on its way): the signal is ignored, the step ends as it would
+# A second signal meets a handler that does nothing (not trap '': an ignored signal is inherited by every child, and the guards stop a hung child with a plain kill).
+SIG_AT=; ASKPID=
+on_signal() {
+    trap ':' TERM INT HUP
+    case "$SIG_AT" in
+        done) return 0 ;;
+        ask|port) port_signal "$1" ;;
+    esac
+    trap - 0
+    [ -z "$ASKPID" ] || killtree "$ASKPID"
+    say "hud-step: stopped by signal $1: nothing built"; cleanup; exit 1
+}
+trap 'on_signal TERM' TERM; trap 'on_signal INT' INT; trap 'on_signal HUP' HUP
 mkdir -p "$W" 2>/dev/null || { echo "hud-step: cannot make $W"; exit 1; }
 case "$MODE" in
     odex|lib|recipes) [ -f "$IN" ] && [ -n "$OUT" ] || { echo "hud-step: usage: hud-step odex|lib|recipes <name> <in> <out>   |   hud-step unknown|profile|stale"; exit 1; } ;;
@@ -89,10 +107,10 @@ ask_once() {   # ask_once <guard seconds> <args>: hud-ask's answer in $ASKOUT, i
     shift
     rm -f "$ASKOUT" "$ASKERR"; ASK_RC=
     sh "$HUDASK" "$@" > "$ASKOUT" 2> "$ASKERR" < /dev/null &
-    pid=$!
+    pid=$!; ASKPID=$pid
     while kill -0 "$pid" 2>/dev/null && [ $n -lt $g ]; do sleep 1; n=$((n + 1)); done
-    if kill -0 "$pid" 2>/dev/null; then killtree "$pid"; wait "$pid" 2>/dev/null; return 1; fi
-    wait "$pid"; ASK_RC=$?
+    if kill -0 "$pid" 2>/dev/null; then killtree "$pid"; wait "$pid" 2>/dev/null; ASKPID=; return 1; fi
+    wait "$pid"; ASK_RC=$?; ASKPID=
 }
 LASTLINE=
 last_line() { local l; LASTLINE=; [ -f "$ASKOUT" ] || return 0; while IFS= read -r l || [ -n "$l" ]; do [ -z "$l" ] || LASTLINE=$l; done < "$ASKOUT"; }
@@ -227,15 +245,53 @@ jvm() {   # jvm <guard s> <log file> <jar> <class> <args>: the car's dalvikvm in
     JVM_RC=
     mkdir -p "$W/ad/dalvik-cache" 2>/dev/null
     ANDROID_DATA=$W/ad ANDROID_ROOT=/system BOOTCLASSPATH=${BOOTCLASSPATH:-$DEXOPT_BCP} PORTER_JMK_CTX=$PJCTX "$DALVIKVM" -Xmx512m -XX:HeapMinFree=16m -XX:HeapMaxFree=128m -cp "$jar" "$@" > "$lg" 2>&1 < /dev/null &
-    pid=$!
+    pid=$!; JPID=$pid
+    [ -z "$MEMF" ] || { mem_free; MEM_START=$MF; MEM_MIN=$MF; MEM_HWM=; mem_write 0; }
     while kill -0 "$pid" 2>/dev/null && [ $idle -lt $g ] && [ $n -lt $((g * 20)) ]; do
         sleep 1; n=$((n + 1))
         c=$(cpu_of "$pid")
         if [ -n "$c" ] && [ "$c" != "$last" ]; then idle=0; last=$c; else idle=$((idle + 1)); fi
+        [ -z "$MEMF" ] || mem_step "$pid" "$n"
     done
-    if kill -0 "$pid" 2>/dev/null; then killtree "$pid"; wait "$pid" 2>/dev/null; JVM_WHY="no cpu time for $idle s (after $n s)"; [ $idle -lt $g ] && JVM_WHY="still running after $n s"; return 1; fi
+    if kill -0 "$pid" 2>/dev/null; then killtree "$pid"; wait "$pid" 2>/dev/null; JPID=; [ -z "$MEMF" ] || mem_write "$n"; JVM_WHY="no cpu time for $idle s (after $n s)"; [ $idle -lt $g ] && JVM_WHY="still running after $n s"; return 1; fi
     [ $n -le $g ] || logq "jvm: $* took $n s (guard: $g s without cpu time)"
-    wait "$pid"; JVM_RC=$?
+    wait "$pid"; JVM_RC=$?; JPID=
+    [ -z "$MEMF" ] || mem_write "$n"
+}
+# 0.6.7 (a NEEV V040 car 12-10: the head unit restarted twice while porter ran on PhoneProjection, no trace of why; PROCESS-FLOWS 6t "interrupted ports"): the porter VM's memory,
+# measured only while porter.Main runs (MEMF set): MemFree when it starts and its lowest, the VM's peak resident size (VmHWM). Every 10 s and at the end one line goes to
+# <ports-dir>/porting/<App>.mem "start=<kB> min=<kB> hwm=<kB> secs=<s>" (a word not read: "-"); portrec removes it, so a file left after a boot is a port that never ended.
+# AutoPlay only reads it (its interrupted report). No subshell per second: the readers set MF / HW.
+MEMF=; MEM_START=; MEM_MIN=; MEM_HWM=; JPID=
+mem_free() {   # MF = MemFree of /proc/meminfo in kB, empty when it cannot be read
+    local k v u
+    MF=
+    [ -r "$R/proc/meminfo" ] || return 0
+    while read -r k v u; do [ "$k" = MemFree: ] && break; done < "$R/proc/meminfo"
+    [ "$k" = MemFree: ] || return 0
+    case "$v" in ""|*[!0-9]*) ;; *) MF=$v ;; esac
+}
+hwm_of() {   # HW = VmHWM of /proc/<pid>/status in kB, empty when it cannot be read
+    local k v u
+    HW=
+    [ -r "$R/proc/$1/status" ] || return 0
+    while read -r k v u; do [ "$k" = VmHWM: ] && break; done < "$R/proc/$1/status"
+    [ "$k" = VmHWM: ] || return 0
+    case "$v" in ""|*[!0-9]*) ;; *) HW=$v ;; esac
+}
+mem_step() {   # mem_step <pid> <seconds>: the lowest MemFree and the highest VmHWM so far; the file every 10 s
+    mem_free; [ -z "$MF" ] || { [ -n "$MEM_MIN" ] && [ "$MF" -ge "$MEM_MIN" ]; } || MEM_MIN=$MF
+    hwm_of "$1"; [ -z "$HW" ] || { [ -n "$MEM_HWM" ] && [ "$HW" -le "$MEM_HWM" ]; } || MEM_HWM=$HW
+    [ $(($2 % 10)) != 0 ] || mem_write "$2"
+}
+mem_write() {   # mem_write <seconds>: the one line, written under a temporary name and moved (a write stopped half way leaves the last whole line)
+    { echo "start=${MEM_START:--} min=${MEM_MIN:--} hwm=${MEM_HWM:--} secs=$1" > "$MEMF.tmp" && mv "$MEMF.tmp" "$MEMF"; } 2>/dev/null || rm -f "$MEMF.tmp" 2>/dev/null
+}
+mem_args() {   # portrec's words for a measured port (AutoPlay >= the floor reads them); none when nothing was measured
+    echo "${MEM_START:+--memfree-start $MEM_START} ${MEM_MIN:+--memfree-min $MEM_MIN} ${MEM_HWM:+--rss $MEM_HWM}"
+}
+mem_word() {   # this package's own report: " mem=<start>/<min>/<hwm>" when measured
+    [ -n "$MEM_START$MEM_MIN$MEM_HWM" ] && echo " mem=${MEM_START:--}/${MEM_MIN:--}/${MEM_HWM:--}"
 }
 lastof() { local l x=; [ -f "$1" ] || { echo; return 0; }; while IFS= read -r l || [ -n "$l" ]; do [ -z "$l" ] || x=$l; done < "$1"; echo "$x"; }
 # the port's record and report (6t; tools/port-report.sh): /data/nemesis/jmk-autoplay-hud.ports keeps one line per app "<App> <rc> <pack> <epoch of the port> <first mounted boot|-> <in md5>
@@ -256,11 +312,20 @@ port_report() {   # port_report <rc> <out md5|-> [why]
     local in key d
     in=$(md5of "$IN"); [ -n "$in" ] || in=none
     key=port-$(port_app "$NAME")-$1-$(port_in8 "$in")
-    d="app=$NAME pack=$A_PACK rc=$1 in=$in out=$2 set=$SET mode=$MODEW $(prov) sw=on $(provk)${3:+ why=$3}"
+    d="app=$NAME pack=$A_PACK rc=$1 in=$in out=$2 set=$SET mode=$MODEW $(prov) sw=on $(provk)${3:+ why=$3}$(mem_word)"
     port_send "$(pkg_ver)" "$key" "$d"
     logq "report install: $key ($d)"
 }
-ppass() { port_record 10 -; portrec 10 "$1"; pass "$1"; }
+ppass() { SIG_AT=done; port_record 10 -; portrec 10 "$1"; pass "$1"; }   # 0.6.7: a pass on its way is not stopped again by a signal (one portrec per run)
+port_signal() {   # 0.6.7: a signal while portok is asked (ask) or after portok=yes (port): the asking hud-ask and the porter VM (with their children) go, then a pass (10)
+    local at=$SIG_AT
+    SIG_AT=done; trap - 0   # mksh: with an EXIT trap set, "exit 10" from a signal trap ends with the EXIT trap's status (0 = "built" to NEMESIS); pass runs cleanup itself
+    [ -z "$ASKPID" ] || { killtree "$ASKPID"; wait "$ASKPID" 2>/dev/null; ASKPID=; }
+    [ -z "$JPID" ] || { killtree "$JPID"; wait "$JPID" 2>/dev/null; JPID=; }
+    MEMF=
+    [ "$at" = port ] || { portrec 10 "stopped by signal $1"; pass "stopped by signal $1"; }   # ask: portrec ends a mark of this --work; no .ports line (the answer was not read)
+    ppass "stopped by signal $1"
+}
 # AutoPlay's own door for the port (5k, AutoPlay >= 1.1.0): portok before, odexcheck after dexopt, portrec after the result. In the porter path a hud-ask that gives no answer is a
 # pass (10) like every other failure here, never the refusal of the plan question.
 CIN=; COUT=-; MODEW=odex; NCTX=0; NHEAD=0
@@ -272,7 +337,8 @@ prov() { local c=on; [ "$PJCTX" = 0 ] && c=off; echo "fam=$FAMW ctx=$c"; }
 provk() { echo "key=$P_KEY fw=$P_FW eng=$P_ENG deps=$P_DEPS"; }
 portrec() {   # portrec <rc> [why]: AutoPlay's record of the port (its log line, report, mark, canary); none answered -> this package's own report
     local rc=$1 why=$2 a
-    a="--kind app --path /system/app/$NAME.odex --pkg jmk-autoplay-hud --procs $(procs_of "$NAME") --in ${CIN:-none} --out $COUT --recipe $A_PACK"
+    rm -f "$PORTS_DIR/porting/$NAME.mem" 2>/dev/null   # 0.6.7: the port ended (made or passed): no "never ended" file stays
+    a="--kind app --path /system/app/$NAME.odex --pkg jmk-autoplay-hud --procs $(procs_of "$NAME") --in ${CIN:-none} --out $COUT --recipe $A_PACK $(mem_args)"
     # 0.6.4 (AutoPlay >= 1.2.4): a made result names the odex that odexcheck passed; AutoPlay measures the code inside it (code=) for its boot check, since --out is the code
     # BEFORE dexopt and dexopt rewrites it (the boot check compares the mounted odex: "mounted, but not the marked result" on every port before this)
     local res=; [ "$rc" = 0 ] && [ -s "$OUT" ] && res=$OUT
@@ -326,10 +392,17 @@ porter_path() {
     PJCTX=1; [ "$A_CTX" != off ] || PJCTX=0
     refuse() { ppass "$1"; }   # from here every failure, a hud-ask that gives no answer too, is a pass-through
     CIN=$(md5of "$A_DEX"); [ -n "$CIN" ] || CIN=$(md5of "$IN")
+    SIG_AT=ask
     ask portok "$SET" "$NAME" --in "$CIN" --recipe "$A_PACK"
     last_line
     while IFS= read -r l || [ -n "$l" ]; do logq "hud-ask: $l"; done < "$ASKOUT"
+    # 0.6.7: "running" = another run of this step ports the same app in this boot (AutoPlay's mark): this run writes NO port record and NO portrec, so the other run's
+    # mark and the .ports line it is judged by stay as they are (a record here would read as "finished" after a cut of the other run)
+    case "$ASK_RC:$LASTLINE" in "10:portok=no why=running"*) SIG_AT=done; pass "hud-ask says another run ports $NAME now (${LASTLINE#portok=no why=}): nothing recorded" ;; esac
     [ "$ASK_RC" = 0 ] || ppass "hud-ask says no port of $NAME now (${LASTLINE#portok=no why=})"
+    # 0.6.7: after portok=yes AutoPlay holds a mark of this port until portrec; a stop by a signal ends it as a pass too (on_signal -> port_signal: the porter VM goes with it).
+    # Only SIGKILL or a power cut leaves the mark: AutoPlay's next portok tells those apart by the boot and by this package's .ports line (PROCESS-FLOWS 6t "interrupted ports")
+    SIG_AT=port
     case "$A_PACK" in ''|*/*|.*) ppass "hud-ask named no usable pack ($A_PACK)" ;; esac
     [ -f "$pk/jmk.meta" ] && [ -f "$pk/delta/$NAME.delta" ] && [ -f "$pk/fp/$NAME.zip" ] || ppass "this package carries no pack $A_PACK for $NAME"
     while IFS= read -r l || [ -n "$l" ]; do case "$l" in app=*) app=${l#app=} ;; esac; done < "$pk/jmk.meta"
@@ -370,7 +443,9 @@ porter_path() {
     REUSED=
     if keep_try "$pk"; then REUSED=1; else
         t0=$(date +%s 2>/dev/null)
+        MEMF=$PORTS_DIR/porting/$NAME.mem; mkdir -p "${MEMF%/*}" 2>/dev/null || MEMF=   # 0.6.7: the porter's memory (above); no folder = not measured
         jvm "$PORTER_GUARD" "$W/porter.log" "$pj" porter.Main device "$pk" "$NAME" "$IN" "$A_APK" "$W/out.dz" "$W/report.json" "$R/system/framework"
+        MEMF=; [ -z "$MEM_START$MEM_MIN$MEM_HWM" ] || logq "porter memory for $NAME: MemFree ${MEM_START:--} kB at the start, ${MEM_MIN:--} kB at the lowest; the VM's peak ${MEM_HWM:--} kB"
         t1=$(date +%s 2>/dev/null)
         while IFS= read -r l || [ -n "$l" ]; do logq "porter: $l"; done < "$W/porter.log"
         [ -n "$JVM_RC" ] || ppass "porter did not finish within $PORTER_GUARD s for $NAME ($JVM_WHY)"
@@ -392,6 +467,7 @@ porter_path() {
     fi
     [ -n "$REUSED" ] || odex_check "$pk"
     [ "$ASK_RC" = 0 ] || { rm -f "$OUT"; ppass "the port of $NAME fails the on-car check: ${LASTLINE#odex=miss why=}"; }
+    SIG_AT=done   # 0.6.7: the result is final: a signal from here on changes nothing (one portrec 0)
     chmod 0644 "$OUT" 2>/dev/null
     say "built $NAME.odex by porter (pack $A_PACK${REUSED:+, the kept result}, odexcheck ok, code $COUT, odex $(md5of "$OUT")) $(prov)"
     [ -n "$REUSED" ] || keep_save
