@@ -58,8 +58,9 @@ Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager; setRoundAboutD
 Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager; setRoundAboutDisplayType(III)V 5 2 5 baf7268e70d20d63 5 386b3e0ba2e45a37
 Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager; setRoundAboutDisplayType(III)V 6 2 5 8f477aa3e63e92ff 5 9fb537c291dc1027
 Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager; setRoundAboutDisplayType(III)V 7 2 5 693bc793bbf61e7c 5 e208827ae8bb2ef6
-Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager; setTurnDisplayType(II)V 0 2 5 8fbeb561038f2ca3 5 a011adc883e1a6c4
-Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager; setTurnDisplayType(II)V 1 2 5 31087d3fe3850d32 5 9c126faf3eb730ed
+Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager; setTurnDisplayType(II)V 0 2 4 23002d970d032628 8 31309813ffd070d0
+Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager; setTurnDisplayType(II)V 1 2 5 8fbeb561038f2ca3 5 a011adc883e1a6c4
+Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager; setTurnDisplayType(II)V 2 2 5 31087d3fe3850d32 5 9c126faf3eb730ed
 Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager; updateTBTInfo()V 0 1 3 d27cd12bfd401b0e 8 e20c30f4d6fc6ddb
 Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager; updateTBTInfo()V 1 2 4 17b60e2db078b739 7 707243ded3b8355d
 Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager; updateTBTInfo()V 2 2 4 a5a27d59b2a386c5 5 1f39bf463ec87de4

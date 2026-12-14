@@ -45,8 +45,7 @@ LEAFIA_OTHER_PROPS="persist.leafia.lane.src persist.leafia.lane.hl persist.leafi
 FLAGS=$R/data/nemesis/jmk-updates/flags
 FLAGS_OVERRIDE=$R/data/nemesis/$ID/flags-override
 STEP_PROPS="persist.gen5w.hud.aastep.off persist.gen5w.hud.aastep.n36 persist.gen5w.hud.aablank.off persist.gen5w.hud.aablank.ms persist.gen5w.hud.rulec.off"   # next batch: hud_aablank=0 -> aablank.off=1 (Release keeps the passed turn instead of blanking it: rel=would)
-# 0.6.7+: rule C's passed series (Out, 6s) is OFF unless the flag hud_rulec=1: rulec.off=1 by default (<=31B KitKat prop name limit; the review before the hand-over: a passed turn's repeated metres and
-# the next turn sent in turns can make the display switch on every update; the fix needs a new set). Without the flag the rule is 0.6.6's.
+# 0.6.9: rule C's passed series (Out, h40 oPassed + waitHits fixed) is ON by default; hud_rulec=0 sets rulec.off=1 as remote kill-switch (<=31B KitKat prop name limit).
 flag_get() {   # flag_get <name>: 1 / 0 from the test car's file, else the menu's file, else nothing
     local f l
     for f in "$FLAGS_OVERRIDE" "$FLAGS"; do
@@ -72,10 +71,29 @@ prop_clear() {   # KitKat setprop "" leaves an empty /data/property/<name> file 
     case "$1" in persist.*) rm -f "$R/data/property/$1" 2>/dev/null ;; esac
     return 0
 }
+# 0.6.8 (h41): 8 core remote switches bridged from FLAGS_OVERRIDE / FLAGS (all <= 29B KitKat prop name limit).
+# Default-ON kill-switches (=0 sets *.off=1; absent or =1 clears): hud_dipo_fb, hud_dipo_c4, hud_dipo_ur, hud_dipo_au, hud_owner, hud_restore, hud_aastop.
+# Opt-in switch (default OFF; =1 sets *.on=1; absent or =0 clears): hud_f2nul.
+H41_FLAG_PROPS="persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off"
 step_flags() {   # the properties from the flags (only when they differ); the changed ones are added to $changed
     local p want
-    for p in $STEP_PROPS; do
-        case "$p" in *.rulec.off) want=$( [ "$(flag_get hud_rulec)" = 1 ] || echo 1 ) ;; *.aablank.ms) want=$(blank_ms) ;; *.aablank.off) want=$( [ "$(flag_get hud_aablank)" = 0 ] && echo 1 ) ;; *.off) want=$( [ "$(flag_get hud_aastep)" = 0 ] && echo 1 ) ;; *) want=$( [ "$(flag_get hud_aastep36)" = 0 ] && echo 1 ) ;; esac
+    for p in $STEP_PROPS $H41_FLAG_PROPS; do
+        case "$p" in
+            *.rulec.off)   want=$( [ "$(flag_get hud_rulec)" = 0 ] && echo 1 ) ;;
+            *.aablank.ms)  want=$(blank_ms) ;;
+            *.aablank.off) want=$( [ "$(flag_get hud_aablank)" = 0 ] && echo 1 ) ;;
+            *.aastep.off)  want=$( [ "$(flag_get hud_aastep)" = 0 ] && echo 1 ) ;;
+            *.aastep.n36)  want=$( [ "$(flag_get hud_aastep36)" = 0 ] && echo 1 ) ;;
+            *.dipo.fb.off) want=$( [ "$(flag_get hud_dipo_fb)" = 0 ] && echo 1 ) ;;
+            *.dipo.c4.off) want=$( [ "$(flag_get hud_dipo_c4)" = 0 ] && echo 1 ) ;;
+            *.dipo.ur.off) want=$( [ "$(flag_get hud_dipo_ur)" = 0 ] && echo 1 ) ;;
+            *.dipo.au.off) want=$( [ "$(flag_get hud_dipo_au)" = 0 ] && echo 1 ) ;;
+            *.f2nul.on)    want=$( [ "$(flag_get hud_f2nul)" = 1 ] && echo 1 ) ;;
+            *.owner.off)   want=$( [ "$(flag_get hud_owner)" = 0 ] && echo 1 ) ;;
+            *.restore.off) want=$( [ "$(flag_get hud_restore)" = 0 ] && echo 1 ) ;;
+            *.aastop.off)  want=$( [ "$(flag_get hud_aastop)" = 0 ] && echo 1 ) ;;
+            *) continue ;;
+        esac
         if [ -z "$want" ]; then
             [ -n "$(getprop "$p")" ] || [ -f "$R/data/property/$p" ] || continue
             prop_clear "$p" && changed="$changed $p=(cleared)"
@@ -86,8 +104,9 @@ step_flags() {   # the properties from the flags (only when they differ); the ch
     done
 }
 # 0.6.8 (h41): per-feature kill-switches and opt-in switches (all <= 31B KitKat prop name limit).
-# Not cleared by apply_config (may be toggled by a test car or owner); cleared on a real uninstall in leafia_props_clear.
-H41_PROPS="persist.gen5w.hud.distkm.off persist.gen5w.hud.usbe0.off persist.gen5w.hud.nwdpi.off persist.gen5w.hud.aac.off persist.gen5w.hud.rfcomm.off persist.gen5w.hud.wver.off persist.gen5w.hud.callkey.off persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.cpturn.off persist.gen5w.hud.cpjunc.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off persist.gen5w.hud.junc.off"
+# The 8 core switches in H41_FLAG_PROPS are managed by step_flags(); the remaining local switches are not cleared by apply_config;
+# all H41_PROPS are cleared on a real uninstall in leafia_props_clear.
+H41_PROPS="persist.gen5w.hud.distkm.off persist.gen5w.hud.usbe0.off persist.gen5w.hud.nwdpi.off persist.gen5w.hud.aac.off persist.gen5w.hud.rfcomm.off persist.gen5w.hud.wver.off persist.gen5w.hud.callkey.off persist.gen5w.hud.cpturn.off persist.gen5w.hud.cpjunc.off persist.gen5w.hud.junc.off persist.gen5w.hud.cpdist.off $H41_FLAG_PROPS"
 LEAFIA_PROPS="persist.leafia.log persist.leafia.lane.log persist.leafia.lane.dist persist.leafia.cp.lanes persist.leafia.cp.keepbt persist.gen5w.hud.ar.dist persist.gen5w.hud.ar.speed persist.gen5w.hud.ar.low.kmh persist.gen5w.hud.ar.low.m persist.gen5w.hud.ar.high.kmh persist.gen5w.hud.ar.high.m persist.gen5w.hud.word.on $LEAFIA_OTHER_PROPS $STEP_PROPS $H41_PROPS"
 conf_get() {
     local l
@@ -102,7 +121,7 @@ CONF_SIG=
 apply_config() {   # apply_config <profile> [force] (the keys are KNOB_KEYS): when the config changed (or force), each knob's switch set to its value (only when it differs)
     local sig= l k want p f changed=
     if [ -f "$CONF" ]; then while IFS= read -r l || [ -n "$l" ]; do sig="$sig|$l"; done < "$CONF"; else sig=none; fi
-    for f in "$FLAGS_OVERRIDE" "$FLAGS"; do [ -f "$f" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in hud_aastep*|hud_aablank*|hud_rulec*) sig="$sig|$f:$l" ;; esac; done < "$f"; done   # the flags too
+    for f in "$FLAGS_OVERRIDE" "$FLAGS"; do [ -f "$f" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in hud_aastep*|hud_aablank*|hud_rulec*|hud_dipo_fb*|hud_dipo_c4*|hud_dipo_ur*|hud_dipo_au*|hud_f2nul*|hud_owner*|hud_restore*|hud_aastop*) sig="$sig|$f:$l" ;; esac; done < "$f"; done   # the flags too
     [ "$2" = force ] || [ "$sig" != "$CONF_SIG" ] || return 0
     CONF_SIG=$sig
     for k in $(knob_keys "$1"); do

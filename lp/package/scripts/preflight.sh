@@ -6,7 +6,7 @@
 # removed the old add-on in an update a refusal there leaves NO add-on (preinstall) or fails the step (exit 26).
 # Reads the installed version from `nemesis pkg-list` (id|name|locked|types|package-version|...), else from the installed package's own NEMESIS.data. Writes nothing.
 # Exit 0 = go on; 1 = refused (the last line says why).
-FLOOR=1.3.3   # the AutoPlay that carries this package's set (up to four dotted parts, a missing part is 0: NEMESIS's own ver_cmp rule)
+FLOOR=1.3.4   # the AutoPlay that carries this package's set (up to four dotted parts, a missing part is 0: NEMESIS's own ver_cmp rule)
 R=${JMK_HUD_TEST_ROOT:-}
 [ -n "$R" ] || export PATH=/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin
 [ -z "$JMK_LR_SHIMS" ] || . "$JMK_LR_SHIMS"

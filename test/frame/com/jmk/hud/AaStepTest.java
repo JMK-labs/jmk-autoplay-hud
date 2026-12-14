@@ -87,6 +87,107 @@ public final class AaStepTest {
         eq("no turn event and no distance for over 10 s: Leafia's 1", 1, ask(true, 1, 2, 4));
         eq("pure: side 0 never opens", 1, Out.aaPick(1, true, new int[] { 2, 4 }, false, false, 2, 0));
 
+        // ---------------------------------------------------------------- 0.6.9: Naver Map AA steps=[2, X] + legacy ev(X) opens with why=t2n
+        StringBuilder b2n = fresh();
+        Out.aaSeenTurn(2, 9, 0, 0);   // FORK right (ev=9, side=2)
+        eq("0.6.9 [2, 26(FORK_RIGHT)] + ev=9 side=2 -> opens (0)", 0, ask(true, 1, 2, 26));
+        yes("  aastep line logs why=t2n", b2n.toString().contains("t=2,26 orig=1 p=0 why=t2n"));
+        Out.aaSeenTurn(1, 9, 0, 0);   // FORK left (ev=9, side=1)
+        eq("0.6.9 [2, 26(FORK_RIGHT)] + wrong side ev=9 side=1 -> stays 1", 1, ask(true, 1, 2, 26));
+        eq("0.6.9 [2, 25(FORK_LEFT)] + ev=9 side=1 -> opens (0)", 0, ask(true, 1, 2, 25));
+        Out.aaSeenTurn(3, 9, 0, 0);   // FORK unspecified (ev=9, side=3)
+        eq("0.6.9 [2, 26] + ev=9 side=3 (UNSPECIFIED) -> opens (0)", 0, ask(true, 1, 2, 26));
+        Out.aaSeenTurn(2, 7, 0, 0);   // ON_RAMP right (ev=7, side=2)
+        eq("0.6.9 [2, 16(ON_RAMP)] + ev=7 side=2 -> opens (0)", 0, ask(true, 1, 2, 16));
+        eq("0.6.9 P2 [2, 14(ON_RAMP_SLIGHT_R)] + ev=7 side=2 -> opens (0)", 0, ask(true, 1, 2, 14));
+        Out.aaSeenTurn(1, 8, 0, 0);   // OFF_RAMP left (ev=8, side=1)
+        eq("0.6.9 P2 [2, 21(OFF_RAMP_SLIGHT_L)] + ev=8 side=1 -> opens (0)", 0, ask(true, 1, 2, 21));
+        Out.aaSeenTurn(2, 4, 0, 0);   // TURN_NORMAL right (ev=4, side=2)
+        eq("0.6.9 [2, 8(TURN_NORMAL_R)] + ev=4 side=2 -> opens (0)", 0, ask(true, 1, 2, 8));
+        eq("0.6.9 P_STEP_OFF still disables t2n", 1, Out.aaPick(1, true, new int[] { 2, 26 }, true, false, 9, 2));
+        // Review fix #1: Out.aaTurnMatches arms LeafiaNavBridge.turnPassed semanticReady for t2n
+        Snapshot s26 = Snapshot.of(true, 500, 2, 26);
+        Out.aaSeenTurn(2, 9, 0, 0);
+        eq("0.6.9 aaTurnMatches: origMatch=true always passes through", true, Out.aaTurnMatches(s26, 2, 3, true));
+        eq("0.6.9 aaTurnMatches: [2, 26] + ev=9 side=2 opens primary and matches turnPassed",
+                true, Out.aaPrimary(s26, 1) == 0 && Out.aaTurnMatches(s26, 9, 2, false));
+        eq("0.6.9 aaTurnMatches: wrong side (side=1) returns false", false, Out.aaTurnMatches(s26, 9, 1, false));
+        eq("0.6.9 aaTurnMatches: unrelated event (ev=4) returns false", false, Out.aaTurnMatches(s26, 4, 2, false));
+        // 0.6.9 Delivery #6: separated main TBT slot (step 0) + currentMain priority pass for 2 s ev=2 <-> ev=9 alternation
+        StringBuilder bAlt = fresh();
+        Trig.clock = 100000L;
+        int sigEv2 = 0x7e000000 | (2 << 8) | 3;
+        int sigEv9R = 0x7e000000 | (9 << 8) | 2;
+        int sigEv9L = 0x7e000000 | (9 << 8) | 1;
+        int sigEv4R = 0x7e000000 | (4 << 8) | 2;
+        int nomatchCount = 0;
+        for (int cycle = 0; cycle < 5; cycle++) {
+            Trig.clock += 2000L;
+            Out.aaSeenTurn(3, 2, 0, 0);
+            int p2 = Out.aaPrimary(s26, 1);
+            if (p2 != 0) nomatchCount++;
+            yes("0.6.9 alt cycle " + cycle + " ev=2 is currentMain", Out.aaIsCurrentMainSig(sigEv2));
+            Trig.clock += 2000L;
+            Out.aaSeenTurn(2, 9, 0, 0);
+            int p9 = Out.aaPrimary(s26, 1);
+            if (p9 != 0) nomatchCount++;
+            yes("0.6.9 alt cycle " + cycle + " ev=9 side=2 is currentMain", Out.aaIsCurrentMainSig(sigEv9R));
+        }
+        eq("0.6.9 2 s ev=2 <-> ev=9 alternation produces 0 nomatch gaps", 0, nomatchCount);
+        yes("  aastep log has zero nomatch lines", !bAlt.toString().contains("why=nomatch"));
+        eq("0.6.9 currentMain rejects wrong side (ev=9 side=1)", false, Out.aaIsCurrentMainSig(sigEv9L));
+        eq("0.6.9 currentMain rejects unrelated maneuver (ev=4 side=2)", false, Out.aaIsCurrentMainSig(sigEv4R));
+        eq("0.6.9 currentMain rejects non-LeafiaTurn sig", false, Out.aaIsCurrentMainSig(0x12000203));
+        // step 0 = 36 (STRAIGHT) and step 0 = 1 (DEPART) match ev=14 regardless of primaryIndex
+        ask(true, 1, 36, 4);
+        eq("0.6.9 step0=36 matches ev=14 as currentMain", true, Out.aaIsCurrentMain(14, 3));
+        eq("0.6.9 step0=36 rejects ev=2", false, Out.aaIsCurrentMain(2, 3));
+        ask(true, 1, 1, 7);
+        eq("0.6.9 step0=1 (DEPART) matches ev=14 as currentMain", true, Out.aaIsCurrentMain(14, 3));
+        // step0=14 (ON_RAMP_SLIGHT_R) dual-matches ev=7 side=2 in aaTurnMatches & currentMain
+        Snapshot s14 = Snapshot.of(true, 300, 14);
+        Out.aaPrimary(s14, 0);
+        eq("0.6.9 step0=14 dual-matches ev=7 side=2 in aaTurnMatches", true, Out.aaTurnMatches(s14, 7, 2, false));
+        eq("0.6.9 step0=14 dual-matches ev=7 side=2 in currentMain", true, Out.aaIsCurrentMain(7, 2));
+        // Stale snapshot clears currentMain (MAIN_STEP_FRESH_MS = 15 s survives 2 s + jitter after 0x73 END; aaStepClear clears immediately)
+        Trig.clock += 2500L;
+        eq("0.6.9 2.5 s jitter after 0x8006 keeps currentMain alive", true, Out.aaIsCurrentMain(7, 2));
+        Out.aaStepClear();
+        eq("0.6.9 aaStepClear (invalidate) clears currentMain immediately", false, Out.aaIsCurrentMain(7, 2));
+        Out.aaPrimary(s14, 0);
+        Trig.clock += Out.MAIN_STEP_FRESH_MS + 1;
+        eq("0.6.9 expired snapshot (>15 s) clears currentMain", false, Out.aaIsCurrentMain(7, 2));
+        ask(false, -1, 2, 26);
+        eq("0.6.9 non-fresh snapshot clears currentMain", false, Out.aaIsCurrentMain(2, 3));
+        // n36=1 disables step0=36 AND t2n [2, 36]; orig >= 4 matches consistently
+        fresh();
+        P.put(Out.P_STEP_N36, "1");
+        ask(true, 1, 36, 4);
+        eq("0.6.9 n36=1 disables step0=36 currentMain", false, Out.aaIsCurrentMain(14, 3));
+        Out.aaSeenTurn(3, 14, 0, 0);
+        eq("0.6.9 n36=1 disables t2n [2, 36] in aaPrimary", 1, ask(true, 1, 2, 36));
+        eq("0.6.9 n36=1 disables t2n [2, 36] in currentMain", false, Out.aaIsCurrentMain(14, 3));
+        P.remove(Out.P_STEP_N36);
+        fresh();
+        Out.aaSeenTurn(2, 9, 0, 0);
+        eq("0.6.9 orig=4 ([2,0,0,0,26]) matches in aaPrimary & currentMain", 0, ask(true, 4, 2, 0, 0, 0, 26));
+        eq("  currentMain matches orig=4", true, Out.aaIsCurrentMain(9, 2));
+        // Carbon AA #1 + #2: t2n [2, 26] updates lastRealStepAt -> 2 s [2] blip gets 3500 ms wait; aaReset clears nmSince/lastRealStepAt
+        fresh();
+        Out.aaSeenTurn(2, 9, 0, 0);
+        eq("0.6.9 Carbon #1: t2n [2, 26] opens gate", 0, ask(true, 1, 2, 26));
+        Trig.clock += 500;
+        eq("0.6.9 Carbon #1: 2 s [2] blip holds", -1, ask(true, -1, 2));
+        eq("0.6.9 Carbon #1: t2n recorded lastRealStepAt so aaHoldWaitMs extends to 3500 ms", 3500L, Out.aaHoldWaitMs());
+        Out.aaReset();
+        eq("0.6.9 Carbon #2: aaReset clears nmSince & lastRealStepAt", -1L, Out.aaHeldSince());
+        eq("0.6.9 Carbon #2: aaHoldWaitMs back to default after aaReset", Out.aaBlankMs(), Out.aaHoldWaitMs());
+        fresh();
+        P.put(Out.P_STEP_OFF, "1");
+        ask(true, 1, 2, 26);
+        eq("0.6.9 P_STEP_OFF=1 disables currentMain", false, Out.aaIsCurrentMain(2, 3));
+        P.clear();
+
         // ---------------------------------------------------------------- the switches, read once per guidance
         fresh();
         P.put(Out.P_STEP_OFF, "1");

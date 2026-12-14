@@ -27,20 +27,34 @@ public final class RawLanes {
     private static int lastSig = Integer.MIN_VALUE, lastIdx = -2, lastCur = -2, lastCnt = -2, lastShown = -2;
     private static long lastLogAt;
 
-    // ------------------------------------------------------------------------------------------------ 0.3.22: the lane hold with a lead
+    // ------------------------------------------------------------------------------------------------ 0.3.22 / 0.6.9: multi-slot lane cache (8 slots) + non-destructive hold/drop
     /**
-     * The lanes of the maneuver AFTER the current one (the app sends them a moment before the current index moves): a held message (idx above the current index) is kept, one only. When the
-     * current index reaches its idx within the lead (slot l; ms), the message is decoded again by the stock applyLanes (now it is the current maneuver's: drawn). Past the lead, a newer
-     * lane message, the end of the guidance or an index that went by it: dropped (counted). Nothing is kept for a lane of an older maneuver (idx below the current index): dropped at once.
+     * Future lane sets (idx above the current index) are cached in an 8-slot index-keyed buffer so multiple
+     * early-arriving lane sets (e.g. idx=5 then idx=6 while cur=4) do not overwrite each other. When the current
+     * index reaches a cached idx within the lead (slot l; ms), that slot is replayed through Stock.applyLanes.
+     * Held (idx > cur) and past-dropped (idx < cur) messages return -1 from decode() without clearing the cluster's
+     * active lane frame or CpNavBridge's cached lanes; lanes are only cleared on genuine empty 0x5204 (lanes == 0),
+     * route end (state == 0), or when cur advances without a cached lane set for the new cur.
      * Log (counted by the settings service as lstale.<what>): "cp lane: hold <held|replay|expire|drop> idx=<n> cur=<n> age=<ms>", at most 300 a session.
      */
-    private static Object pendMsg;
-    private static int pendIdx = -1;
-    private static long pendAt;
+    static final int PEND_MAX = 8;
+    private static final Object[] PEND_MSG = new Object[PEND_MAX];
+    private static final int[] PEND_IDX = new int[PEND_MAX];
+    private static final long[] PEND_AT = new long[PEND_MAX];
+    private static int prevCur = -1;
     private static volatile boolean replaying;
     /** the message played again was held once more (the far rule still says hold): it is no replay */
     private static volatile boolean replayHeld;
+    /** 0.6.9: true when the last decode() call held/dropped a lane message (not a genuine empty 0-lane message). */
+    private static boolean lastHeld;
     private static int holdLogs;
+
+    static {
+        for (int i = 0; i < PEND_MAX; i++) PEND_IDX[i] = -1;
+    }
+
+    /** Returns true if the most recent RawLanes.decode() held/dropped the message (not a genuine empty 0x5204 clear). */
+    public static synchronized boolean wasHeld() { return lastHeld; }
 
     /** tests set the clock (ms; -1 = the real one) */
     static long clock = -1L;
@@ -57,62 +71,156 @@ public final class RawLanes {
         }
     }
 
-    /** a lane message of another maneuver was held: keep the next maneuver's, drop the others */
+    /** a lane message of another maneuver was held: cache future maneuver lanes (up to 8 slots), drop past ones without clearing pending slots */
     private static synchronized void pend(Object msg, int i, int cur) {
         if (replaying) return;   // the message being played again is not held again
         if (i < 0 || cur < 0) return;
-        if (pendMsg != null) {
-            holdLog("expire", pendIdx, cur, nowMs() - pendAt);   // a newer message takes its place, the older one never showed
-            pendMsg = null;
-        }
+        long now = nowMs();
         if (i > cur) {
-            pendMsg = msg;
-            pendIdx = i;
-            pendAt = nowMs();
+            int same = -1, empty = -1, oldest = 0;
+            for (int s = 0; s < PEND_MAX; s++) {
+                if (PEND_MSG[s] != null) {
+                    if (PEND_IDX[s] == i) { same = s; break; }
+                    if (PEND_MSG[oldest] == null || PEND_AT[s] < PEND_AT[oldest]) oldest = s;
+                } else if (empty < 0) {
+                    empty = s;
+                }
+            }
+            int slot;
+            if (same >= 0) {
+                slot = same;
+            } else if (empty >= 0) {
+                slot = empty;
+            } else {
+                holdLog("expire", PEND_IDX[oldest], cur, now - PEND_AT[oldest]);
+                slot = oldest;
+            }
+            PEND_MSG[slot] = msg;
+            PEND_IDX[slot] = i;
+            PEND_AT[slot] = now;
             holdLog("held", i, cur, 0);
         } else {
             holdLog("drop", i, cur, 0);
         }
     }
 
-    /** the current maneuver index is v (0x5201 item 16): play the kept message again when it is the one that is current now and still young */
+    /** the current maneuver index is v (0x5201 item 16): replay matching cached lane set if still within lead; keep future slots intact */
     static void onCur(int v) {
-        Object m;
-        int pi;
-        long age;
+        Object m = null;
+        int pi = -1;
+        long age = 0;
+        boolean advanced = false;
+        boolean rerouted = false;
         synchronized (RawLanes.class) {
-            if (pendMsg == null) return;
-            if (v < pendIdx) return;   // not there yet: it waits (the lead counts from its arrival)
-            m = pendMsg;
-            pi = pendIdx;
-            age = nowMs() - pendAt;
-            pendMsg = null;
-            pendIdx = -1;
+            long now = nowMs();
+            if (prevCur >= 0 && v < prevCur) {
+                // Reroute / new route index restart: drop all cached future lane sets
+                rerouted = true;
+                for (int s = 0; s < PEND_MAX; s++) {
+                    if (PEND_MSG[s] != null) {
+                        holdLog("expire", PEND_IDX[s], v, now - PEND_AT[s]);
+                        PEND_MSG[s] = null;
+                        PEND_IDX[s] = -1;
+                    }
+                }
+            } else if (prevCur >= 0 && v > prevCur) {
+                advanced = true;
+            }
+            prevCur = v;
+            for (int s = 0; s < PEND_MAX; s++) {
+                if (PEND_MSG[s] == null) continue;
+                int si = PEND_IDX[s];
+                if (si < v) {
+                    holdLog("expire", si, v, now - PEND_AT[s]);
+                    PEND_MSG[s] = null;
+                    PEND_IDX[s] = -1;
+                } else if (si == v) {
+                    m = PEND_MSG[s];
+                    pi = si;
+                    age = now - PEND_AT[s];
+                    PEND_MSG[s] = null;
+                    PEND_IDX[s] = -1;
+                }
+            }
         }
-        int lead = Evt.laneLead();
-        if (v != pi || lead <= 0 || age > lead) {
-            holdLog("expire", pi, v, age);
-            return;
+        boolean replayed = false;
+        if (m != null) {
+            int lead = Evt.laneLead();
+            if (lead <= 0 || age > lead) {
+                holdLog("expire", pi, v, age);
+            } else {
+                try {
+                    replaying = true;
+                    replayHeld = false;
+                    Stock.applyLanes(m);   // 6t F2: e/u.applyLanes called directly (was Class.forName of the obfuscated class name)
+                    replayed = !replayHeld;
+                    holdLog(replayHeld ? "drop" : "replay", pi, v, age);
+                } catch (Throwable t) {
+                    holdLog("expire", pi, v, age);
+                    Evt.err("lane-replay", t);
+                } finally {
+                    replaying = false;
+                }
+            }
         }
-        try {
-            replaying = true;
-            replayHeld = false;
-            Stock.applyLanes(m);   // 6t F2: e/u.applyLanes called directly (was Class.forName of the obfuscated class name)
-            holdLog(replayHeld ? "drop" : "replay", pi, v, age);
-        } catch (Throwable t) {
-            holdLog("expire", pi, v, age);
-            Evt.err("lane-replay", t);
-        } finally {
-            replaying = false;
-        }
+        if (rerouted) notifyCurLane(v, true);
+        else if (advanced && !replayed) notifyCurLane(v, false);
     }
 
     /** the guidance ended or the route is not set: nothing is kept */
     static synchronized void holdReset() {
-        if (pendMsg != null) holdLog("expire", pendIdx, -1, nowMs() - pendAt);
-        pendMsg = null;
-        pendIdx = -1;
+        long now = nowMs();
+        for (int s = 0; s < PEND_MAX; s++) {
+            if (PEND_MSG[s] != null) {
+                holdLog("expire", PEND_IDX[s], -1, now - PEND_AT[s]);
+                PEND_MSG[s] = null;
+                PEND_IDX[s] = -1;
+            }
+        }
+        prevCur = -1;
+        lastHeld = false;
         holdLogs = 0;
+    }
+
+    /** tests: number of currently cached future lane slots */
+    static synchronized int pendingCount() {
+        int c = 0;
+        for (int s = 0; s < PEND_MAX; s++) if (PEND_MSG[s] != null) c++;
+        return c;
+    }
+
+    private static void notifyCurLane(int cur, boolean reroute) {
+        try {
+            Class.forName("com.jmk.hud.CpNavBridge")
+                    .getMethod("onCurLane", int.class, boolean.class)
+                    .invoke(null, Integer.valueOf(cur), Boolean.valueOf(reroute));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void notifyRouteReset() {
+        try {
+            Class.forName("com.jmk.hud.CpNavBridge").getMethod("onRouteReset").invoke(null);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void notifyDistRoute(int state, int totalRem, int directDist, int curIdx) {
+        try {
+            Class.forName("com.jmk.hud.CpDist")
+                    .getMethod("onRouteUpdate", int.class, int.class, int.class, int.class)
+                    .invoke(null, Integer.valueOf(state), Integer.valueOf(totalRem), Integer.valueOf(directDist), Integer.valueOf(curIdx));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void notifyDistManeuver(int idx, int type, int segDist) {
+        try {
+            Class.forName("com.jmk.hud.CpDist")
+                    .getMethod("onManeuverUpdate", int.class, int.class, int.class)
+                    .invoke(null, Integer.valueOf(idx), Integer.valueOf(type), Integer.valueOf(segDist));
+        } catch (Throwable ignored) {
+        }
     }
 
     private static final int[] STATUS = new int[MAX];
@@ -132,34 +240,89 @@ public final class RawLanes {
      */
     public static void cur(Object msg, int kind) {
         try {
-            if (kind == 2) {   // 0.3.20: the maneuver message (0x5202) is counted by Idx (nothing else happens with it)
+            if (kind == 2) {   // 0.3.20 / 0.6.9: the maneuver message (0x5202) feeds Idx and CpDist (item 1 idx, item 3 type, item 5 segment distance)
                 Idx.man(msg);
+                if (msg instanceof Iap2NotiMsg) {
+                    Iap2NotiMsg.Iap2ObjGroup g2 = ((Iap2NotiMsg) msg).getItemGroup();
+                    if (g2 != null) {
+                        int n2 = g2.getItemCnt(), mIdx = -1, mType = -1, segDist = -1;
+                        for (int i = 0; i < n2; i++) {
+                            Iap2NotiMsg.Iap2ObjItem it = g2.getObjItem(i);
+                            if (it == null) continue;
+                            int id = it.getItemId();
+                            if (id == 1) mIdx = num(it);
+                            else if (id == 3) mType = num(it);
+                            else if (id == 5) segDist = num(it);
+                        }
+                        if (mIdx >= 0) notifyDistManeuver(mIdx, mType, segDist);
+                    }
+                }
                 return;
             }
             if (kind != 1 || !(msg instanceof Iap2NotiMsg)) return;
             Iap2NotiMsg.Iap2ObjGroup g = ((Iap2NotiMsg) msg).getItemGroup();
             if (g == null) return;
             int n = g.getItemCnt();
+            int state = Integer.MIN_VALUE, totalRem = -1, directDist = -1, curIdx = -1;
+            int laneCur = -1, laneCnt = -1, laneShown = -1;
+            boolean hasDistField = false;
             for (int i = 0; i < n; i++) {
                 Iap2NotiMsg.Iap2ObjItem it = g.getObjItem(i);
                 if (it == null) continue;
                 int id = it.getItemId();
-                if (id != 16 && id != 17 && id != 18) continue;
-                int v = num(it);
-                if (v < 0) continue;
-                Evt.laneEvent(id == 16 ? 4 : id == 17 ? 5 : 6, v, 0, false);
-                if (id == 16) onCur(v);   // 0.3.22: the kept lane message of the next maneuver
+                if (id == 1) {
+                    int v = num(it);
+                    if (v >= 0) { state = v; hasDistField = true; }
+                } else if (id == 7) {
+                    int v = num(it);
+                    if (v >= 0) { totalRem = v; hasDistField = true; }
+                } else if (id == 10) {
+                    int v = num(it);
+                    if (v >= 0) { directDist = v; hasDistField = true; }
+                } else if (id == 13) {
+                    int v = num(it);
+                    if (v >= 0) { curIdx = v; hasDistField = true; }
+                } else if (id == 16) {
+                    int v = num(it);
+                    if (v >= 0) laneCur = v;
+                } else if (id == 17) {
+                    int v = num(it);
+                    if (v >= 0) laneCnt = v;
+                } else if (id == 18) {
+                    int v = num(it);
+                    if (v >= 0) laneShown = v;
+                }
             }
+            if (hasDistField) notifyDistRoute(state, totalRem, directDist, curIdx);
+            if (state != Integer.MIN_VALUE && state != 1) {
+                // Neon High + Carbon review fix: drop pending slots, cached lanes, Trig.curLane, Near.CP, and CpTurn.committed
+                // without calling CpNavBridge.onRouteReset() so CpJunction.shown remains intact for e/u.a clearJunction(ak) 65535 clear.
+                holdReset();
+                Evt.callNoArg("com.jmk.hud.Trig", "curReset");
+                Evt.callNoArg("com.jmk.hud.Near", "cpReset");
+                notifyCurLane(0, true);
+                return;
+            }
+            if (laneCur >= 0) {
+                Evt.laneEvent(4, laneCur, 0, false);
+                onCur(laneCur);   // 0.3.22 / 0.6.9: replay matching cached lane set only on active route
+            }
+            if (laneCnt >= 0) Evt.laneEvent(5, laneCnt, 0, false);
+            if (laneShown >= 0) Evt.laneEvent(6, laneShown, 0, false);
         } catch (Throwable t) {
             Evt.err("cur-hook", t);
         }
     }
 
-    /** a small unsigned number of an item (an int array, or one or two bytes), -1 when it is not there */
+    /** an unsigned number of an item (an int array, or 1/2/4 big-endian bytes), -1 when it is not there */
     private static int num(Iap2NotiMsg.Iap2ObjItem it) {
         int[] a = it.getItemIntArray();
         if (a != null && a.length > 0) return a[0];
         byte[] b = it.getItemByteArray();
+        if (b != null && b.length == 4) {
+            int v = ((b[0] & 0xff) << 24) | ((b[1] & 0xff) << 16) | ((b[2] & 0xff) << 8) | (b[3] & 0xff);
+            return v < 0 ? -1 : v;
+        }
         if (b != null && b.length == 2) return u16(b, 0);
         if (b != null && b.length == 1) return b[0] & 255;
         return -1;
@@ -199,25 +362,28 @@ public final class RawLanes {
             String lay = la && lb ? "ab" : la ? "a" : lb ? "b" : "-";
             boolean rp = replaying;   // the kept message played again: its first pass was counted, only the hold decision is taken again
             if (bad != null) {
+                lastHeld = false;
                 Log.i(TAG, "cp lanes: raw n=" + top + " items=" + items + " lanes=" + lanes + " bad " + bad);
                 Evt.raw(false, lay, code(bad));
                 return -1;
             }
             if (lanes > 0 && observe(lanes, rp)) {
+                lastHeld = true;
                 if (rp) replayHeld = true;
-                pend(msg, idx, Evt.curLane());   // 0.3.22: the next maneuver's lanes wait for the index (lead)
-                // 0.3.10: a held lane message (the far-maneuver rule, or the broad hold when its switch is on) is "no lanes": the stock side then sends the empty frame, which clears any lane
-                // picture still shown (before: -1 = nothing sent, the old picture stayed)
+                pend(msg, idx, Evt.curLane());   // 0.3.22 / 0.6.9: cache future maneuver lanes (8 slots), drop past ones
+                // 0.6.9: non-destructive hold/drop — return -1 so applyLanes exits without sending an empty 0xF1 clear frame
+                // and without touching CpNavBridge.lastLanes / CpJunction or LaneStale's active lane state.
                 if (!rp) {
                     Log.i(TAG, "cp lanes: raw n=" + top + " items=" + items + " lanes=" + lanes + " layout=" + lay + " held");
                     Evt.raw(true, lay, null);
                 }
-                Evt.laneCleared();
-                return 0;
+                return -1;
             }
+            lastHeld = false;
             Log.i(TAG, "cp lanes: raw n=" + top + " items=" + items + " lanes=" + lanes + " layout=" + lay + (rp ? " sent again" : " sent"));
             if (!rp) Evt.raw(true, lay, null);
             if (lanes > 0) Evt.laneSent(idx);
+            else Evt.laneCleared();
         } catch (Throwable t) {
             // a log line is never worth a failure
         }

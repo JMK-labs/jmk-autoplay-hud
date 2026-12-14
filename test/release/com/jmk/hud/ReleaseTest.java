@@ -188,6 +188,31 @@ public final class ReleaseTest {
         ticks(1, 5);
         check("lane, the cluster cannot be cleared: the lane is not cleared either", laneClears == 0);
 
+        // 0.6.9 sleep-mode idle-stop guard: stationary/no-update for IDLE_STOP_MS (3 min) stops JMKRelease cleanly
+        setup(R_ON);
+        kmh = 0;
+        Trig.update("cp", "left", small, 1, 4, 0);
+        at(1000000L + Release.IDLE_STOP_MS - 1000L);
+        Release.tick();
+        check("idle-stop: 1 s before IDLE_STOP_MS while stationary stays live", Release.keepTicking());
+        at(1000000L + Release.IDLE_STOP_MS);
+        Release.tick();
+        check("idle-stop: at IDLE_STOP_MS while stationary (kmh=0) stops cleanly (tickerOn=false)", !Release.keepTicking() && !Release.tickerOn() && clears == 0);
+        Trig.update("cp", "left", small, 1, 4, 0);
+        check("idle-stop: subsequent update() re-arms cleanly", Release.keepTicking());
+        // heartbeat update (same distance, changed=false) refreshes idle deadline
+        at(1000000L + Release.IDLE_STOP_MS + 100000L);
+        Trig.update("cp", "left", small, 1, 4, 0);
+        at(1000000L + Release.IDLE_STOP_MS + 100000L + Release.IDLE_STOP_MS - 1000L);
+        Release.tick();
+        check("idle-stop: repeated same-distance update refreshes idle deadline", Release.keepTicking());
+        // far distance / no slot r also stops at IDLE_STOP_MS without leaking forever
+        setup(null);
+        Trig.update("aa", "left", NEAR + 50, 1, -1, 0);
+        at(1000000L + Release.IDLE_STOP_MS);
+        Release.tick();
+        check("idle-stop: stops cleanly at IDLE_STOP_MS even with no slot r / far distance", !Release.keepTicking() && !Release.tickerOn());
+
         System.out.println("release: " + ok + " ok, " + bad_() + " bad");
         if (bad != 0) System.exit(1);
     }

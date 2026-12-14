@@ -65,6 +65,8 @@ public final class Out {
     // ------------------------------------------------------------------------------------------------ rule C (Android Auto)
     static final class Track {
         int key = Integer.MIN_VALUE, m = -1, hits;
+        /** updates counted while this track was NOT acc (reset on accept/takeover so returning after a brief blip does not inflate nLate with lifetime hits) */
+        int waitHits;
         long t;
         /** when its metres last changed (a phone that repeats the same metres does not move this) */
         long mt;
@@ -110,7 +112,7 @@ public final class Out {
     }
 
     private static void take(Track tr, int key, int m, long t, double v) {
-        if (tr.key != key || !tr.valid()) { tr.hits = 0; tr.firstSeq = seqC; tr.lastSeq = seqC; }
+        if (tr.key != key || !tr.valid()) { tr.hits = 0; tr.waitHits = 0; tr.firstSeq = seqC; tr.lastSeq = seqC; }
         if (tr.key != key || !tr.valid() || tr.m != m) { tr.mt = t; tr.trav = 0; }
         else tr.trav += v * Math.min(PASS_GAP_MS, Math.max(0L, t - tr.t)) / 1000.0;
         tr.key = key;
@@ -179,11 +181,13 @@ public final class Out {
         }
         if (best == acc) {
             take(a, key, m, t, v);
+            a.waitHits = 0;
             return true;
         }
         if (best >= 0) {
             Track o = TR[best];
             take(o, key, m, t, v);
+            o.waitHits++;
             long[] now = fit(a, a.m, t, v);
             boolean pOn = !passOff();
             // next batch: a provisional series is not "coming", nor one whose projection from when its metres first came is 0 or less (a phone repeating them; review F / G)
@@ -198,17 +202,19 @@ public final class Out {
                     // road name it had before the provisional update, with this update, unless the update has a name of its own)
                     if (bpName != null) { carry = bpName; carryRaw = bpRaw; carryText = bpText; carryKey = key; }
                     acc = best;
+                    o.waitHits = 0;
                     rej("back", m, bestFit, kmh, 0);
                     return true;
                 }
-                int late = o.hits - 1;
+                int late = Math.max(0, o.waitHits - 1);
                 nLate += late;
                 acc = best;
+                o.waitHits = 0;
                 rej("late", m, bestFit, kmh, late);
                 return true;
             }
             nRej++;
-            rej("reject", m, bestFit, kmh, o.hits);
+            rej("reject", m, bestFit, kmh, o.waitHits);
             return false;
         }
         // fits no series: a new one, in the slot of the stalest series that is not shown
@@ -218,16 +224,20 @@ public final class Out {
         TR[slot] = n;
         take(n, key, m, t, v);
         // next batch: the shown series is passed (a few metres left, or its projection from when those metres came is 0 or less): the new series is the next maneuver and
-        // goes out with its first update (the field 12-04..12-11: 4 stretches where the phone never sent that first distance again and the passed turn's metres stayed 80-141 s)
+        // goes out with its first update (the field 12-04..12-11: 4 stretches where the phone never sent that first distance again and the passed turn's metres stayed 80-141 s).
+        // 0.6.9: guard against 10-20 ms dual-distance bursts firing provisional pass while a is still 16..50 m away (proj > 0).
         long proj = passProj(a, t, v);
-        if (!passOff() && (a.m <= PASS_NEAR || proj <= 0 || a.prov())) {
+        boolean burstNear = t - a.t >= 0 && t - a.t < 200L && a.m > 15 && proj > 0 && !a.prov();
+        if (!passOff() && !burstNear && (a.m <= PASS_NEAR || proj <= 0 || a.prov())) {
             n.pass = true;
             if (!a.prov()) { bpName = sentName; bpRaw = sentRaw; bpText = sentText; }   // the road name on the cluster before the provisional update (given back if the older series returns)
             acc = slot;
+            n.waitHits = 0;
             nPass++;
             rej("pass", m, new long[] { proj, a.m, 0 }, kmh, 1);
             return true;
         }
+        n.waitHits = 1;
         nRej++;
         rej("reject", m, a.key == key ? fit(a, m, t, v) : null, kmh, 1);
         return false;
@@ -251,7 +261,11 @@ public final class Out {
 
     /** Android Auto's guidance ended or its turn memory was reset (Near.aaForget) */
     public static synchronized void aaReset() {
-        synchronized (STEP_LOCK) { stepRead = false; lastEv = -1; lastSide = -1; lastEvAt = -1L; }   // the switches are read again (a guidance that ends by a session drop too)
+        synchronized (STEP_LOCK) {
+            stepRead = false; lastEv = -1; lastSide = -1; lastEvAt = -1L;
+            mainStep0 = -1; mainStepOrig = -1; mainStepAt = -1L;
+            nmSince = -1L; nmStep = -1; lastRealStepAt = -1L; lastAskAt = -1L;
+        }   // the switches are read again (a guidance that ends by a session drop too)
         clear();
         acc = -1;
         verdict = -1;
@@ -600,6 +614,8 @@ public final class Out {
     static final int STEP_LOGS_MAX = 100, STEP_SUM_EVERY = 500, FP_AFTER = 20, FP_GAPS = 64;
     /** a legacy event counts as gated (opened or held) only while the last answer is this fresh (Leafia's own hold of the legacy events lasts 2 s) */
     static final long STEP_FRESH_MS = 2000L;
+    /** 0.6.9: freshness window for 0x8006 main slot (step 0 / t2n) in aaIsCurrentMain (matches LeafiaNav.FRESH_MS = 15 s so 2 s jitter after 0x73 END never expires early) */
+    static final long MAIN_STEP_FRESH_MS = 15000L;
     /** the last legacy turn event (aaSeenTurn, before Leafia's gate) counts for the match only this long */
     static final long EV_FRESH_MS = 10000L;
     private static final Object STEP_LOCK = new Object();
@@ -608,12 +624,20 @@ public final class Out {
      *  render draws only lanes, so nobody draws the turn or the metres), -1 not now; Release blanks a near or passed maneuver after a while. Covers "nomatch" (a first step
      *  1 / 2 / 36 with no matching event), the other non-turn first steps (0, 30, 31: Leafia's -1) and [2, a turn] with the next turn's event (Leafia's 1). */
     private static long nmSince = -1L;
+    /** 0.6.9: the first step type that opened the current hold (-1 none) and last time a real turn step was primary (guards Naver Map AA's 2 s t=2 blip from blanking before a fork/turn) */
+    private static int nmStep = -1;
+    private static long lastRealStepAt = -1L;
+    static final long T2_BLIP_WINDOW_MS = 10000L;
+    static final long T2_BLIP_BLANK_MS = 3500L;
     static final String P_BLANK_OFF = "persist.gen5w.hud.aablank.off", P_BLANK_MS = "persist.gen5w.hud.aablank.ms";
     /** the wait before the blank: 1 s by default; the HUD service writes the property from the server's preset flags (lp-settings.sh blank_ms) */
     static final long BLANK_MS_DEFAULT = 1000L, BLANK_MS_MAX = 10000L;
     private static long blankMs = BLANK_MS_DEFAULT;
     private static String stepKey = "";
     private static int lastOrig = -1, lastP = -1, lastEv = -1, lastSide = -1;
+    /** 0.6.9: separated main TBT slot (fresh 0x8006 step 0 and t2n orig step), independent of diagnostic/lane primaryIndex. */
+    private static int mainStep0 = -1, mainStepOrig = -1;
+    private static long mainStepAt = -1L;
     private static long lastEvAt = -1L, seenAt = -1L;
     private static int seenKey = Integer.MIN_VALUE, seenA, seenB;
     /** Leafia's LeafiaTurn.replay calls the stock onNextTurn again with the same numbers at once: such a call is not counted again (approximate) */
@@ -635,10 +659,32 @@ public final class Out {
         return type == 2 ? 2 : type == 1 || type == 36 ? 14 : -1;
     }
 
+    /** Full LeafiaNavBridge NATIVE_EVENT / NATIVE_SIDE table (step types 0..50 -> legacy NavigationNextTurnEvent & TurnSide) for matching steps=[2, X] against legacy ev(X). */
+    private static final int[] STEP_EVENT = {
+        0, 14, 2, 3, 3, 3, 3, 4, 4, 5, 5, 6, 6, 3, 3, 7, 7, 7, 7, 7, 7, 3, 3, 8, 8, 9, 9, 10, 10, 10,
+        13, 13, 13, 13, 13, 13, 14, 16, 16, 19, 19, 19, 19, 13, 13, 13, 13, 16, 16, 16, 16
+    };
+    private static final int[] STEP_SIDE = {
+        3, 3, 3, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 3,
+        3, 2, 2, 2, 1, 1, 3, 3, 3, 3, 3, 1, 2, 3, 2, 3, 2, 3, 3, 3, 3
+    };
+
+    /** True when legacy (ev, side) matches AA new-format step type (including P2 dual match for ON_RAMP_SLIGHT t=13/14 -> ev=3|7 and OFF_RAMP_SLIGHT t=21/22 -> ev=3|8). */
+    static boolean nativeMatchesStep(int stepType, int ev, int side) {
+        if (stepType <= 0 || stepType >= STEP_EVENT.length || ev <= 0 || side < 1 || side > 3) return false;
+        int wantEv = STEP_EVENT[stepType];
+        boolean evOk = ev == wantEv
+                || ((stepType == 13 || stepType == 14) && ev == 7)
+                || ((stepType == 21 || stepType == 22) && ev == 8);
+        if (!evOk) return false;
+        int wantSide = STEP_SIDE[stepType];
+        return wantSide == 3 || side == wantSide || side == 3;
+    }
+
     /**
      * The answer (pure): orig is Leafia's own; types the first step types; off / n36 the switches; ev the last legacy turn event (-1 none or old). Step 0 is made primary only
-     * when the legacy event in hand is the one Leafia's table names for it: Leafia's turn gate opens without its own match, so a legacy turn of a later step (the next real
-     * turn) never opens with step 0 (its picture would go out with the metres of the turn before).
+     * when the legacy event in hand is the one Leafia's table names for it — OR (0.6.9, Naver Map AA) when types[0] == 2 (name change) and legacy (ev, side) matches the real
+     * maneuver at types[orig] (e.g. [2, 26(FORK_RIGHT)] + ev=9 side=2), so Leafia's legacy gate opens for that maneuver instead of suppressing forks/ramps/turns.
      */
     static int aaPick(int orig, boolean fresh, int[] types, boolean off, boolean n36, int ev) {
         return aaPick(orig, fresh, types, off, n36, ev, 3);
@@ -646,15 +692,27 @@ public final class Out {
 
     /** as above with the legacy event's side: Leafia's own match (nativeMatches) takes only the sides 1..3, so step 0 is primary only then */
     static int aaPick(int orig, boolean fresh, int[] types, boolean off, boolean n36, int ev, int side) {
+        int origStepType = (types != null && orig > 0 && orig < types.length) ? types[orig] : -1;
+        return aaPick(orig, fresh, types, origStepType, off, n36, ev, side);
+    }
+
+    /** Full overload accepting origStepType directly so orig >= 4 (beyond types[0..3]) is matched consistently with mainStepOrig / aaTurnMatches. */
+    static int aaPick(int orig, boolean fresh, int[] types, int origStepType, boolean off, boolean n36, int ev, int side) {
         if (orig == 0) return 0;
         if (!fresh || types == null || types.length == 0 || off) return orig;
         int t = types[0];
         boolean step = t == 1 || t == 2 || (t == 36 && !n36);
         if (!step) return orig;
-        return ev >= 0 && ev == nativeEvent(t) && side >= 1 && side <= 3 ? 0 : orig;
+        if (ev >= 0 && ev == nativeEvent(t) && side >= 1 && side <= 3) return 0;
+        if (t == 2 && orig > 0 && origStepType > 0 && !(origStepType == 36 && n36) && nativeMatchesStep(origStepType, ev, side)) return 0;
+        return orig;
     }
 
     static String stepWhy(int orig, int p, boolean fresh, int[] types, boolean off, boolean n36) {
+        return stepWhy(orig, p, fresh, types, off, n36, -1);
+    }
+
+    static String stepWhy(int orig, int p, boolean fresh, int[] types, boolean off, boolean n36, int ev) {
         if (orig == 0) return "orig";
         if (!fresh || types == null || types.length == 0) return "stale";
         if (p == orig) {
@@ -662,7 +720,82 @@ public final class Out {
             int t = types[0];
             return t == 1 || t == 2 || (t == 36 && !n36) ? "nomatch" : "orig";
         }
+        if (types[0] == 2 && ev >= 0 && ev != 2) return "t2n";
         return types[0] == 36 ? "t36" : "t12";
+    }
+
+    /**
+     * Pure main-slot match against 0x8006 step 0 (including DEPART=1, NAME_CHANGE=2, STRAIGHT=36 when !n36)
+     * plus Naver Map AA t2n (steps=[2, X] + legacy ev(X)). Used to let verified currentMain callbacks bypass
+     * LeafiaTurn's legacy flip/drop estimator.
+     */
+    static boolean aaMainMatches(int step0, int stepOrig, int ev, int side, boolean off, boolean n36) {
+        if (off || step0 <= 0 || ev <= 0 || side < 1 || side > 3) return false;
+        if (step0 == 36 && n36) return false;
+        if (nativeMatchesStep(step0, ev, side)) return true;
+        return step0 == 2 && stepOrig > 0 && !(stepOrig == 36 && n36) && nativeMatchesStep(stepOrig, ev, side);
+    }
+
+    /** True when legacy (ev, side) matches the current fresh 0x8006 main TBT slot (step 0, or steps=[2, X] t2n). */
+    public static boolean aaIsCurrentMain(int ev, int side) {
+        try {
+            synchronized (STEP_LOCK) {
+                if (mainStep0 <= 0 || mainStepAt < 0 || Trig.now() - mainStepAt > MAIN_STEP_FRESH_MS) return false;
+                return aaMainMatches(mainStep0, mainStepOrig, ev, side, stepOff, stepN36);
+            }
+        } catch (Throwable x) {
+            return false;
+        }
+    }
+
+    /** LeafiaNavBridge.invalidate hook: clears cached 0x8006 main slot so an invalidated stream never lingers. */
+    public static void aaStepClear() {
+        try {
+            synchronized (STEP_LOCK) {
+                mainStep0 = -1;
+                mainStepOrig = -1;
+                mainStepAt = -1L;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** LeafiaTurn.decide / LeafiaTurn.in hook: decode LeafiaTurn.sig(ev, side) = 0x7e000000 | (ev << 8) | side and check currentMain. */
+    public static boolean aaIsCurrentMainSig(int sig) {
+        if ((sig & 0xff000000) != 0x7e000000) return false;
+        return aaIsCurrentMain((sig >> 8) & 0xff, sig & 0xff);
+    }
+
+    /**
+     * 0.6.9: LeafiaNavBridge.turnPassed() hook right after LeafiaNavBridge.nativeMatches(step0.type(), event, side).
+     * Arms semanticReady/semanticSlot for both step-0 dual matches (e.g. ON_RAMP_SLIGHT 13/14 -> ev=7, OFF_RAMP_SLIGHT 21/22 -> ev=8)
+     * and steps=[2, X] + ev(X) (why=t2n), so subsequent legacy distances are never dropped.
+     */
+    public static boolean aaTurnMatches(Object snap, int event, int side, boolean origMatch) {
+        if (origMatch) return true;
+        try {
+            com.leafia.kr.LeafiaNav.Snapshot s = (com.leafia.kr.LeafiaNav.Snapshot) snap;
+            if (s == null || !s.fresh) return false;
+            java.util.List<?> l = s.steps;
+            int n = l == null ? 0 : l.size();
+            if (n < 1) return false;
+            int t0 = ((com.leafia.kr.LeafiaNav.Step) l.get(0)).type();
+            int orig;
+            boolean off, n36;
+            synchronized (STEP_LOCK) {
+                off = stepOff;
+                n36 = stepN36;
+                orig = lastOrig;
+            }
+            if (off) return false;
+            if (!(t0 == 36 && n36) && nativeMatchesStep(t0, event, side)) return true;
+            if (t0 != 2 || n < 2 || orig <= 0 || orig >= n) return false;
+            int tOrig = ((com.leafia.kr.LeafiaNav.Step) l.get(orig)).type();
+            if (tOrig == 36 && n36) return false;
+            return nativeMatchesStep(tOrig, event, side);
+        } catch (Throwable x) {
+            return false;
+        }
     }
 
     /** Snapshot.primaryIndex() of the HKMC_GPM build: Leafia's answer orig, ours back. Any failure: orig. */
@@ -674,6 +807,8 @@ public final class Out {
             int n = l == null ? 0 : l.size();
             int[] types = new int[Math.min(n, 4)];
             for (int i = 0; i < types.length; i++) types[i] = ((com.leafia.kr.LeafiaNav.Step) l.get(i)).type();
+            int origStepType = (fresh && n > 0 && types[0] == 2 && orig > 0 && orig < n)
+                    ? ((com.leafia.kr.LeafiaNav.Step) l.get(orig)).type() : -1;
             int cur = s.currentDistance;
             String line = null;
             int p;
@@ -685,20 +820,39 @@ public final class Out {
                     blankOff = "1".equals(prop(P_BLANK_OFF));
                     blankMs = blankWait(prop(P_BLANK_MS));
                 }
-                int ev = lastEv >= 0 && Trig.now() - lastEvAt <= EV_FRESH_MS ? lastEv : -1;
-                p = aaPick(orig, fresh, types, stepOff, stepN36, ev, lastSide);
+                long nowStep = Trig.now();
+                int ev = lastEv >= 0 && nowStep - lastEvAt <= EV_FRESH_MS ? lastEv : -1;
+                p = aaPick(orig, fresh, types, origStepType, stepOff, stepN36, ev, lastSide);
                 lastOrig = orig;
                 lastP = p;
                 long prevAsk = lastAskAt;   // next batch (review): a hold that was not asked about for STEP_FRESH_MS is not one hold (Leafia lets events pass without asking)
-                lastAskAt = Trig.now();
+                lastAskAt = nowStep;
                 lastCur = fresh && n > 0 ? cur : -1;
-                if (fresh && n > 0) fpNew = true;
+                if (fresh && n > 0) {
+                    fpNew = true;
+                    mainStep0 = types[0];
+                    mainStepOrig = origStepType;
+                    mainStepAt = nowStep;
+                } else {
+                    mainStep0 = -1;
+                    mainStepOrig = -1;
+                    mainStepAt = -1L;
+                }
                 StringBuilder t = new StringBuilder();
                 for (int i = 0; i < types.length; i++) t.append(i == 0 ? "" : ",").append(Math.max(0, Math.min(99, types[i])));
-                String why = stepWhy(orig, p, fresh, types, stepOff, stepN36);
+                String why = stepWhy(orig, p, fresh, types, stepOff, stepN36, ev);
                 long after = -1L;   // how long the hold lasted when it ends (the field's gap between the step state and what opens it: the blank's wait is tuned from it)
+                int activeType = orig == 0 ? types[0] : (p == 0 ? origStepType : -1);
+                if (fresh && n > 0 && activeType > 0 && activeType != 1 && activeType != 2 && activeType != 36) lastRealStepAt = nowStep;
                 boolean held = fresh && n > 0 && p != 0;
-                if (held) { if (nmSince < 0 || prevAsk < 0 || Trig.now() - prevAsk > STEP_FRESH_MS) nmSince = Trig.now(); } else { if (nmSince >= 0) after = Math.max(0L, Trig.now() - nmSince); nmSince = -1L; }
+                if (held) {
+                    if (nmSince < 0 || prevAsk < 0 || nowStep - prevAsk > STEP_FRESH_MS) nmSince = nowStep;
+                    nmStep = types[0];
+                } else {
+                    if (nmSince >= 0) after = Math.max(0L, nowStep - nmSince);
+                    nmSince = -1L;
+                    nmStep = -1;
+                }
                 String k = t + "/" + orig + "/" + p + "/" + why;
                 if (!k.equals(stepKey)) {
                     stepKey = k;
@@ -793,6 +947,17 @@ public final class Out {
         }
     }
 
+    /** 0.6.9: effective nostep wait (ms): extends to T2_BLIP_BLANK_MS (3.5 s) when t=2 briefly interleaves during an active real turn (Naver Map AA 2 s t=2 blip) so forks/turns are not blanked prematurely. */
+    static long aaHoldWaitMs() {
+        synchronized (STEP_LOCK) {
+            long now = Trig.now();
+            boolean realEv = lastEv > 0 && lastEv != 2 && lastEv != 14 && lastEvAt >= 0 && now - lastEvAt <= EV_FRESH_MS;
+            boolean recentRealStep = lastRealStepAt >= 0 && now - lastRealStepAt <= T2_BLIP_WINDOW_MS;
+            if (nmStep == 2 && realEv && recentRealStep) return Math.max(blankMs, T2_BLIP_BLANK_MS);
+            return blankMs;
+        }
+    }
+
     /** the property's value: digits only, 0..BLANK_MS_MAX; anything else (empty, a sign, letters, too long) is the default */
     static long blankWait(String v) {
         if (v == null || v.length() == 0 || v.length() > 5) return BLANK_MS_DEFAULT;
@@ -851,6 +1016,8 @@ public final class Out {
                 stepRead = false;
                 stepKey = "";
                 nmSince = -1L;
+                nmStep = -1;
+                lastRealStepAt = -1L;
                 lastEv = -1;
                 lastSide = -1;
                 lastEvAt = -1L;
@@ -858,6 +1025,9 @@ public final class Out {
                 seenAt = -1L;
                 lastOrig = -1;
                 lastP = -1;
+                mainStep0 = -1;
+                mainStepOrig = -1;
+                mainStepAt = -1L;
                 lastAskAt = -1L;
                 lastCur = -1;
                 fpN = 0; fpU2 = 0; fpU3 = 0; fpUo = 0; nGap = 0; gapKey = Integer.MIN_VALUE; gapAt = -1L; fpDone = false; fpNew = false;

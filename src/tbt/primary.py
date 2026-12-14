@@ -15,6 +15,48 @@ import sys
 
 SNAP = 'com/leafia/kr/LeafiaNav$Snapshot.smali'
 MGR = 'com/google/android/projection/sink/navigation/GpmNaviTBTManager.smali'
+BRIDGE = 'com/leafia/kr/LeafiaNavBridge.smali'
+TURN = 'com/leafia/kr/LeafiaTurn.smali'
+BRIDGE_MATCH_OLD = '    invoke-static {v2, p2, p1}, Lcom/leafia/kr/LeafiaNavBridge;->nativeMatches(III)Z\n\n    move-result v2\n'
+BRIDGE_MATCH_NEW = (
+    '    invoke-static {v2, p2, p1}, Lcom/leafia/kr/LeafiaNavBridge;->nativeMatches(III)Z\n\n'
+    '    move-result v2\n\n'
+    '    invoke-static {p0, p2, p1, v2}, Lcom/jmk/hud/Out;->aaTurnMatches(Ljava/lang/Object;IIZ)Z\n\n'
+    '    move-result v2\n'
+)
+BRIDGE_INVALIDATE_OLD = '    invoke-static {p0}, Lcom/leafia/kr/LeafiaNav;->end(Ljava/lang/Object;)V\n'
+BRIDGE_INVALIDATE_NEW = (
+    '    invoke-static {p0}, Lcom/leafia/kr/LeafiaNav;->end(Ljava/lang/Object;)V\n\n'
+    '    invoke-static {}, Lcom/jmk/hud/Out;->aaStepClear()V\n'
+)
+TURN_DECIDE_OLD = (
+    '    invoke-static {p2, p3}, Lcom/leafia/kr/LeafiaTurn;->choose(J)Lcom/leafia/kr/LeafiaTurn$Entry;\n'
+)
+TURN_DECIDE_NEW = (
+    '    invoke-static {p1}, Lcom/jmk/hud/Out;->aaIsCurrentMainSig(I)Z\n\n'
+    '    move-result v0\n\n'
+    '    if-eqz v0, :cond_jmk_cm\n\n'
+    '    return v1\n\n'
+    '    :cond_jmk_cm\n'
+    '    invoke-static {p2, p3}, Lcom/leafia/kr/LeafiaTurn;->choose(J)Lcom/leafia/kr/LeafiaTurn$Entry;\n'
+)
+TURN_FLIP_OLD = (
+    '    if-eqz v16, :cond_11a\n\n'
+    '    sget v12, Lcom/leafia/kr/LeafiaTurn;->slot:I\n\n'
+    '    move/from16 v13, v17\n\n'
+    '    invoke-static {v9, v10, v12, v13}, Lcom/leafia/kr/LeafiaTurn;->flip(JII)V\n\n'
+    '    goto :goto_11c\n'
+)
+TURN_FLIP_NEW = (
+    '    if-eqz v16, :cond_11a\n\n'
+    '    move/from16 v13, v17\n\n'
+    '    invoke-static {v13}, Lcom/jmk/hud/Out;->aaIsCurrentMainSig(I)Z\n\n'
+    '    move-result v12\n\n'
+    '    if-nez v12, :goto_11c\n\n'
+    '    sget v12, Lcom/leafia/kr/LeafiaTurn;->slot:I\n\n'
+    '    invoke-static {v9, v10, v12, v13}, Lcom/leafia/kr/LeafiaTurn;->flip(JII)V\n\n'
+    '    goto :goto_11c\n'
+)
 WRAP = '''
 .method public primaryIndex()I
     .registers 2
@@ -66,11 +108,11 @@ def insert_before(text, head, call, seen):
 
 
 def patch(tree):
-    sp, mp = os.path.join(tree, SNAP), os.path.join(tree, MGR)
-    for p in (sp, mp):
+    sp, mp, bp, tp = os.path.join(tree, SNAP), os.path.join(tree, MGR), os.path.join(tree, BRIDGE), os.path.join(tree, TURN)
+    for p in (sp, mp, bp, tp):
         if not os.path.isfile(p):
             fail('no ' + p[len(tree):].lstrip('/'))
-    snap, mgr = open(sp).read(), open(mp).read()
+    snap, mgr, br, tr = open(sp).read(), open(mp).read(), open(bp).read(), open(tp).read()
     if 'jmkPrimary0' in snap:
         fail('the tree already has jmkPrimary0')
     a, b = method(snap, '.method public primaryIndex()I')
@@ -79,9 +121,27 @@ def patch(tree):
     snap = snap[:a] + snap[a:b].replace('.method public primaryIndex()I', '.method public jmkPrimary0()I', 1) + '\n' + WRAP.strip('\n') + snap[b:]
     mgr = insert_before(mgr, TURN_HEAD, TURN_CALL, TURN_SEEN)
     mgr = insert_before(mgr, DIST_HEAD, DIST_CALL, DIST_SEEN)
+    if 'aaTurnMatches' not in br:
+        if br.count(BRIDGE_MATCH_OLD) != 1:
+            fail('LeafiaNavBridge.turnPassed nativeMatches anchor count=%d (want 1)' % br.count(BRIDGE_MATCH_OLD))
+        br = br.replace(BRIDGE_MATCH_OLD, BRIDGE_MATCH_NEW, 1)
+    if 'aaStepClear' not in br:
+        ia, ib = method(br, '.method static invalidate(Ljava/lang/Object;)V')
+        inv = br[ia:ib]
+        if inv.count(BRIDGE_INVALIDATE_OLD) != 1:
+            fail('LeafiaNavBridge.invalidate anchor count=%d (want 1)' % inv.count(BRIDGE_INVALIDATE_OLD))
+        br = br[:ia] + inv.replace(BRIDGE_INVALIDATE_OLD, BRIDGE_INVALIDATE_NEW, 1) + br[ib:]
+    if 'aaIsCurrentMainSig' not in tr:
+        if tr.count(TURN_DECIDE_OLD) != 1:
+            fail('LeafiaTurn.decide anchor count=%d (want 1)' % tr.count(TURN_DECIDE_OLD))
+        if tr.count(TURN_FLIP_OLD) != 1:
+            fail('LeafiaTurn.in flip anchor count=%d (want 1)' % tr.count(TURN_FLIP_OLD))
+        tr = tr.replace(TURN_DECIDE_OLD, TURN_DECIDE_NEW, 1).replace(TURN_FLIP_OLD, TURN_FLIP_NEW, 1)
     open(sp, 'w').write(snap)
     open(mp, 'w').write(mgr)
-    print('primary.py: primaryIndex -> Out.aaPrimary(jmkPrimary0), onNextTurn / onNextTurnDistance count first')
+    open(bp, 'w').write(br)
+    open(tp, 'w').write(tr)
+    print('primary.py: primaryIndex -> Out.aaPrimary(jmkPrimary0), turnPassed -> Out.aaTurnMatches, LeafiaTurn -> Out.aaIsCurrentMainSig, onNextTurn / onNextTurnDistance count first')
 
 
 if __name__ == '__main__':

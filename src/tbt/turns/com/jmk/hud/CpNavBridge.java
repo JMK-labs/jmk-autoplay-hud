@@ -30,6 +30,8 @@ public final class CpNavBridge {
     private static volatile Method mRawStatus;
     private static volatile Method mRawAngles;
     private static volatile Method mRawHl;
+    private static volatile Method mRawWasHeld;
+    private static volatile Method mEvtCurLane;
     private static volatile boolean mRawTried;
     private static volatile Method mCluDataNew14;
     private static volatile boolean mCluDataNew14Tried;
@@ -40,6 +42,10 @@ public final class CpNavBridge {
     private static volatile boolean mJmkCTried;
     private static volatile Method mJmkFields;
     private static volatile boolean mJmkFieldsTried;
+    private static volatile Method mCpDistCurrent;
+    private static volatile Method mCpDistResolve;
+    private static volatile Method mCpDistReset;
+    private static volatile boolean mCpDistTried;
 
     private CpNavBridge() {
     }
@@ -210,12 +216,90 @@ public final class CpNavBridge {
 
     private static void ensureRawMethods() {
         if (mRawTried) return;
-        mRawTried = true;
         try {
             Class<?> cls = Class.forName("com.jmk.hud.RawLanes");
             mRawStatus = cls.getMethod("status", int.class);
             mRawAngles = cls.getMethod("angles", int.class);
             mRawHl = cls.getMethod("hl", int.class);
+            try { mRawWasHeld = cls.getMethod("wasHeld"); } catch (Throwable ignored) { }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Class<?> ecls = Class.forName("com.jmk.hud.Evt");
+            Method m = ecls.getDeclaredMethod("curLane");
+            m.setAccessible(true);
+            mEvtCurLane = m;
+        } catch (Throwable ignored) {
+        }
+        mRawTried = true;
+    }
+
+    private static boolean readRawWasHeld() {
+        ensureRawMethods();
+        Method m = mRawWasHeld;
+        if (m == null) return false;
+        try {
+            Object v = m.invoke(null);
+            return (v instanceof Boolean) && ((Boolean) v).booleanValue();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static int readEvtCurLane() {
+        ensureRawMethods();
+        Method m = mEvtCurLane;
+        if (m == null) return -1;
+        try {
+            Object v = m.invoke(null);
+            return (v instanceof Number) ? ((Number) v).intValue() : -1;
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    private static void ensureCpDistMethods() {
+        if (mCpDistTried) return;
+        mCpDistTried = true;
+        try {
+            Class<?> cls = Class.forName("com.jmk.hud.CpDist");
+            mCpDistCurrent = cls.getMethod("currentMeters", int.class);
+            mCpDistResolve = cls.getMethod("resolve", int.class, int.class);
+            mCpDistReset = cls.getMethod("reset");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static int readCpDistMeters(int curIdx, int curType) {
+        ensureCpDistMethods();
+        if (curIdx < 0) return -1;
+        // Call resolve() directly so updates where LeafiaCpStandard.format returned early before Near.cp still decrement/exhaust cleanly
+        // (resolve() is idempotent when lastTotal is unchanged and returns -1 if Near.cp already discarded the maneuver).
+        Method mr = mCpDistResolve;
+        if (mr != null) {
+            try {
+                Object v = mr.invoke(null, Integer.valueOf(curIdx), Integer.valueOf(curType));
+                if (v instanceof Number) return ((Number) v).intValue();
+            } catch (Throwable ignored) {
+            }
+        }
+        Method mc = mCpDistCurrent;
+        if (mc != null) {
+            try {
+                Object v = mc.invoke(null, Integer.valueOf(curIdx));
+                if (v instanceof Number) return ((Number) v).intValue();
+            } catch (Throwable ignored) {
+            }
+        }
+        return -1;
+    }
+
+    private static void resetCpDist() {
+        ensureCpDistMethods();
+        Method m = mCpDistReset;
+        if (m == null) return;
+        try {
+            m.invoke(null);
         } catch (Throwable ignored) {
         }
     }
@@ -311,8 +395,16 @@ public final class CpNavBridge {
     /** Hook in e/u.applyLanes(...) right after RawLanes.decode(msg) returns >= 0. */
     public static void onLanesDecoded(int count) {
         try {
-            if (count <= 0) {
+            if (count < 0) return;   // 0.6.9: non-destructive hold/drop (-1) never touches cached lanes or CpJunction
+            if (count == 0) {
+                // 0.6.9 (Naver Map CarPlay): if RawLanes returned 0 solely due to lane-hold/drop,
+                // keep the cached lanes when they still match the current maneuver's lane index; genuine empty 0 clears.
+                boolean held = readRawWasHeld();
+                int cur = held ? readEvtCurLane() : -1;
                 synchronized (LOCK) {
+                    if (held && lastLanes != null && lastLaneSetIndex >= 0 && lastLaneSetIndex == cur) {
+                        return;
+                    }
                     lastLanes = null;
                     lastLaneSetIndex = -1;
                 }
@@ -332,6 +424,28 @@ public final class CpNavBridge {
             synchronized (LOCK) {
                 lastLanes = arr;
                 lastLaneSetIndex = idx;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 0.6.9: called from RawLanes.onCur(v) when cur advances without replay (or reroutes): clears stale lanes. */
+    public static void onCurLane(int cur) {
+        onCurLane(cur, false);
+    }
+
+    public static void onCurLane(int cur, boolean reroute) {
+        try {
+            if (reroute) CpTurn.onRouteReset(null);
+            synchronized (LOCK) {
+                if (reroute) {
+                    lastNearToken = null;
+                    lastNearPair = null;
+                }
+                if (lastLanes != null && (reroute || (lastLaneSetIndex >= 0 && lastLaneSetIndex < cur))) {
+                    lastLanes = null;
+                    lastLaneSetIndex = -1;
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -384,6 +498,7 @@ public final class CpNavBridge {
             }
             int linkedLaneIndex = curFields[4];
             int meters = readExactMeters(c);
+            if (meters < 0) meters = readCpDistMeters(curIdx, curType);
             int window = readNearWindow();
 
             CpJunction.Lane[] lanes;
@@ -411,6 +526,11 @@ public final class CpNavBridge {
     /** Hook in e/u.clearHudExtras(): clears CpJunction latch and sends 65535 clear if it was shown. */
     public static void clearJunction(Object ak) {
         try {
+            CpTurn.onRouteReset(null);
+            synchronized (LOCK) {
+                lastNearToken = null;
+                lastNearPair = null;
+            }
             if (CpJunction.clear() && ak != null) {
                 sendClu14(ak, CpJunction.CLEAR_VAL, CpJunction.CLEAR_VAL, CpJunction.RESERVED_C, 0, 0);
             }
@@ -423,6 +543,7 @@ public final class CpNavBridge {
         try {
             CpTurn.onRouteReset(null);
             CpJunction.clear();
+            resetCpDist();
             synchronized (LOCK) {
                 lastNearToken = null;
                 lastNearPair = null;
@@ -438,6 +559,7 @@ public final class CpNavBridge {
         try {
             CpTurn.onSessionEnd();
             CpJunction.clear();
+            resetCpDist();
             synchronized (LOCK) {
                 lastNearToken = null;
                 lastNearPair = null;

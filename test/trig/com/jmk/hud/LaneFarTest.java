@@ -110,12 +110,12 @@ public final class LaneFarTest {
         Trig.reset(); P.clear(); Vals.set(null, SL, null, null, null, null);
         RawLanes.cur(route(0), 1);
         int n = run(lanes(27, 8));
-        check("the real 22:19:24 sequence: route lane index 0 received, 8 lanes of maneuver 27: no lanes (0)", n == 0);
+        check("the real 22:19:24 sequence: route lane index 0 received, 8 lanes of maneuver 27: held non-destructively (-1)", n == -1);
         check("  the log says held-far and 'held' for the raw line", log.contains("held-far") && log.contains("lanes=8 layout=a held"));
         n = run(lanes(9, 4));
-        check("the CARCODE29 shape (9, 0): no lanes (0)", n == 0 && log.contains("held-far"));
+        check("the CARCODE29 shape (9, 0): held non-destructively (-1)", n == -1 && log.contains("held-far"));
         n = run(lanes(4, 3));
-        check("the slot's index floor with cur 0: held too", n == 0);
+        check("the slot's index floor with cur 0: held too (-1)", n == -1);
         n = run(lanes(3, 3));
         check("one under the slot's index floor with cur 0: drawn", n == 3);
         n = run(lanes(1, 3));

@@ -33,14 +33,14 @@ trap 'rm -rf "$work"' EXIT
 java -jar "$jars/baksmali-2.5.2.jar" d -a 19 "$base" -o "$work/tree"
 # the classes of ours this variant recompiles (only those the table result has) and its Stock source
 case "$variant" in
-    gpm)         fam="Near LaneStale"; stock=gpm;;
+    gpm)         fam="Near CpDist LaneStale"; stock=gpm;;
     dipo-tbt)    fam="Keep"; stock=dipo-tbt;;
-    dipo-bridge) fam="Near LaneStale Keep EndLog RawLanes Resub"; stock=dipo-bridge;;
+    dipo-bridge) fam="Near CpDist LaneStale Keep EndLog RawLanes Resub"; stock=dipo-bridge;;
     *)           fam=""; stock="";;
 esac
 if [ "${JMK_PFIX_ONLY_ROUNDTRIP:-0}" = 1 ]; then fam=""; stock=""; fi
 if [ -n "$fam" ]; then
-    srcs=("$B/Bar.java" "$B/BarOut.java" "$B/Near.java" "$B/SpeedWindow.java" "$B/EvtLine.java" "$T/Turns.java" "$T/TurnsOut.java" "$C/Evt.java" "$C/Resub.java" "$C/RawLanes.java" "$C/Lanes.java"
+    srcs=("$B/Bar.java" "$B/BarOut.java" "$B/Near.java" "$B/CpDist.java" "$B/SpeedWindow.java" "$B/EvtLine.java" "$T/Turns.java" "$T/TurnsOut.java" "$C/Evt.java" "$C/Resub.java" "$C/RawLanes.java" "$C/Lanes.java"
           "$C/BtKeep.java" "$B/Guide.java" "$B/GuideKind.java" "$B/Trig.java" "$B/Word.java" "$B/LaneStale.java" "$B/Facility.java" "$B/Release.java" "$B/Vals.java" "$B/HudList.java" "$C/Idx.java"
           "$B/Words.java" "$B/Out.java" "$B/AaEnd.java" "$C/EndLog.java" "$C/Keep.java" "$C/TbtClear.java" "$C/TextLog.java" "$C/Callout.java" "$here/stock/$stock/com/jmk/hud/Stock.java")
     while IFS= read -r f; do srcs+=("$f"); done < <(find "$L" -name '*.java' | sort)
@@ -52,7 +52,7 @@ if [ -n "$fam" ]; then
     "$d8" --min-api 19 --release --lib "$platform" --classpath "$work/stub.jar" --output "$work" "$work/pfix.jar"
     java -jar "$jars/baksmali-2.5.2.jar" d -a 19 "$work/classes.dex" -o "$work/new"
     for f in $fam; do
-        [ -f "$work/tree/com/jmk/hud/$f.smali" ] || { echo "pfix.sh: the base build has no com/jmk/hud/$f (not a $variant table result)" >&2; exit 3; }
+        [ "$f" = "CpDist" ] || [ -f "$work/tree/com/jmk/hud/$f.smali" ] || { echo "pfix.sh: the base build has no com/jmk/hud/$f (not a $variant table result)" >&2; exit 3; }
         rm -f "$work/tree/com/jmk/hud/$f.smali" "$work/tree/com/jmk/hud/$f"\$*.smali
         cp "$work/new/com/jmk/hud/$f.smali" "$work/tree/com/jmk/hud/" && for g in "$work/new/com/jmk/hud/$f"\$*.smali; do [ -f "$g" ] && cp "$g" "$work/tree/com/jmk/hud/"; done
     done

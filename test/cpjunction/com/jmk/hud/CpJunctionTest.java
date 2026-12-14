@@ -357,10 +357,53 @@ public final class CpJunctionTest {
         hit("re-enabled select works", 10193, 10194, CpJunction.select(23, 3, r1n3));
     }
 
+    private static void testNaverAllThroughFallback() {
+        CpJunction.resetForTest();
+        // Field Naver Map CarPlay straight-arrow (0 deg) highway branch patterns
+        // DM=14 (KEEP_RIGHT): [no, rec, rec] (st=0,2,2 hl=-,0,0) -> PAST LEFT (10016, 10017)
+        hit("Naver DM=14 [no,rec,rec] -> PAST LEFT 10016/10017", 10016, 10017,
+                CpJunction.select(14, 3, new CpJunction.Lane[] { T(false), T(true), T(true) }));
+        // DM=14 (KEEP_RIGHT): [no, rec, rec, rec, rec] (st=0,2,2,2,2 hl=-,0,0,0,0) -> PAST LEFT (10016, 10017)
+        hit("Naver DM=14 [no,rec,rec,rec,rec] -> PAST LEFT 10016/10017", 10016, 10017,
+                CpJunction.select(14, 3, new CpJunction.Lane[] { T(false), T(true), T(true), T(true), T(true) }));
+        // DM=14 (KEEP_RIGHT): [no, no, rec] (st=0,0,2 hl=-,-,0) -> EXIT RIGHT (10193, 10194)
+        hit("Naver DM=14 [no,no,rec] -> EXIT RIGHT 10193/10194", 10193, 10194,
+                CpJunction.select(14, 3, new CpJunction.Lane[] { T(false), T(false), T(true) }));
+        // DM=14 (KEEP_RIGHT): [no, no, rec, rec] (st=0,0,2,2 hl=-,-,0,0) -> EXIT RIGHT e=2 (10320, 10322)
+        hit("Naver DM=14 [no,no,rec,rec] -> EXIT RIGHT 10320/10322", 10320, 10322,
+                CpJunction.select(14, 3, new CpJunction.Lane[] { T(false), T(false), T(true), T(true) }));
+        // DM=13 (KEEP_LEFT): [rec, rec, no] (st=2,2,0 hl=0,0,-) -> PAST RIGHT (10193, 10195)
+        hit("Naver DM=13 [rec,rec,no] -> PAST RIGHT 10193/10195", 10193, 10195,
+                CpJunction.select(13, 3, new CpJunction.Lane[] { T(true), T(true), T(false) }));
+        // DM=13 (KEEP_LEFT): [rec, rec, no, no] (st=2,2,0,0 hl=0,0,-,-) -> PAST RIGHT e=2 (10320, 10323)
+        hit("Naver DM=13 [rec,rec,no,no] -> PAST RIGHT 10320/10323", 10320, 10323,
+                CpJunction.select(13, 3, new CpJunction.Lane[] { T(true), T(true), T(false), T(false) }));
+        // DM=13 (KEEP_LEFT): [rec, no, no] -> EXIT LEFT (10016, 10018)
+        hit("Naver DM=13 [rec,no,no] -> EXIT LEFT 10016/10018", 10016, 10018,
+                CpJunction.select(13, 3, new CpJunction.Lane[] { T(true), T(false), T(false) }));
+        // DM=23 (HWY_OFF_RIGHT): [no, no, rec] -> EXIT RIGHT (10193, 10194)
+        hit("Naver DM=23 [no,no,rec] -> EXIT RIGHT 10193/10194", 10193, 10194,
+                CpJunction.select(23, 3, new CpJunction.Lane[] { T(false), T(false), T(true) }));
+        // Guards: generic 8/51, non-contiguous, all-rec, all-nonrec, wrong edge side are ALL rejected!
+        miss("Naver guard: generic OffRamp(8) all-through rejected", CpJunction.WHY_SHAPE,
+                CpJunction.select(8, 3, new CpJunction.Lane[] { T(false), T(false), T(true) }));
+        miss("Naver guard: generic ChangeHighway(51) all-through rejected", CpJunction.WHY_SHAPE,
+                CpJunction.select(51, 3, new CpJunction.Lane[] { T(false), T(false), T(true) }));
+        miss("Naver guard: interleaved [rec,no,rec] rejected", CpJunction.WHY_SHAPE,
+                CpJunction.select(14, 3, new CpJunction.Lane[] { T(true), T(false), T(true) }));
+        miss("Naver guard: all recommended [rec,rec,rec] rejected", CpJunction.WHY_SHAPE,
+                CpJunction.select(14, 3, new CpJunction.Lane[] { T(true), T(true), T(true) }));
+        miss("Naver guard: none recommended [no,no,no] rejected", CpJunction.WHY_SHAPE,
+                CpJunction.select(14, 3, new CpJunction.Lane[] { T(false), T(false), T(false) }));
+        miss("Naver guard: wrong edge side (DM=14 with left rec) rejected", CpJunction.WHY_SHAPE,
+                CpJunction.select(14, 3, new CpJunction.Lane[] { T(true), T(false), T(false) }));
+    }
+
     public static void main(String[] args) throws Exception {
         testPropNameLength();
         testLaneClassificationAndRecommend();
         testAllTenTemplates();
+        testNaverAllThroughFallback();
         testDistanceLinkAndStructuralGuards();
         testRuntimeLatchReevalAndEpoch();
         testStockNaviGuard();
