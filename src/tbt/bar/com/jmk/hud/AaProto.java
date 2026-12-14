@@ -10,15 +10,17 @@ import java.lang.reflect.Method;
  *  1. Wireless AAC-LC (serviceId 20 media / 21 guidance) across all 7 GalReceiver/GalConnectionSession
  *     lifecycle gates, latched at allocation time so mid-session property flips never cause null
  *     dereference or teardown leaks. Off-switch: persist.gen5w.hud.aac.off=1.
- *  2. WirelessExplorer.startRfcommNego single-pass guard: skips premature initSession(2) when
- *     getGpmStatus(false) <= 2. Off-switch: persist.gen5w.hud.rfcomm.off=1.
+ *  2. WirelessExplorer.startRfcommNego single-pass guard: opt-in only (default OFF).
+ *     Skipping initSession(2) on the main/handler thread leaves GalConnectionManager.mWirelessSession
+ *     null so subsequent Binder-thread IPPActionListener.connectPP() calls hit Handler() without a
+ *     Looper. Enable only via persist.gen5w.hud.rfcomm.on=1.
  *  3. WirelessExplorer.sendVersionRequestMessage v14 bug fix: selects the v15 builder branch
  *     (forward Major/Minor + 5 GHz channels) while global ro.protocol.version stays 14.
  *     Off-switch: persist.gen5w.hud.wver.off=1.
  */
 public final class AaProto {
     static final String P_AAC_OFF = "persist.gen5w.hud.aac.off";
-    static final String P_RFCOMM_OFF = "persist.gen5w.hud.rfcomm.off";
+    static final String P_RFCOMM_ON = "persist.gen5w.hud.rfcomm.on";
     static final String P_WVER_OFF = "persist.gen5w.hud.wver.off";
 
     static final int PROTO_15 = 15;
@@ -50,6 +52,10 @@ public final class AaProto {
     }
 
     static boolean isOff(String key) {
+        return "1".equals(readProp(key));
+    }
+
+    static boolean isOn(String key) {
         return "1".equals(readProp(key));
     }
 
@@ -90,12 +96,14 @@ public final class AaProto {
     }
 
     /**
-     * WirelessExplorer.startRfcommNego: when stock getGpmStatus(false) <= 2, returning 3 (> 2)
-     * skips the premature duplicate initSession(2) call for single-pass RFCOMM negotiation.
+     * WirelessExplorer.startRfcommNego: opt-in only (default OFF; persist.gen5w.hud.rfcomm.on=1).
+     * When enabled and stock getGpmStatus(false) <= 2, returning 3 (> 2) skips initSession(2).
+     * Default OFF preserves stock main/handler-thread initSession(2) so Binder-thread connectPP()
+     * never constructs GpmNaviTBTManager -> Handler() without a Looper.
      */
     public static int rfcommStatus(int stockStatus) {
         try {
-            if (!isOff(P_RFCOMM_OFF) && stockStatus <= 2) return 3;
+            if (isOn(P_RFCOMM_ON) && stockStatus <= 2) return 3;
             return stockStatus;
         } catch (Throwable t) {
             return stockStatus;

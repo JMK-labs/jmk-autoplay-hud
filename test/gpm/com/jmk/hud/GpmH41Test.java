@@ -108,7 +108,7 @@ public final class GpmH41Test {
             UsbFilter.P_E0_OFF,
             AaConn.P_NW_DPI_OFF,
             AaProto.P_AAC_OFF,
-            AaProto.P_RFCOMM_OFF,
+            AaProto.P_RFCOMM_ON,
             AaProto.P_WVER_OFF,
             PhoneKey.P_OFF
         };
@@ -202,18 +202,19 @@ public final class GpmH41Test {
         check("aac stock 15 stays 15", AaProto.aacVersion(15) == 15);
         check("aac stock 16 stays 16", AaProto.aacVersion(16) == 16);
 
-        // startRfcommNego status <= 2 single-pass
+        // startRfcommNego status <= 2 single-pass: opt-in only (default OFF to preserve main-thread initSession(2))
         P.clear();
-        check("rfcomm 0 -> 3", AaProto.rfcommStatus(0) == 3);
-        check("rfcomm 1 -> 3", AaProto.rfcommStatus(1) == 3);
-        check("rfcomm 2 -> 3", AaProto.rfcommStatus(2) == 3);
-        check("rfcomm 3 -> 3", AaProto.rfcommStatus(3) == 3);
-        check("rfcomm 4 -> 4", AaProto.rfcommStatus(4) == 4);
-        P.put(AaProto.P_RFCOMM_OFF, "1");
-        check("rfcomm off: 0 -> 0", AaProto.rfcommStatus(0) == 0);
-        check("rfcomm off: 1 -> 1", AaProto.rfcommStatus(1) == 1);
-        check("rfcomm off: 2 -> 2", AaProto.rfcommStatus(2) == 2);
-        check("rfcomm off: 3 -> 3", AaProto.rfcommStatus(3) == 3);
+        check("rfcomm default off: 0 -> 0", AaProto.rfcommStatus(0) == 0);
+        check("rfcomm default off: 1 -> 1", AaProto.rfcommStatus(1) == 1);
+        check("rfcomm default off: 2 -> 2", AaProto.rfcommStatus(2) == 2);
+        check("rfcomm default off: 3 -> 3", AaProto.rfcommStatus(3) == 3);
+        check("rfcomm default off: 4 -> 4", AaProto.rfcommStatus(4) == 4);
+        P.put(AaProto.P_RFCOMM_ON, "1");
+        check("rfcomm opt-in on: 0 -> 3", AaProto.rfcommStatus(0) == 3);
+        check("rfcomm opt-in on: 1 -> 3", AaProto.rfcommStatus(1) == 3);
+        check("rfcomm opt-in on: 2 -> 3", AaProto.rfcommStatus(2) == 3);
+        check("rfcomm opt-in on: 3 -> 3", AaProto.rfcommStatus(3) == 3);
+        check("rfcomm opt-in on: 4 -> 4", AaProto.rfcommStatus(4) == 4);
 
         // WirelessExplorer sendVersionRequestMessage v14 -> v15 branch
         P.clear();
