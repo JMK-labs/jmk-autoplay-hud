@@ -539,8 +539,8 @@ check "repair B: a repair that works on (its cpu time grows) runs past the stall
 export NEM_SLEEP=40 NEM_PROGRESS=1 JMK_REPAIR_STALL=30 JMK_REPAIR_CAP=4; bootid R10c; svc
 check "repair B: past the cap even while working: stopped, why=past the cap" bash -c "[ $(nrep) = 10 ] && grep -qx 'rc=stopped' '$HS/repair-last' && grep -q 'why=past the 4 s cap' '$OBR/jmk-autoplay-hud-repair-cut.json'"
 unset NEM_SLEEP NEM_TRAP NEM_PROGRESS JMK_REPAIR_STALL JMK_REPAIR_CAP
-mkdir -p "${RM%/*}"; printf 'pkg=jmk-autoplay-hud\ncause=stale:HKMC_GPM\nboot=old-boot-1\npid=1\nat=1\n' > "$RM"; export STALE_LINE=stale=none STALE_RC=0; bootid R11; svc
-check "repair B: a mark of an earlier boot (a power loss while it ran): dropped at the service start, reported" bash -c "[ ! -e '$RM' ] && grep -q '\"msg\":\"install: repair-cut\",\"detail\":\"cause=power was=stale:HKMC_GPM boot=old-boot-1\"' '$OBR/jmk-autoplay-hud-repair-cut-power.json'"
+mkdir -p "${RM%/*}"; printf 'pkg=jmk-autoplay-hud\ncause=stale:HKMC_GPM\nboot=OLDBOOT\npid=1\nat=1\n' > "$RM"; export STALE_LINE=stale=none STALE_RC=0; bootid R11; svc
+check "repair B: a mark of an earlier boot (a power loss while it ran): dropped at the service start, reported" bash -c "[ ! -e '$RM' ] && grep -q '\"msg\":\"install: repair-cut\",\"detail\":\"cause=power was=stale:HKMC_GPM boot=OLDBOOT\"' '$OBR/jmk-autoplay-hud-repair-cut-power.json'"
 export PORTS_RC=13 PORTS_LINE="ports=off:HKMC_GPM.odex"; bootid R12; post
 check "repair B: the postinstall's ports check never repairs (an install runs)" bash -c "[ $(nrep) = 10 ] && cat '$T'/data/nemesis/*.log '$HS'/*.log '$T'/data/local/tmp/jmk-autoplay-hud/*.log 2>/dev/null | grep -q 'is the boot service'"
 svc
