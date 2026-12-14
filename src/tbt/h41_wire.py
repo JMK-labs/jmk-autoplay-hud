@@ -105,7 +105,7 @@ def ndz_to_dex(dz_path, dex_path):
 
 def wire_gpm(smali_dir, new_smali_dir):
     copied = copy_smali_classes(new_smali_dir, smali_dir, (
-        'MainOwner', 'AaStopCleanup', 'HudF2Nul', 'Out', 'Turns', 'Near', 'CpDist', 'Release',
+        'MainOwner', 'AaStopCleanup', 'HudF2Nul', 'Out', 'Turns', 'Near', 'CpDist', 'Release', 'AaProto',
     ))
     print(f'  GPM copied smali: {copied}')
     f = Path(smali_dir) / 'com/google/android/projection/sink/navigation/GpmNaviTBTManager.smali'
@@ -755,6 +755,7 @@ def update_index():
 def main():
     with tempfile.TemporaryDirectory(prefix='h41-newsmali-') as ntd:
         java_files = [
+            HUD / 'src/tbt/bar/com/jmk/hud/AaProto.java',
             HUD / 'src/tbt/bar/com/jmk/hud/MainOwner.java',
             HUD / 'src/tbt/bar/com/jmk/hud/AaStopCleanup.java',
             HUD / 'src/tbt/bar/com/jmk/hud/Out.java',

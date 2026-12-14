@@ -331,31 +331,31 @@ check "blank flags: a wait flag 0 or not 1: the property empty (Out's 1000 ms)" 
 printf 'hud_aastep=0\nhud_aablank=0\nhud_aablank_wait3000=1\n' > "$T/data/nemesis/jmk-updates/flags"; echo boot-FF > "$T/proc/sys/kernel/random/boot_id"; svc
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "preuninstall: the step switches cleared too (the blank's two as well) and /data/property files removed" bash -c "grep -q 'persist.gen5w.hud.aastep.off=\$' '$T/props' && grep -q 'persist.gen5w.hud.aablank.off=\$' '$T/props' && grep -q 'persist.gen5w.hud.aablank.ms=\$' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.aastep.off' ] && [ ! -e '$T/data/property/persist.gen5w.hud.rulec.off' ]"
-# 0.6.8 (h41): 8 core server flags -> H41_FLAG_PROPS (7 default-ON kill-switches + 1 opt-in hud_f2nul)
+# 0.6.10 (h43): 10 core server flags -> H41_FLAG_PROPS (8 default-ON kill-switches + 2 opt-in hud_f2nul, hud_rfcomm)
 car h41f; post; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/nemesis/jmk-autoplay-hud"
-H41_OFF_PAIRS="hud_dipo_fb:persist.gen5w.hud.dipo.fb.off hud_dipo_c4:persist.gen5w.hud.dipo.c4.off hud_dipo_ur:persist.gen5w.hud.dipo.ur.off hud_dipo_au:persist.gen5w.hud.dipo.au.off hud_owner:persist.gen5w.hud.owner.off hud_restore:persist.gen5w.hud.restore.off hud_aastop:persist.gen5w.hud.aastop.off"
+H41_OFF_PAIRS="hud_dipo_fb:persist.gen5w.hud.dipo.fb.off hud_dipo_c4:persist.gen5w.hud.dipo.c4.off hud_dipo_ur:persist.gen5w.hud.dipo.ur.off hud_dipo_au:persist.gen5w.hud.dipo.au.off hud_owner:persist.gen5w.hud.owner.off hud_restore:persist.gen5w.hud.restore.off hud_aastop:persist.gen5w.hud.aastop.off hud_wver:persist.gen5w.hud.wver.off"
 echo boot-H41-0 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
-check "h41 flags: absent -> all 8 properties stay empty (7 default-ON kill-switches and opt-in hud_f2nul OFF)" bash -c "for p in persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off; do grep -q \"^\$p=1\$\" '$T/props' && exit 1; done; exit 0"
-# set all 7 kill-switches=0 and hud_f2nul=0 in FLAGS
-printf 'hud_dipo_fb=0\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_f2nul=0\nhud_owner=0\nhud_restore=0\nhud_aastop=0\n' > "$T/data/nemesis/jmk-updates/flags"
+check "h41 flags: absent -> all 10 properties stay empty (8 default-ON kill-switches and opt-in hud_f2nul/hud_rfcomm OFF)" bash -c "for p in persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off persist.gen5w.hud.rfcomm.on persist.gen5w.hud.wver.off; do grep -q \"^\$p=1\$\" '$T/props' && exit 1; done; exit 0"
+# set all 8 kill-switches=0 and opt-ins=0 in FLAGS
+printf 'hud_dipo_fb=0\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_f2nul=0\nhud_owner=0\nhud_restore=0\nhud_aastop=0\nhud_rfcomm=0\nhud_wver=0\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-H41-1 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 for pair in $H41_OFF_PAIRS; do
     fn=${pair%%:*}; pn=${pair#*:}
     check "h41 flags: $fn=0 -> $pn=1" bash -c "grep -qx '$pn=1' '$T/props' && [ -f '$T/data/property/$pn' ]"
 done
-check "h41 flags: hud_f2nul=0 -> persist.gen5w.hud.f2nul.on stays empty (opt-in OFF)" bash -c "! grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.f2nul.on' ]"
-# set all 7 kill-switches=1 (clears *.off and removes /data/property) and hud_f2nul=1 (opt-in ON)
-printf 'hud_dipo_fb=1\nhud_dipo_c4=1\nhud_dipo_ur=1\nhud_dipo_au=1\nhud_f2nul=1\nhud_owner=1\nhud_restore=1\nhud_aastop=1\n' > "$T/data/nemesis/jmk-updates/flags"
+check "h41 flags: hud_f2nul=0/hud_rfcomm=0 -> opt-in props stay empty" bash -c "! grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.f2nul.on' ] && ! grep -qx 'persist.gen5w.hud.rfcomm.on=1' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.rfcomm.on' ]"
+# set all 8 kill-switches=1 (clears *.off and removes /data/property) and opt-ins=1 (ON)
+printf 'hud_dipo_fb=1\nhud_dipo_c4=1\nhud_dipo_ur=1\nhud_dipo_au=1\nhud_f2nul=1\nhud_owner=1\nhud_restore=1\nhud_aastop=1\nhud_rfcomm=1\nhud_wver=1\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-H41-2 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 for pair in $H41_OFF_PAIRS; do
     fn=${pair%%:*}; pn=${pair#*:}
     check "h41 flags: $fn=1 -> $pn cleared and /data/property removed" bash -c "grep -qx '$pn=' '$T/props' && [ ! -e '$T/data/property/$pn' ]"
 done
-check "h41 flags: hud_f2nul=1 -> persist.gen5w.hud.f2nul.on=1 (opt-in ON)" bash -c "grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.f2nul.on' ]"
-# absent from both files clears hud_f2nul.on back to default OFF and removes /data/property
+check "h41 flags: hud_f2nul=1/hud_rfcomm=1 -> opt-in props=1" bash -c "grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.f2nul.on' ] && grep -qx 'persist.gen5w.hud.rfcomm.on=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.rfcomm.on' ]"
+# absent from both files clears opt-ins back to default OFF and removes /data/property
 : > "$T/data/nemesis/jmk-updates/flags"
 echo boot-H41-3 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
-check "h41 flags: hud_f2nul absent -> persist.gen5w.hud.f2nul.on cleared and /data/property removed" bash -c "grep -qx 'persist.gen5w.hud.f2nul.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.f2nul.on' ]"
+check "h41 flags: opt-ins absent -> cleared and /data/property removed" bash -c "grep -qx 'persist.gen5w.hud.f2nul.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.f2nul.on' ] && grep -qx 'persist.gen5w.hud.rfcomm.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.rfcomm.on' ]"
 # set all 7 kill-switches=0 then absent -> cleared and /data/property removed
 printf 'hud_dipo_fb=0\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_owner=0\nhud_restore=0\nhud_aastop=0\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-H41-4 > "$T/proc/sys/kernel/random/boot_id"; svc
