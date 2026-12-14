@@ -85,7 +85,7 @@ check "the shipped lpatch's usage lists its commands (check apply md5 delta zipa
 used=$(grep -hoE '"\$(LPATCH|REAL_LPATCH)" [a-z]+' "$here/../package/tools/hud-step" "$here/../package/scripts/"*.sh | sed 's/.* //' | sort -u)
 bad=; for w in $used; do case " $allowed " in *" $w "*) ;; *) bad="$bad $w" ;; esac; done
 check "every lpatch command the scripts call is one the shipped ARM build has" test -z "$bad"; [ -z "$bad" ] || echo "      not in the shipped usage:$bad"
-# the migration's preflight: AutoPlay present and >= 1.3.3 (0.6.8's pair, h40), decided before any restore or uninstall; writes nothing
+# the migration's preflight: AutoPlay present and >= 1.3.4 (0.6.9's pair, h42), decided before any restore or uninstall; writes nothing
 pf() {   # pf <pkg-list text> [installed NEMESIS.data version]: OUT, RC
     car pf A 1.17.1; rm -rf "$T/data/nemesis/apps/jmk-autoplay"
     export PL=$1
@@ -103,7 +103,7 @@ N
 }
 for PF_SH in sh $(command -v mksh); do
     s=${PF_SH##*/}
-    pf "usb-handler|USB|1|service|1.17.1|x"; check "preflight($s): AutoPlay absent -> refused, one line" test "$RC" = 1 -a "$OUT" != "${OUT#Wireless AutoPlay 1.3.3 이상이 먼저 필요합니다}"
+    pf "usb-handler|USB|1|service|1.17.1|x"; check "preflight($s): AutoPlay absent -> refused, one line" test "$RC" = 1 -a "$OUT" != "${OUT#Wireless AutoPlay 1.3.4 이상이 먼저 필요합니다}"
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.5.9|x"; check "preflight($s): 0.5.9 -> refused" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.11|x"; check "preflight($s): 0.6.11 -> refused" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.12|x"; check "preflight($s): 0.6.12 -> refused (no h19 set)" test "$RC" = 1
@@ -111,18 +111,18 @@ for PF_SH in sh $(command -v mksh); do
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.15|x"; check "preflight($s): 0.6.15 -> refused (it carries the h19 set only)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.17|x"; check "preflight($s): 0.6.17 -> refused" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.17|x"; check "preflight($s): the LAST line of a refusal is the sentence (MAP shows it)" test "${OUT##*
-}" = "Wireless AutoPlay 1.3.3 이상이 먼저 필요합니다 (jmk-autoplay 0.6.17 is older than 1.3.3)"
+}" = "Wireless AutoPlay 1.3.4 이상이 먼저 필요합니다 (jmk-autoplay 0.6.17 is older than 1.3.4)"
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.18|x"; check "preflight($s): 0.6.18 -> refused (it carries the sets up to h24, not this package's h26)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.19|x"; check "preflight($s): 0.6.19 -> refused (below 1.0.0)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.99.9|x"; check "preflight($s): 0.99.9 -> refused" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.10.0|x"; check "preflight($s): 0.10.0 -> refused (numeric compare, not text)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.0.0|x"; check "preflight($s): 1.0.0 -> refused (0.6.0: no h27 set)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.0.1|x"; check "preflight($s): 1.0.1 -> refused" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.3|x"; check "preflight($s): 1.3.3 -> go on (it carries h40: 0.6.8's pair)" test "$RC" = 0
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.2|x"; check "preflight($s): 1.3.2 -> refused (= 1.3.2.0: it carries up to h39, not h40)" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.2.9|x"; check "preflight($s): 1.3.2.9 -> refused (four parts, under 1.3.3)" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.3|x"; check "preflight($s): 1.3.3 -> go on (the third part decides first)" test "$RC" = 0
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.3.10|x"; check "preflight($s): 1.3.3.10 -> go on (numeric fourth part)" test "$RC" = 0
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.4|x"; check "preflight($s): 1.3.4 -> go on (it carries h42: 0.6.9's pair)" test "$RC" = 0
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.3|x"; check "preflight($s): 1.3.3 -> refused (= 1.3.3.0: it carries up to h41, not h42)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.3.9|x"; check "preflight($s): 1.3.3.9 -> refused (four parts, under 1.3.4)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.4|x"; check "preflight($s): 1.3.4 -> go on (the third part decides first)" test "$RC" = 0
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.4.10|x"; check "preflight($s): 1.3.4.10 -> go on (numeric fourth part)" test "$RC" = 0
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.0|x"; check "preflight($s): 1.3.0 -> refused (it carries h35, not this package's h36)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.2.9|x"; check "preflight($s): 1.2.9 -> refused (it carries h34, not this package's h35)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.2.5|x"; check "preflight($s): 1.2.5 -> refused (void, never published; no job.lock check in its repair guard)" test "$RC" = 1
@@ -137,8 +137,8 @@ for PF_SH in sh $(command -v mksh); do
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3|x"; check "preflight($s): 1.3 -> refused (= 1.3.0, under 1.3.1)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application||x"; check "preflight($s): no version in the list -> refused" test "$RC" = 1
     pf "" 0.6.11; check "preflight($s): no list, installed NEMESIS.data 0.6.11 -> refused" test "$RC" = 1
-    pf "" 1.3.3; check "preflight($s): no list, installed NEMESIS.data 1.3.3 -> go on" test "$RC" = 0
-    pf "" 1.3.2; check "preflight($s): no list, installed NEMESIS.data 1.3.2 -> refused" test "$RC" = 1
+    pf "" 1.3.4; check "preflight($s): no list, installed NEMESIS.data 1.3.4 -> go on" test "$RC" = 0
+    pf "" 1.3.3; check "preflight($s): no list, installed NEMESIS.data 1.3.3 -> refused" test "$RC" = 1
     pf "" ; check "preflight($s): no list and no package -> refused" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.5.0|x"; check "preflight($s): touches nothing" test "$WROTE" = 0
 done
@@ -147,13 +147,13 @@ PF_SH=sh; s=sh
 nem() {   # nem <version> <livepatch status>: the nemesis stub of pf() with a version and a status
     cat > "$T/system/xbin/nemesis" <<N
 #!/bin/sh
-case "\$1" in pkg-list) echo "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.3|x" ;; version) echo "NEMESIS $1" ;; livepatch) echo "$2" ;; esac
+case "\$1" in pkg-list) echo "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.4|x" ;; version) echo "NEMESIS $1" ;; livepatch) echo "$2" ;; esac
 N
     chmod +x "$T/system/xbin/nemesis"
 }
-pfx() {   # pfx <nemesis version> <livepatch status> [extra package dirs...]: pf() with AutoPlay 1.3.3 and the stub above, the extra dirs under apps/
+pfx() {   # pfx <nemesis version> <livepatch status> [extra package dirs...]: pf() with AutoPlay 1.3.4 and the stub above, the extra dirs under apps/
     local nv=$1 ls=$2; shift 2
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.3|x"
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.4|x"
     mkdir -p "$T/data/nemesis/apps/jmk-autoplay"; for d in "$@"; do mkdir -p "$T/data/nemesis/apps/$d"; done
     nem "$nv" "$ls"
     OUT=$(cd "$PK" && JMK_LEGACY_VER=$LEGACY_VER JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims sh ./scripts/preflight.sh 2>&1); RC=$?
@@ -215,10 +215,10 @@ check "  the line before it has the category and the hud-ask text" test "$(echo 
 pfx 1.17.1 "wrapper=1 safe=1
 /system/app/HKMC_GPM.odex mounted"; check "preflight: safe mode: the last line is the sentence, the detail is one line" test "$(echo "$OUT" | tail -1 | grep -c 'safe mode is on')" = 1 -a "$(echo "$OUT" | grep -c 'HKMC_GPM')" = 0
 cp "$WORK/hud-step.real" "$PK/tools/hud-step"
-check "migrate.meta names the preflight; depends carries the same floor" bash -c "grep -q '^preflight=scripts/preflight.sh' '$here/../package/migrate.meta.in' && grep -q '^depends=\"jmk-autoplay@>=1.3.3,' '$here/../package/NEMESIS.data.in'"
+check "migrate.meta names the preflight; depends carries the same floor" bash -c "grep -q '^preflight=scripts/preflight.sh' '$here/../package/migrate.meta.in' && grep -q '^depends=\"jmk-autoplay@>=1.3.4,' '$here/../package/NEMESIS.data.in'"
 # NEMESIS refuses the install when a depends item is missing, before any hook or LivePatch step: the order in NEMESIS's own install code (JMK_NEMESIS_SRC = its native/ dir)
 dep=$(grep -E '^depends=' "$here/../package/NEMESIS.data.in")
-check "depends names jmk-autoplay as a plain (needed) item, at 1.3.3 or newer" test -n "$(echo "$dep" | tr ',"' '\n\n' | grep -x 'jmk-autoplay@>=1.3.3')"
+check "depends names jmk-autoplay as a plain (needed) item, at 1.3.4 or newer" test -n "$(echo "$dep" | tr ',"' '\n\n' | grep -x 'jmk-autoplay@>=1.3.4')"
 if [ -f "${JMK_NEMESIS_SRC:-/nonexistent}/pkg.c" ]; then
     order=$(python3 - "$JMK_NEMESIS_SRC/pkg.c" <<'PY'
 import re, sys

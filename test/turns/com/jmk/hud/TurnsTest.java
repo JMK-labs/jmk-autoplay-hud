@@ -42,10 +42,10 @@ public final class TurnsTest {
     static final int[][] AA_FAR = {
         { 7, R, 173, 66 }, { 7, L, 174, 71 }, { 7, NONE, 172, 65 },          // ON_RAMP (0.3.22: by the near layout's direction 45 / 315 / 0)
         { 8, R, 81, 164 }, { 8, L, 82, 165 }, { 8, NONE, 86, 163 },           // OFF_RAMP
-        { 9, R, 173, 66 }, { 9, L, 174, 71 },                                 // FORK (0.3.22: 22.5 / 337.5 degrees: the slight arrows)
+        { 9, R, 173, 66 }, { 9, L, 174, 71 }, { 9, NONE, 0, 65 }, { 9, NONE, 70, 65 }, { 9, NONE, 173, 65 }, { 9, NONE, 174, 65 }, // FORK (0.3.22: slight arrows; 0.6.9 P2: side=3 UNSPECIFIED -> 65 even with stale 173/174)
         { 16, NONE, 176, 176 },                                               // FERRY_BOAT
         { 3, R, 66, 66 }, { 3, L, 71, 71 }, { 4, R, 67, 67 }, { 4, L, 70, 70 }, { 5, R, 68, 68 }, { 5, L, 69, 69 },
-        { 2, NONE, 65, 65 }, { 14, NONE, 65, 65 }, { 10, NONE, 65, 65 }, { 6, L, 72, 72 }, { 6, R, 73, 73 },
+        { 2, NONE, 65, 65 }, { 14, NONE, 65, 65 }, { 10, NONE, 65, 65 }, { 10, R, 65, 66 }, { 10, L, 65, 71 }, { 10, R, 173, 66 }, { 10, L, 174, 71 }, { 10, R, 81, 81 }, { 6, L, 72, 72 }, { 6, R, 73, 73 },
         { 13, R, 99, 99 }, { 12, R, 32, 32 }, { 19, NONE, 112, 112 },
         { 7, R, 81, 81 }, { 8, R, 173, 173 },                                 // a number of the other ramp kind: left alone
     };
@@ -62,7 +62,7 @@ public final class TurnsTest {
         { 4, R, 13, 90, -1, 0, 0 }, { 4, L, 13, 270, -1, 0, 0 },
         { 5, R, 13, 135, -1, 0, 0 }, { 5, L, 13, 225, -1, 0, 0 },
         { 2, R, 13, 90, -1, 0, 0 }, { 2, L, 13, 270, -1, 0, 0 }, { 2, NONE, 13, 0, -1, 0, 0 },
-        { 14, NONE, 13, 0, -1, 0, 0 }, { 10, NONE, 13, 0, -1, 0, 0 },
+        { 14, NONE, 13, 0, -1, 0, 0 }, { 10, NONE, 13, 0, -1, 0, 0 }, { 10, R, -1, 0, 13, 450, 0 }, { 10, L, -1, 0, 13, 3150, 0 },
         { 6, L, 31, 270, -1, 0, 0 }, { 6, R, 31, 90, -1, 0, 0 },
         { 8, R, 17, 90, -1, 0, 0 }, { 8, L, 18, 270, -1, 0, 0 }, { 8, NONE, -1, 0, -1, 0, 0 },
         { 12, R, 32, 0, -1, 0, 0 }, { 13, L, 33, 0, -1, 0, 0 }, { 16, NONE, -1, 0, -1, 0, 0 }, { 19, NONE, 112, 0, -1, 0, 0 },
@@ -197,7 +197,7 @@ public final class TurnsTest {
         // ---------------------------------------------------------------- Android Auto, far
         for (int[] r : AA_FAR) {
             eq("aa far ev " + r[0] + " side " + r[1] + " before " + r[2], r[3], Turns.aaFar(r[0], r[1], r[2]));
-            boolean angle = (r[0] == 7 || r[0] == 9) && r[3] != r[2];   // 0.3.22: on-ramp and fork follow the near layout's direction
+            boolean angle = (r[0] == 7 || r[0] == 9 || r[0] == 10) && r[3] != r[2];   // 0.3.22 / 0.6.9: on-ramp, fork and merge L/R follow the near layout's direction
             boolean ramp = r[0] == 8 && r[3] != r[2];
             str("aa far rule ev " + r[0] + " icon " + r[3], angle ? "near-angle" : ramp ? "stock" : "leafia", Turns.aaFarRule(r[0], r[3]));
         }
@@ -228,6 +228,7 @@ public final class TurnsTest {
         is("aa dir: no result keeps the far direction", Turns.aaDir(null, 30f) == 30f);
         str("aa near rule ours on-ramp", "near-onramp", Turns.aaNearRule(7, true));
         str("aa near rule ours fork", "near-fork", Turns.aaNearRule(9, true));
+        str("aa near rule ours merge", "near-merge", Turns.aaNearRule(10, true));
         str("aa near rule Leafia's", "leafia", Turns.aaNearRule(4, false));
         // 0.6.3: the roundabout near layout is 32 (counter-clockwise) whatever side the phone gives
         for (int ev = 12; ev <= 13; ev++) {

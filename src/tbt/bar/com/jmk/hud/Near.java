@@ -157,6 +157,8 @@ public final class Near {
         /** the turn put off once */
         boolean putOff;
         int putOffIndex, putOffType;
+        /** 0.6.9: true when the previous update used a CpDist restored distance (so release clears hysteresis) */
+        boolean restoredActive;
 
         void forget() {
             keyed = false;
@@ -166,6 +168,7 @@ public final class Near {
             jump = -1;
             rose = false;
             putOff = false;
+            restoredActive = false;
         }
     }
 
@@ -207,18 +210,36 @@ public final class Near {
             }
             if (facts[5] != ROUTE_SET) {   // arrived, loading, locating, rerouting, proceed to route: a new start
                 s.forget();
+                CpDist.onRouteReset();
                 Trig.curReset();   // 0.3.8: the current lane index belongs to the route that ended
                 HudList.reset();   // 0.3.20
                 Guide.end();
                 return meters;
             }
+            int idx = index(c);
+            if (meters >= 0) {
+                CpDist.onDirectMeters(idx, meters);
+                s.restoredActive = false;
+            } else {
+                int restored = CpDist.resolve(idx, facts[0]);
+                if (restored >= 0) {
+                    meters = restored;
+                    s.restoredActive = true;
+                } else {
+                    if (s.restoredActive) {
+                        s.on[0] = false;
+                        s.jump = -1;
+                        s.restoredActive = false;
+                    }
+                    HudList.dist(meters);   // 0.3.20: this update's distance (-1: none) for the HUD list frame
+                    Out.metres(meters);     // 0.3.21: the frame record
+                    return meters;          // no distance in this update: Leafia's far layout, nothing learnt
+                }
+            }
             HudList.dist(meters);   // 0.3.20: this update's distance (-1: none) for the HUD list frame
             Out.metres(meters);     // 0.3.21: the frame record
-            if (meters < 0) return meters;   // no distance in this update: Leafia's far layout, nothing learnt
-            int r = cpTake(s, index(c), facts[0], meters, now());
+            int r = cpTake(s, idx, facts[0], meters, now());
             Bar.note(r, curD);
-            int idx = -1;
-            try { idx = index(c); } catch (Throwable x) { idx = -1; }
             LaneStale.maneuver(idx);   // 0.3.10: the current maneuver moved on: a lane picture of an earlier maneuver is cleared if no lane message follows within 1 s
             Guide.cp(facts, r, meters, idx);   // 0.3.6: the next turn for the MAP menu's tile (a log line); 0.3.8: the raw metres and the maneuver index go to the capture triggers
             return r;
@@ -271,10 +292,25 @@ public final class Near {
         try {
             Cp s = CP.get(c);
             if (s != null) s.forget();
+            CpDist.reset();
             Trig.curReset();
             HudList.reset();   // 0.3.20
         } catch (Throwable t) {
             Trig.err("near-forget", t);
+        }
+    }
+
+    /** 0.6.9: route ended via 0x5201 state != 1 or Evt.end without e/c.ad(): forget all tracked Cp states, curLane, CpDist, HudList. */
+    public static synchronized void cpReset() {
+        try {
+            for (Cp s : CP.values()) {
+                if (s != null) s.forget();
+            }
+            CpDist.onRouteReset();
+            Trig.curReset();
+            HudList.reset();
+        } catch (Throwable t) {
+            Trig.err("near-reset", t);
         }
     }
 }

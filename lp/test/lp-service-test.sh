@@ -310,12 +310,12 @@ check "step flags: a value that is not 0 or 1 is no flag (on)" bash -c "grep -q 
 # the first of hud_aablank_wait0 / 500 / 2000 / 3000 that is on -> aablank.ms (none: empty = Out's 1000 ms)
 printf 'hud_aablank=0\nhud_aablank_wait500=1\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-G1 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
-check "rule C's passed series OFF by default (no hud_rulec flag -> rulec.off=1, <=31B)" grep -q 'persist.gen5w.hud.rulec.off=1$' "$T/props"
+check "rule C's passed series ON by default (no hud_rulec flag -> rulec.off cleared, <=31B)" bash -c "! grep -q 'persist.gen5w.hud.rulec.off=1\$' '$T/props'"
 check "  setprop shim rejects >31B property name (negative control)" bash -c ". '$WORK/shims'; JMK_HUD_TEST_ROOT='$T' setprop persist.gen5w.hud.rulec.pass.off 1 2>/dev/null && exit 1 || exit 0"
-printf 'hud_rulec=1\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; echo boot-G1r > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
-check "  hud_rulec=1 (a test car's own file) -> rulec.off cleared (on) and /data/property file removed" bash -c "grep -q 'persist.gen5w.hud.rulec.off=\$' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.rulec.off' ]"
-printf 'hud_rulec=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; echo boot-G1s > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
-check "  hud_rulec=0 -> off again" grep -q 'persist.gen5w.hud.rulec.off=1$' "$T/props"
+printf 'hud_rulec=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; echo boot-G1r > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "  hud_rulec=0 (kill switch) -> rulec.off=1" grep -q 'persist.gen5w.hud.rulec.off=1$' "$T/props"
+printf 'hud_rulec=1\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; echo boot-G1s > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "  hud_rulec=1 -> rulec.off cleared (on again) and /data/property file removed" bash -c "grep -q 'persist.gen5w.hud.rulec.off=\$' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.rulec.off' ]"
 rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 check "blank flags: hud_aablank=0 -> aablank.off=1, hud_aablank_wait500=1 -> aablank.ms=500" bash -c "grep -q 'persist.gen5w.hud.aablank.off=1' '$T/props' && grep -q 'persist.gen5w.hud.aablank.ms=500' '$T/props'"
 printf 'hud_aablank_wait2000=1\nhud_aablank_wait0=1\n' > "$T/data/nemesis/jmk-updates/flags"
@@ -331,6 +331,76 @@ check "blank flags: a wait flag 0 or not 1: the property empty (Out's 1000 ms)" 
 printf 'hud_aastep=0\nhud_aablank=0\nhud_aablank_wait3000=1\n' > "$T/data/nemesis/jmk-updates/flags"; echo boot-FF > "$T/proc/sys/kernel/random/boot_id"; svc
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "preuninstall: the step switches cleared too (the blank's two as well) and /data/property files removed" bash -c "grep -q 'persist.gen5w.hud.aastep.off=\$' '$T/props' && grep -q 'persist.gen5w.hud.aablank.off=\$' '$T/props' && grep -q 'persist.gen5w.hud.aablank.ms=\$' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.aastep.off' ] && [ ! -e '$T/data/property/persist.gen5w.hud.rulec.off' ]"
+# 0.6.8 (h41): 8 core server flags -> H41_FLAG_PROPS (7 default-ON kill-switches + 1 opt-in hud_f2nul)
+car h41f; post; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/nemesis/jmk-autoplay-hud"
+H41_OFF_PAIRS="hud_dipo_fb:persist.gen5w.hud.dipo.fb.off hud_dipo_c4:persist.gen5w.hud.dipo.c4.off hud_dipo_ur:persist.gen5w.hud.dipo.ur.off hud_dipo_au:persist.gen5w.hud.dipo.au.off hud_owner:persist.gen5w.hud.owner.off hud_restore:persist.gen5w.hud.restore.off hud_aastop:persist.gen5w.hud.aastop.off"
+echo boot-H41-0 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "h41 flags: absent -> all 8 properties stay empty (7 default-ON kill-switches and opt-in hud_f2nul OFF)" bash -c "for p in persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off; do grep -q \"^\$p=1\$\" '$T/props' && exit 1; done; exit 0"
+# set all 7 kill-switches=0 and hud_f2nul=0 in FLAGS
+printf 'hud_dipo_fb=0\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_f2nul=0\nhud_owner=0\nhud_restore=0\nhud_aastop=0\n' > "$T/data/nemesis/jmk-updates/flags"
+echo boot-H41-1 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+for pair in $H41_OFF_PAIRS; do
+    fn=${pair%%:*}; pn=${pair#*:}
+    check "h41 flags: $fn=0 -> $pn=1" bash -c "grep -qx '$pn=1' '$T/props' && [ -f '$T/data/property/$pn' ]"
+done
+check "h41 flags: hud_f2nul=0 -> persist.gen5w.hud.f2nul.on stays empty (opt-in OFF)" bash -c "! grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.f2nul.on' ]"
+# set all 7 kill-switches=1 (clears *.off and removes /data/property) and hud_f2nul=1 (opt-in ON)
+printf 'hud_dipo_fb=1\nhud_dipo_c4=1\nhud_dipo_ur=1\nhud_dipo_au=1\nhud_f2nul=1\nhud_owner=1\nhud_restore=1\nhud_aastop=1\n' > "$T/data/nemesis/jmk-updates/flags"
+echo boot-H41-2 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+for pair in $H41_OFF_PAIRS; do
+    fn=${pair%%:*}; pn=${pair#*:}
+    check "h41 flags: $fn=1 -> $pn cleared and /data/property removed" bash -c "grep -qx '$pn=' '$T/props' && [ ! -e '$T/data/property/$pn' ]"
+done
+check "h41 flags: hud_f2nul=1 -> persist.gen5w.hud.f2nul.on=1 (opt-in ON)" bash -c "grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.f2nul.on' ]"
+# absent from both files clears hud_f2nul.on back to default OFF and removes /data/property
+: > "$T/data/nemesis/jmk-updates/flags"
+echo boot-H41-3 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
+check "h41 flags: hud_f2nul absent -> persist.gen5w.hud.f2nul.on cleared and /data/property removed" bash -c "grep -qx 'persist.gen5w.hud.f2nul.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.f2nul.on' ]"
+# set all 7 kill-switches=0 then absent -> cleared and /data/property removed
+printf 'hud_dipo_fb=0\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_owner=0\nhud_restore=0\nhud_aastop=0\n' > "$T/data/nemesis/jmk-updates/flags"
+echo boot-H41-4 > "$T/proc/sys/kernel/random/boot_id"; svc
+rm -f "$T/data/nemesis/jmk-updates/flags"
+echo boot-H41-5 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "h41 flags: absent after =0 clears all 7 kill-switches and removes /data/property files" bash -c "for p in persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off; do grep -qx \"\$p=\" '$T/props' && [ ! -e '$T/data/property/'\"\$p\" ] || exit 1; done"
+# flags-override beats FLAGS in both directions (enabling off-switch / opt-in, and clearing them)
+printf 'hud_dipo_fb=1\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_f2nul=0\nhud_owner=1\nhud_restore=0\nhud_aastop=0\n' > "$T/data/nemesis/jmk-updates/flags"
+printf 'hud_dipo_fb=0\nhud_dipo_c4=1\nhud_dipo_ur=1\nhud_dipo_au=1\nhud_f2nul=1\nhud_owner=0\nhud_restore=1\nhud_aastop=1\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
+echo boot-H41-6 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "h41 flags: flags-override beats FLAGS (sets fb/owner off and f2nul on; keeps c4/ur/au/restore/aastop cleared)" bash -c "grep -qx 'persist.gen5w.hud.dipo.fb.off=1' '$T/props' && grep -qx 'persist.gen5w.hud.owner.off=1' '$T/props' && grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props' && ! grep -qx 'persist.gen5w.hud.dipo.c4.off=1' '$T/props' && ! grep -qx 'persist.gen5w.hud.dipo.ur.off=1' '$T/props' && ! grep -qx 'persist.gen5w.hud.dipo.au.off=1' '$T/props' && ! grep -qx 'persist.gen5w.hud.restore.off=1' '$T/props' && ! grep -qx 'persist.gen5w.hud.aastop.off=1' '$T/props'"
+# flags-override clears hud_f2nul even when FLAGS has hud_f2nul=1
+printf 'hud_f2nul=1\n' > "$T/data/nemesis/jmk-updates/flags"
+printf 'hud_f2nul=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
+echo boot-H41-7 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "h41 flags: flags-override hud_f2nul=0 beats FLAGS hud_f2nul=1 and removes /data/property" bash -c "grep -qx 'persist.gen5w.hud.f2nul.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.f2nul.on' ]"
+rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"
+# invalid values treated as absent (default)
+printf 'hud_dipo_fb=x\nhud_f2nul=yes\n' > "$T/data/nemesis/jmk-updates/flags"
+echo boot-H41-8 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "h41 flags: non-0/1 values treated as absent (default)" bash -c "! grep -qx 'persist.gen5w.hud.dipo.fb.off=1' '$T/props' && ! grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props'"
+# apply_config signature ($sig) detects live changes in FLAGS without force (5s loop)
+rm -f "$T/data/nemesis/jmk-updates/flags" "$T/data/nemesis/jmk-autoplay-hud/flags-override"
+check "h41 flags: apply_config without force detects FLAGS edits via sig (set and clear)" bash -c "
+    JMK_HUD_TEST_ROOT='$T' JMK_LR_SHIMS='$WORK/shims' JMK_HUD_PKG='$P' sh -c '
+        . \"\$JMK_HUD_PKG/scripts/lp-common.sh\"
+        . \"\$JMK_HUD_PKG/scripts/lp-settings.sh\"
+        apply_config p1
+        printf \"hud_dipo_ur=0\nhud_f2nul=1\n\" > \"\$FLAGS\"
+        apply_config p1
+        [ \"\$(getprop persist.gen5w.hud.dipo.ur.off)\" = 1 ] || exit 1
+        [ \"\$(getprop persist.gen5w.hud.f2nul.on)\" = 1 ] || exit 2
+        : > \"\$FLAGS\"
+        apply_config p1
+        [ -z \"\$(getprop persist.gen5w.hud.dipo.ur.off)\" ] && [ ! -e \"\$R/data/property/persist.gen5w.hud.dipo.ur.off\" ] || exit 3
+        [ -z \"\$(getprop persist.gen5w.hud.f2nul.on)\" ] && [ ! -e \"\$R/data/property/persist.gen5w.hud.f2nul.on\" ] || exit 4
+    '
+"
+# unbridged local H41_PROPS stay untouched by apply_config; all H41_PROPS cleared on real uninstall
+( . "$WORK/shims"; JMK_HUD_TEST_ROOT="$T" setprop persist.gen5w.hud.distkm.off 1 )
+printf 'hud_dipo_fb=0\nhud_f2nul=1\nhud_aastop=0\n' > "$T/data/nemesis/jmk-updates/flags"
+echo boot-H41-9 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "h41 flags: unbridged local switch (distkm.off) stays untouched by apply_config" grep -qx 'persist.gen5w.hud.distkm.off=1' "$T/props"
+(cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
+check "h41 flags: preuninstall clears all h41 switches and removes /data/property files" bash -c "for p in persist.gen5w.hud.distkm.off persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.aastop.off; do grep -qx \"\$p=\" '$T/props' && [ ! -e '$T/data/property/'\"\$p\" ] || exit 1; done"
 # leftovers of older versions: removed once by the postinstall; current state, the menu's config, the stock copies and the lane logs stay
 car lo; S=$T/data/nemesis/jmk-autoplay-hud; mkdir -p "$S/auto/built" "$S/build" "$T/data/nemesis/backups/jmk-autoplay-hud" "$T/data/nemesis/backups/jmk-autoplay-hud.stock" \
     "$T/data/local/tmp/jmk-hud-step.123/ad" "$T/data/local/tmp/jmk-autoplay-hud.restore.77" "$T/data/dalvik-cache" "$T/system/app" "$T/data/data/com.mnsoft.navi/files"
@@ -469,8 +539,8 @@ check "repair B: a repair that works on (its cpu time grows) runs past the stall
 export NEM_SLEEP=40 NEM_PROGRESS=1 JMK_REPAIR_STALL=30 JMK_REPAIR_CAP=4; bootid R10c; svc
 check "repair B: past the cap even while working: stopped, why=past the cap" bash -c "[ $(nrep) = 10 ] && grep -qx 'rc=stopped' '$HS/repair-last' && grep -q 'why=past the 4 s cap' '$OBR/jmk-autoplay-hud-repair-cut.json'"
 unset NEM_SLEEP NEM_TRAP NEM_PROGRESS JMK_REPAIR_STALL JMK_REPAIR_CAP
-mkdir -p "${RM%/*}"; printf 'pkg=jmk-autoplay-hud\ncause=stale:HKMC_GPM\nboot=OLDBOOT1\npid=1\nat=1\n' > "$RM"; export STALE_LINE=stale=none STALE_RC=0; bootid R11; svc
-check "repair B: a mark of an earlier boot (a power loss while it ran): dropped at the service start, reported" bash -c "[ ! -e '$RM' ] && grep -q '\"msg\":\"install: repair-cut\",\"detail\":\"cause=power was=stale:HKMC_GPM boot=OLDBOOT1\"' '$OBR/jmk-autoplay-hud-repair-cut-power.json'"
+mkdir -p "${RM%/*}"; printf 'pkg=jmk-autoplay-hud\ncause=stale:HKMC_GPM\nboot=old-boot-1\npid=1\nat=1\n' > "$RM"; export STALE_LINE=stale=none STALE_RC=0; bootid R11; svc
+check "repair B: a mark of an earlier boot (a power loss while it ran): dropped at the service start, reported" bash -c "[ ! -e '$RM' ] && grep -q '\"msg\":\"install: repair-cut\",\"detail\":\"cause=power was=stale:HKMC_GPM boot=old-boot-1\"' '$OBR/jmk-autoplay-hud-repair-cut-power.json'"
 export PORTS_RC=13 PORTS_LINE="ports=off:HKMC_GPM.odex"; bootid R12; post
 check "repair B: the postinstall's ports check never repairs (an install runs)" bash -c "[ $(nrep) = 10 ] && cat '$T'/data/nemesis/*.log '$HS'/*.log '$T'/data/local/tmp/jmk-autoplay-hud/*.log 2>/dev/null | grep -q 'is the boot service'"
 svc

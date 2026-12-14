@@ -2247,7 +2247,7 @@ N Lcom/jmk/hud/EndLog; com/jmk/hud/EndLog.smali 276
     return-void
 .end method
 
-N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
+N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 1844
 .class public final Lcom/jmk/hud/Evt;
 .super Ljava/lang/Object;
 .source "Evt.java"
@@ -2258,13 +2258,17 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
 .field private static app:Ljava/lang/String; = "?"
 
-.field private static laneSeen:I
+.field private static laneSeen:I = 0x0
 
-.field private static laneSent:I
+.field private static laneSent:I = 0x0
 
-.field private static rawLogged:Z
+.field private static rawLogged:Z = false
 
-.field private static seq:I
+.field private static seq:I = 0x0
+
+.field private static turnAngle:I = -0x80000000
+
+.field private static turnType:I = -0x1
 
 
 # direct methods
@@ -2283,62 +2287,248 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
     return-void
 .end method
 
+.method public static appToken()Ljava/lang/String;
+    .registers 2
+
+    .line 55
+    const-string v0, "?"
+
+    sget-object v1, Lcom/jmk/hud/Evt;->app:Ljava/lang/String;
+
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_d
+
+    const-string v0, "unknown"
+
+    goto :goto_f
+
+    :cond_d
+    sget-object v0, Lcom/jmk/hud/Evt;->app:Ljava/lang/String;
+
+    :goto_f
+    return-object v0
+.end method
+
+.method static callNoArg(Ljava/lang/String;Ljava/lang/String;)V
+    .registers 3
+
+    .line 182
+    :try_start_0
+    invoke-static {p0}, Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;
+
+    move-result-object p0
+
+    const/4 v0, 0x0
+
+    invoke-virtual {p0, p1, v0}, Ljava/lang/Class;->getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+
+    move-result-object p0
+
+    const/4 p1, 0x1
+
+    .line 183
+    invoke-virtual {p0, p1}, Ljava/lang/reflect/Method;->setAccessible(Z)V
+
+    .line 184
+    invoke-virtual {p0, v0, v0}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+    :try_end_10
+    .catchall {:try_start_0 .. :try_end_10} :catchall_10
+
+    :catchall_10
+    return-void
+.end method
+
+.method static curInfo(I)I
+    .registers 7
+
+    .line 227
+    :try_start_0
+    const-string v0, "com.jmk.hud.Trig"
+
+    invoke-static {v0}, Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;
+
+    move-result-object v0
+
+    const-string v1, "curInfo"
+
+    const/4 v2, 0x1
+
+    new-array v3, v2, [Ljava/lang/Class;
+
+    sget-object v4, Ljava/lang/Integer;->TYPE:Ljava/lang/Class;
+
+    const/4 v5, 0x0
+
+    aput-object v4, v3, v5
+
+    invoke-virtual {v0, v1, v3}, Ljava/lang/Class;->getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+
+    move-result-object v0
+
+    .line 228
+    invoke-virtual {v0, v2}, Ljava/lang/reflect/Method;->setAccessible(Z)V
+
+    .line 229
+    invoke-static {p0}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+
+    move-result-object p0
+
+    new-array v1, v2, [Ljava/lang/Object;
+
+    aput-object p0, v1, v5
+
+    const/4 p0, 0x0
+
+    invoke-virtual {v0, p0, v1}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+
+    move-result-object p0
+
+    check-cast p0, Ljava/lang/Integer;
+
+    invoke-virtual {p0}, Ljava/lang/Integer;->intValue()I
+
+    move-result p0
+    :try_end_2a
+    .catchall {:try_start_0 .. :try_end_2a} :catchall_2b
+
+    return p0
+
+    :catchall_2b
+    const/4 p0, -0x1
+
+    return p0
+.end method
+
+.method static curLane()I
+    .registers 3
+
+    .line 216
+    :try_start_0
+    const-string v0, "com.jmk.hud.Trig"
+
+    invoke-static {v0}, Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;
+
+    move-result-object v0
+
+    const-string v1, "curLane"
+
+    const/4 v2, 0x0
+
+    invoke-virtual {v0, v1, v2}, Ljava/lang/Class;->getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+
+    move-result-object v0
+
+    const/4 v1, 0x1
+
+    .line 217
+    invoke-virtual {v0, v1}, Ljava/lang/reflect/Method;->setAccessible(Z)V
+
+    .line 218
+    invoke-virtual {v0, v2, v2}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+
+    move-result-object v0
+
+    check-cast v0, Ljava/lang/Integer;
+
+    invoke-virtual {v0}, Ljava/lang/Integer;->intValue()I
+
+    move-result v0
+    :try_end_1b
+    .catchall {:try_start_0 .. :try_end_1b} :catchall_1c
+
+    return v0
+
+    :catchall_1c
+    const/4 v0, -0x1
+
+    return v0
+.end method
+
+.method private static distReset()V
+    .registers 2
+
+    .line 176
+    const-string v0, "com.jmk.hud.CpDist"
+
+    const-string v1, "reset"
+
+    invoke-static {v0, v1}, Lcom/jmk/hud/Evt;->callNoArg(Ljava/lang/String;Ljava/lang/String;)V
+
+    return-void
+.end method
+
 .method public static end(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    .registers 4
+
+    const/4 v0, 0x1
+
+    .line 18
+    invoke-static {p0, p1, p2, v0}, Lcom/jmk/hud/Evt;->end(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V
+
+    return-void
+.end method
+
+.method public static end(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V
     .registers 6
 
     const-string v0, "EVT tbt-end why="
 
-    .line 19
-    :try_start_2
+    if-eqz p3, :cond_7d
+
+    .line 24
+    :try_start_4
     invoke-static {p0}, Lcom/jmk/hud/Evt;->ok(Ljava/lang/String;)Z
 
-    move-result v1
-    :try_end_6
-    .catchall {:try_start_2 .. :try_end_6} :catchall_74
+    move-result p3
+    :try_end_8
+    .catchall {:try_start_4 .. :try_end_8} :catchall_77
 
-    const-string v2, "other"
+    const-string v1, "other"
 
-    if-nez v1, :cond_b
+    if-nez p3, :cond_d
 
-    move-object p0, v2
+    move-object p0, v1
 
-    .line 20
-    :cond_b
-    :try_start_b
-    new-instance v1, Ljava/lang/StringBuilder;
+    .line 25
+    :cond_d
+    :try_start_d
+    new-instance p3, Ljava/lang/StringBuilder;
 
-    invoke-direct {v1, v0}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+    invoke-direct {p3, v0}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
 
-    invoke-virtual {v1, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {p3, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
     const-string v0, " proj="
 
-    invoke-virtual {v1, v0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {p3, v0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
     invoke-static {p1}, Lcom/jmk/hud/Evt;->ok(Ljava/lang/String;)Z
 
     move-result v0
 
-    if-eqz v0, :cond_1f
+    if-eqz v0, :cond_21
 
-    goto :goto_21
+    goto :goto_23
 
-    :cond_1f
+    :cond_21
     const-string p1, "cp"
 
-    :goto_21
-    invoke-virtual {v1, p1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    :goto_23
+    invoke-virtual {p3, p1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
-    invoke-virtual {v1}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+    invoke-virtual {p3}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
 
     move-result-object p1
 
-    .line 21
-    invoke-virtual {v2, p0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    .line 26
+    invoke-virtual {v1, p0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
 
     move-result p0
 
-    if-eqz p0, :cond_4b
+    if-eqz p0, :cond_4d
 
     new-instance p0, Ljava/lang/StringBuilder;
 
@@ -2354,22 +2544,22 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     move-result p1
 
-    if-eqz p1, :cond_42
+    if-eqz p1, :cond_44
 
-    goto :goto_44
+    goto :goto_46
 
-    :cond_42
+    :cond_44
     const-string p2, "unknown"
 
-    :goto_44
+    :goto_46
     invoke-virtual {p0, p2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
     invoke-virtual {p0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
 
     move-result-object p1
 
-    .line 22
-    :cond_4b
+    .line 27
+    :cond_4d
     const-string p0, "JMKHUD"
 
     new-instance p2, Ljava/lang/StringBuilder;
@@ -2403,10 +2593,108 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
     move-result-object p1
 
     invoke-static {p0, p1}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
-    :try_end_74
-    .catchall {:try_start_b .. :try_end_74} :catchall_74
+    :try_end_76
+    .catchall {:try_start_d .. :try_end_76} :catchall_77
 
-    :catchall_74
+    goto :goto_7d
+
+    :catchall_77
+    move-exception p0
+
+    .line 29
+    const-string p1, "evt"
+
+    invoke-static {p1, p0}, Lcom/jmk/hud/Evt;->err(Ljava/lang/String;Ljava/lang/Throwable;)V
+
+    .line 31
+    :cond_7d
+    :goto_7d
+    invoke-static {}, Lcom/jmk/hud/Evt;->guideEnd()V
+
+    .line 32
+    const-string p0, "com.jmk.hud.Idx"
+
+    const-string p1, "reset"
+
+    invoke-static {p0, p1}, Lcom/jmk/hud/Evt;->callNoArg(Ljava/lang/String;Ljava/lang/String;)V
+
+    .line 33
+    const-string p0, "com.jmk.hud.RawLanes"
+
+    const-string p1, "holdReset"
+
+    invoke-static {p0, p1}, Lcom/jmk/hud/Evt;->callNoArg(Ljava/lang/String;Ljava/lang/String;)V
+
+    .line 34
+    const-string p0, "com.jmk.hud.Trig"
+
+    const-string p1, "curReset"
+
+    invoke-static {p0, p1}, Lcom/jmk/hud/Evt;->callNoArg(Ljava/lang/String;Ljava/lang/String;)V
+
+    .line 35
+    const-string p0, "com.jmk.hud.Near"
+
+    const-string p1, "cpReset"
+
+    invoke-static {p0, p1}, Lcom/jmk/hud/Evt;->callNoArg(Ljava/lang/String;Ljava/lang/String;)V
+
+    .line 36
+    invoke-static {}, Lcom/jmk/hud/Evt;->distReset()V
+
+    return-void
+.end method
+
+.method static err(Ljava/lang/String;Ljava/lang/Throwable;)V
+    .registers 9
+
+    .line 193
+    :try_start_0
+    const-string v0, "com.jmk.hud.Trig"
+
+    invoke-static {v0}, Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;
+
+    move-result-object v0
+
+    const-string v1, "err"
+
+    const/4 v2, 0x2
+
+    new-array v3, v2, [Ljava/lang/Class;
+
+    const-class v4, Ljava/lang/String;
+
+    const/4 v5, 0x0
+
+    aput-object v4, v3, v5
+
+    const-class v4, Ljava/lang/Throwable;
+
+    const/4 v6, 0x1
+
+    aput-object v4, v3, v6
+
+    invoke-virtual {v0, v1, v3}, Ljava/lang/Class;->getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+
+    move-result-object v0
+
+    .line 194
+    invoke-virtual {v0, v6}, Ljava/lang/reflect/Method;->setAccessible(Z)V
+
+    .line 195
+    new-array v1, v2, [Ljava/lang/Object;
+
+    aput-object p0, v1, v5
+
+    aput-object p1, v1, v6
+
+    const/4 p0, 0x0
+
+    invoke-virtual {v0, p0, v1}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+    :try_end_26
+    .catchall {:try_start_0 .. :try_end_26} :catchall_26
+
+    :catchall_26
     return-void
 .end method
 
@@ -2417,7 +2705,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     monitor-enter v0
 
-    .line 90
+    .line 130
     :try_start_3
     sget-boolean v1, Lcom/jmk/hud/Evt;->rawLogged:Z
     :try_end_5
@@ -2434,13 +2722,13 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
     :cond_a
     const/4 v1, 0x1
 
-    .line 91
+    .line 131
     :try_start_b
     sput-boolean v1, Lcom/jmk/hud/Evt;->rawLogged:Z
     :try_end_d
     .catchall {:try_start_b .. :try_end_d} :catchall_f
 
-    .line 92
+    .line 132
     monitor-exit v0
 
     return v1
@@ -2453,18 +2741,154 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
     throw v1
 .end method
 
+.method private static guideCall(Ljava/lang/String;)V
+    .registers 2
+
+    .line 171
+    const-string v0, "com.jmk.hud.Guide"
+
+    invoke-static {v0, p0}, Lcom/jmk/hud/Evt;->callNoArg(Ljava/lang/String;Ljava/lang/String;)V
+
+    return-void
+.end method
+
+.method private static guideEnd()V
+    .registers 1
+
+    .line 167
+    const-string v0, "end"
+
+    invoke-static {v0}, Lcom/jmk/hud/Evt;->guideCall(Ljava/lang/String;)V
+
+    return-void
+.end method
+
+.method static holdFar(II)Z
+    .registers 9
+
+    const/4 v0, 0x0
+
+    .line 238
+    :try_start_1
+    const-string v1, "com.jmk.hud.Trig"
+
+    invoke-static {v1}, Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;
+
+    move-result-object v1
+
+    const-string v2, "holdFar"
+
+    const/4 v3, 0x2
+
+    new-array v4, v3, [Ljava/lang/Class;
+
+    sget-object v5, Ljava/lang/Integer;->TYPE:Ljava/lang/Class;
+
+    aput-object v5, v4, v0
+
+    const/4 v6, 0x1
+
+    aput-object v5, v4, v6
+
+    invoke-virtual {v1, v2, v4}, Ljava/lang/Class;->getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+
+    move-result-object v1
+
+    .line 239
+    invoke-virtual {v1, v6}, Ljava/lang/reflect/Method;->setAccessible(Z)V
+
+    .line 240
+    invoke-static {p0}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+
+    move-result-object p0
+
+    invoke-static {p1}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+
+    move-result-object p1
+
+    new-array v2, v3, [Ljava/lang/Object;
+
+    aput-object p0, v2, v0
+
+    aput-object p1, v2, v6
+
+    const/4 p0, 0x0
+
+    invoke-virtual {v1, p0, v2}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+
+    move-result-object p0
+
+    check-cast p0, Ljava/lang/Boolean;
+
+    invoke-virtual {p0}, Ljava/lang/Boolean;->booleanValue()Z
+
+    move-result p0
+    :try_end_33
+    .catchall {:try_start_1 .. :try_end_33} :catchall_34
+
+    return p0
+
+    :catchall_34
+    return v0
+.end method
+
+.method static holdOn()Z
+    .registers 3
+
+    .line 281
+    :try_start_0
+    const-string v0, "com.jmk.hud.Trig"
+
+    invoke-static {v0}, Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;
+
+    move-result-object v0
+
+    const-string v1, "laneHoldOn"
+
+    const/4 v2, 0x0
+
+    invoke-virtual {v0, v1, v2}, Ljava/lang/Class;->getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+
+    move-result-object v0
+
+    const/4 v1, 0x1
+
+    .line 282
+    invoke-virtual {v0, v1}, Ljava/lang/reflect/Method;->setAccessible(Z)V
+
+    .line 283
+    invoke-virtual {v0, v2, v2}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+
+    move-result-object v0
+
+    check-cast v0, Ljava/lang/Boolean;
+
+    invoke-virtual {v0}, Ljava/lang/Boolean;->booleanValue()Z
+
+    move-result v0
+    :try_end_1b
+    .catchall {:try_start_0 .. :try_end_1b} :catchall_1c
+
+    return v0
+
+    :catchall_1c
+    const/4 v0, 0x0
+
+    return v0
+.end method
+
 .method public static iapIn([BI)V
     .registers 8
 
-    if-eqz p0, :cond_67
+    if-eqz p0, :cond_6d
 
     const/4 v0, 0x6
 
     if-ge p1, v0, :cond_6
 
-    goto :goto_67
+    goto :goto_6d
 
-    .line 59
+    .line 75
     :cond_6
     :try_start_6
     array-length v1, p0
@@ -2485,7 +2909,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     if-gt v4, p1, :cond_47
 
-    .line 62
+    .line 78
     aget-byte v4, p0, v2
 
     const/16 v5, 0x40
@@ -2519,7 +2943,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
     :cond_2d
     add-int/lit8 v4, v2, 0x2
 
-    .line 63
+    .line 79
     aget-byte v4, p0, v4
 
     and-int/lit16 v4, v4, 0xff
@@ -2553,7 +2977,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     return-void
 
-    .line 68
+    .line 84
     :cond_4a
     const-class p0, Lcom/jmk/hud/Evt;
 
@@ -2561,7 +2985,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
     :try_end_4d
     .catchall {:try_start_6 .. :try_end_4d} :catchall_67
 
-    .line 69
+    .line 85
     :try_start_4d
     sget p1, Lcom/jmk/hud/Evt;->laneSeen:I
 
@@ -2569,7 +2993,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     sput p1, Lcom/jmk/hud/Evt;->laneSeen:I
 
-    .line 70
+    .line 86
     sget v0, Lcom/jmk/hud/Evt;->laneSent:I
 
     if-nez v0, :cond_59
@@ -2578,15 +3002,15 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     move v1, p1
 
-    .line 71
+    .line 87
     :cond_59
     monitor-exit p0
     :try_end_5a
     .catchall {:try_start_4d .. :try_end_5a} :catchall_64
 
-    if-lez v1, :cond_67
+    if-lez v1, :cond_6d
 
-    .line 72
+    .line 88
     :try_start_5c
     sget-object p0, Lcom/jmk/hud/Evt;->app:Ljava/lang/String;
 
@@ -2596,12 +3020,12 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
     :try_end_63
     .catchall {:try_start_5c .. :try_end_63} :catchall_67
 
-    goto :goto_67
+    goto :goto_6d
 
     :catchall_64
     move-exception p1
 
-    .line 71
+    .line 87
     :try_start_65
     monitor-exit p0
     :try_end_66
@@ -2613,8 +3037,223 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
     .catchall {:try_start_66 .. :try_end_67} :catchall_67
 
     :catchall_67
-    :cond_67
-    :goto_67
+    move-exception p0
+
+    .line 90
+    const-string p1, "evt"
+
+    invoke-static {p1, p0}, Lcom/jmk/hud/Evt;->err(Ljava/lang/String;Ljava/lang/Throwable;)V
+
+    :cond_6d
+    :goto_6d
+    return-void
+.end method
+
+.method static laneCleared()V
+    .registers 3
+
+    .line 259
+    :try_start_0
+    const-string v0, "com.jmk.hud.LaneStale"
+
+    invoke-static {v0}, Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;
+
+    move-result-object v0
+
+    const-string v1, "cleared"
+
+    const/4 v2, 0x0
+
+    invoke-virtual {v0, v1, v2}, Ljava/lang/Class;->getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+
+    move-result-object v0
+
+    const/4 v1, 0x1
+
+    .line 260
+    invoke-virtual {v0, v1}, Ljava/lang/reflect/Method;->setAccessible(Z)V
+
+    .line 261
+    invoke-virtual {v0, v2, v2}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+    :try_end_14
+    .catchall {:try_start_0 .. :try_end_14} :catchall_14
+
+    :catchall_14
+    return-void
+.end method
+
+.method static laneEvent(IIIZ)V
+    .registers 13
+
+    .line 205
+    :try_start_0
+    const-string v0, "com.jmk.hud.Trig"
+
+    invoke-static {v0}, Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;
+
+    move-result-object v0
+
+    const-string v1, "laneEvent"
+
+    const/4 v2, 0x4
+
+    new-array v3, v2, [Ljava/lang/Class;
+
+    sget-object v4, Ljava/lang/Integer;->TYPE:Ljava/lang/Class;
+
+    const/4 v5, 0x0
+
+    aput-object v4, v3, v5
+
+    const/4 v6, 0x1
+
+    aput-object v4, v3, v6
+
+    const/4 v7, 0x2
+
+    aput-object v4, v3, v7
+
+    sget-object v4, Ljava/lang/Boolean;->TYPE:Ljava/lang/Class;
+
+    const/4 v8, 0x3
+
+    aput-object v4, v3, v8
+
+    invoke-virtual {v0, v1, v3}, Ljava/lang/Class;->getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+
+    move-result-object v0
+
+    .line 206
+    invoke-virtual {v0, v6}, Ljava/lang/reflect/Method;->setAccessible(Z)V
+
+    .line 207
+    invoke-static {p0}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+
+    move-result-object p0
+
+    invoke-static {p1}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+
+    move-result-object p1
+
+    invoke-static {p2}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+
+    move-result-object p2
+
+    invoke-static {p3}, Ljava/lang/Boolean;->valueOf(Z)Ljava/lang/Boolean;
+
+    move-result-object p3
+
+    new-array v1, v2, [Ljava/lang/Object;
+
+    aput-object p0, v1, v5
+
+    aput-object p1, v1, v6
+
+    aput-object p2, v1, v7
+
+    aput-object p3, v1, v8
+
+    const/4 p0, 0x0
+
+    invoke-virtual {v0, p0, v1}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+    :try_end_40
+    .catchall {:try_start_0 .. :try_end_40} :catchall_40
+
+    :catchall_40
+    return-void
+.end method
+
+.method static laneLead()I
+    .registers 3
+
+    .line 270
+    :try_start_0
+    const-string v0, "com.jmk.hud.Trig"
+
+    invoke-static {v0}, Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;
+
+    move-result-object v0
+
+    const-string v1, "laneLead"
+
+    const/4 v2, 0x0
+
+    invoke-virtual {v0, v1, v2}, Ljava/lang/Class;->getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+
+    move-result-object v0
+
+    const/4 v1, 0x1
+
+    .line 271
+    invoke-virtual {v0, v1}, Ljava/lang/reflect/Method;->setAccessible(Z)V
+
+    .line 272
+    invoke-virtual {v0, v2, v2}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+
+    move-result-object v0
+
+    check-cast v0, Ljava/lang/Integer;
+
+    invoke-virtual {v0}, Ljava/lang/Integer;->intValue()I
+
+    move-result v0
+    :try_end_1b
+    .catchall {:try_start_0 .. :try_end_1b} :catchall_1c
+
+    return v0
+
+    :catchall_1c
+    const/4 v0, 0x0
+
+    return v0
+.end method
+
+.method static laneSent(I)V
+    .registers 7
+
+    .line 249
+    :try_start_0
+    const-string v0, "com.jmk.hud.LaneStale"
+
+    invoke-static {v0}, Ljava/lang/Class;->forName(Ljava/lang/String;)Ljava/lang/Class;
+
+    move-result-object v0
+
+    const-string v1, "sent"
+
+    const/4 v2, 0x1
+
+    new-array v3, v2, [Ljava/lang/Class;
+
+    sget-object v4, Ljava/lang/Integer;->TYPE:Ljava/lang/Class;
+
+    const/4 v5, 0x0
+
+    aput-object v4, v3, v5
+
+    invoke-virtual {v0, v1, v3}, Ljava/lang/Class;->getDeclaredMethod(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+
+    move-result-object v0
+
+    .line 250
+    invoke-virtual {v0, v2}, Ljava/lang/reflect/Method;->setAccessible(Z)V
+
+    .line 251
+    invoke-static {p0}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+
+    move-result-object p0
+
+    new-array v1, v2, [Ljava/lang/Object;
+
+    aput-object p0, v1, v5
+
+    const/4 p0, 0x0
+
+    invoke-virtual {v0, p0, v1}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+    :try_end_23
+    .catchall {:try_start_0 .. :try_end_23} :catchall_23
+
+    :catchall_23
     return-void
 .end method
 
@@ -2623,7 +3262,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     const-string v0, "EVT cp-lanes n="
 
-    .line 31
+    .line 42
     :try_start_2
     const-string v1, "JMKHUD"
 
@@ -2673,7 +3312,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     invoke-virtual {v2, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
-    .line 32
+    .line 43
     invoke-static {}, Lcom/jmk/hud/Evt;->next()I
 
     move-result p0
@@ -2694,12 +3333,22 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     move-result-object p0
 
-    .line 31
+    .line 42
     invoke-static {v1, p0}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
     :try_end_4d
-    .catchall {:try_start_2 .. :try_end_4d} :catchall_4d
+    .catchall {:try_start_2 .. :try_end_4d} :catchall_4e
 
-    :catchall_4d
+    goto :goto_54
+
+    :catchall_4e
+    move-exception p0
+
+    .line 45
+    const-string p1, "evt"
+
+    invoke-static {p1, p0}, Lcom/jmk/hud/Evt;->err(Ljava/lang/String;Ljava/lang/Throwable;)V
+
+    :goto_54
     return-void
 .end method
 
@@ -2710,7 +3359,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     monitor-enter v0
 
-    .line 122
+    .line 289
     :try_start_3
     sget v1, Lcom/jmk/hud/Evt;->seq:I
 
@@ -2732,12 +3381,23 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
     throw v1
 .end method
 
+.method static nextSeq()I
+    .registers 1
+
+    .line 292
+    invoke-static {}, Lcom/jmk/hud/Evt;->next()I
+
+    move-result v0
+
+    return v0
+.end method
+
 .method private static ok(Ljava/lang/String;)Z
     .registers 2
 
     if-eqz p0, :cond_c
 
-    .line 144
+    .line 314
     const-string v0, "[A-Za-z0-9-]{1,24}"
 
     invoke-virtual {p0, v0}, Ljava/lang/String;->matches(Ljava/lang/String;)Z
@@ -2762,7 +3422,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     const-string v0, "EVT cp-raw res="
 
-    .line 81
+    .line 121
     :try_start_2
     const-string v1, "JMKHUD"
 
@@ -2790,7 +3450,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     move-result p0
     :try_end_1c
-    .catchall {:try_start_2 .. :try_end_1c} :catchall_54
+    .catchall {:try_start_2 .. :try_end_1c} :catchall_55
 
     const-string v0, "-"
 
@@ -2827,7 +3487,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     invoke-virtual {v2, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
-    .line 82
+    .line 122
     invoke-static {}, Lcom/jmk/hud/Evt;->next()I
 
     move-result p0
@@ -2848,19 +3508,29 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     move-result-object p0
 
-    .line 81
+    .line 121
     invoke-static {v1, p0}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
     :try_end_54
-    .catchall {:try_start_22 .. :try_end_54} :catchall_54
+    .catchall {:try_start_22 .. :try_end_54} :catchall_55
 
-    :catchall_54
+    goto :goto_5b
+
+    :catchall_55
+    move-exception p0
+
+    .line 124
+    const-string p1, "evt"
+
+    invoke-static {p1, p0}, Lcom/jmk/hud/Evt;->err(Ljava/lang/String;Ljava/lang/Throwable;)V
+
+    :goto_5b
     return-void
 .end method
 
 .method public static restart(Ljava/lang/Object;)V
     .registers 5
 
-    .line 114
+    .line 157
     const-string v0, "JMKHUD"
 
     :try_start_2
@@ -2868,7 +3538,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     invoke-static {v0, v1}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
 
-    .line 115
+    .line 158
     invoke-virtual {p0}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
 
     move-result-object v1
@@ -2883,7 +3553,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     invoke-virtual {v1, p0, v3}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
 
-    .line 116
+    .line 159
     const-string p0, "Route: source restart done"
 
     invoke-static {v0, p0}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
@@ -2895,7 +3565,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
     :catchall_1b
     move-exception p0
 
-    .line 118
+    .line 161
     new-instance v1, Ljava/lang/StringBuilder;
 
     const-string v2, "Route: source restart failed "
@@ -2925,16 +3595,21 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 .method public static sessionEnd()V
     .registers 3
 
-    .line 99
-    :try_start_0
+    .line 137
+    const-string v0, "sessionEnd"
+
+    invoke-static {v0}, Lcom/jmk/hud/Evt;->guideCall(Ljava/lang/String;)V
+
+    .line 140
+    :try_start_5
     const-class v0, Lcom/jmk/hud/Evt;
 
     monitor-enter v0
-    :try_end_3
-    .catchall {:try_start_0 .. :try_end_3} :catchall_1d
+    :try_end_8
+    .catchall {:try_start_5 .. :try_end_8} :catchall_22
 
-    .line 100
-    :try_start_3
+    .line 141
+    :try_start_8
     sget v1, Lcom/jmk/hud/Evt;->laneSeen:I
 
     sget v2, Lcom/jmk/hud/Evt;->laneSent:I
@@ -2943,58 +3618,71 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     const/4 v2, 0x0
 
-    .line 101
+    .line 142
     sput v2, Lcom/jmk/hud/Evt;->laneSeen:I
 
-    .line 102
+    .line 143
     sput v2, Lcom/jmk/hud/Evt;->laneSent:I
 
-    .line 103
+    .line 144
     sput-boolean v2, Lcom/jmk/hud/Evt;->rawLogged:Z
 
-    .line 104
+    .line 145
     monitor-exit v0
-    :try_end_10
-    .catchall {:try_start_3 .. :try_end_10} :catchall_1a
+    :try_end_15
+    .catchall {:try_start_8 .. :try_end_15} :catchall_1f
 
-    if-lez v1, :cond_1d
+    if-lez v1, :cond_28
 
-    .line 105
-    :try_start_12
+    .line 146
+    :try_start_17
     sget-object v0, Lcom/jmk/hud/Evt;->app:Ljava/lang/String;
 
     const-string v2, "cp"
 
     invoke-static {v1, v0, v2}, Lcom/jmk/hud/Evt;->lanes(ILjava/lang/String;Ljava/lang/String;)V
-    :try_end_19
-    .catchall {:try_start_12 .. :try_end_19} :catchall_1d
+    :try_end_1e
+    .catchall {:try_start_17 .. :try_end_1e} :catchall_22
 
-    goto :goto_1d
+    goto :goto_28
 
-    :catchall_1a
+    :catchall_1f
     move-exception v1
 
-    .line 104
-    :try_start_1b
+    .line 145
+    :try_start_20
     monitor-exit v0
-    :try_end_1c
-    .catchall {:try_start_1b .. :try_end_1c} :catchall_1a
+    :try_end_21
+    .catchall {:try_start_20 .. :try_end_21} :catchall_1f
 
-    :try_start_1c
+    :try_start_21
     throw v1
-    :try_end_1d
-    .catchall {:try_start_1c .. :try_end_1d} :catchall_1d
+    :try_end_22
+    .catchall {:try_start_21 .. :try_end_22} :catchall_22
 
-    :catchall_1d
-    :cond_1d
-    :goto_1d
+    :catchall_22
+    move-exception v0
+
+    .line 148
+    const-string v1, "evt"
+
+    invoke-static {v1, v0}, Lcom/jmk/hud/Evt;->err(Ljava/lang/String;Ljava/lang/Throwable;)V
+
+    .line 150
+    :cond_28
+    :goto_28
+    invoke-static {}, Lcom/jmk/hud/Evt;->guideEnd()V
+
+    .line 151
+    invoke-static {}, Lcom/jmk/hud/Evt;->distReset()V
+
     return-void
 .end method
 
 .method public static source(Ljava/lang/String;)V
-    .registers 1
+    .registers 2
 
-    .line 45
+    .line 61
     :try_start_0
     invoke-static {p0}, Lcom/jmk/hud/Evt;->token(Ljava/lang/String;)Ljava/lang/String;
 
@@ -3002,9 +3690,19 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     sput-object p0, Lcom/jmk/hud/Evt;->app:Ljava/lang/String;
     :try_end_6
-    .catchall {:try_start_0 .. :try_end_6} :catchall_6
+    .catchall {:try_start_0 .. :try_end_6} :catchall_7
 
-    :catchall_6
+    goto :goto_d
+
+    :catchall_7
+    move-exception p0
+
+    .line 63
+    const-string v0, "evt"
+
+    invoke-static {v0, p0}, Lcom/jmk/hud/Evt;->err(Ljava/lang/String;Ljava/lang/Throwable;)V
+
+    :goto_d
     return-void
 .end method
 
@@ -3013,7 +3711,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     if-eqz p0, :cond_a9
 
-    .line 126
+    .line 296
     invoke-virtual {p0}, Ljava/lang/String;->length()I
 
     move-result v0
@@ -3022,7 +3720,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     goto/16 :goto_a9
 
-    .line 127
+    .line 297
     :cond_a
     new-instance v0, Ljava/lang/StringBuilder;
 
@@ -3034,7 +3732,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     const/4 v3, 0x0
 
-    .line 129
+    .line 299
     :goto_12
     invoke-virtual {p0}, Ljava/lang/String;->length()I
 
@@ -3044,7 +3742,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     if-eqz v1, :cond_4f
 
-    .line 130
+    .line 300
     invoke-virtual {p0, v3}, Ljava/lang/String;->charAt(I)C
 
     move-result v4
@@ -3075,7 +3773,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     if-gt v4, v5, :cond_3e
 
-    .line 131
+    .line 301
     :cond_36
     invoke-static {v4}, Ljava/lang/Character;->toLowerCase(C)C
 
@@ -3101,7 +3799,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     goto :goto_4c
 
-    .line 132
+    .line 302
     :cond_49
     :goto_49
     invoke-virtual {v0, v6}, Ljava/lang/StringBuilder;->append(C)Ljava/lang/StringBuilder;
@@ -3114,7 +3812,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
     :cond_4f
     if-eqz v1, :cond_69
 
-    .line 135
+    .line 305
     invoke-virtual {v0}, Ljava/lang/StringBuilder;->length()I
 
     move-result v1
@@ -3146,7 +3844,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
     :cond_69
     const v0, -0x7ee3623b
 
-    .line 137
+    .line 307
     :goto_6c
     invoke-virtual {p0}, Ljava/lang/String;->length()I
 
@@ -3168,13 +3866,13 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     goto :goto_6c
 
-    .line 138
+    .line 308
     :cond_7f
     invoke-static {v0}, Ljava/lang/Integer;->toHexString(I)Ljava/lang/String;
 
     move-result-object p0
 
-    .line 139
+    .line 309
     :goto_83
     invoke-virtual {p0}, Ljava/lang/String;->length()I
 
@@ -3198,7 +3896,7 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     goto :goto_83
 
-    .line 140
+    .line 310
     :cond_9a
     new-instance v0, Ljava/lang/StringBuilder;
 
@@ -3214,12 +3912,184 @@ N Lcom/jmk/hud/Evt; com/jmk/hud/Evt.smali 974
 
     return-object p0
 
-    .line 126
+    .line 296
     :cond_a9
     :goto_a9
     const-string p0, "?"
 
     return-object p0
+.end method
+
+.method public static turn(III)V
+    .registers 6
+
+    const-string v0, "EVT cp-turn type="
+
+    if-ltz p0, :cond_7d
+
+    const/16 v1, 0x63
+
+    if-le p0, v1, :cond_a
+
+    goto/16 :goto_7d
+
+    :cond_a
+    const/high16 v1, -0x80000000
+
+    if-nez p1, :cond_11
+
+    const/high16 p1, -0x80000000
+
+    goto :goto_1b
+
+    :cond_11
+    int-to-float p1, p2
+
+    const/high16 p2, 0x42340000    # 45.0f
+
+    div-float/2addr p1, p2
+
+    .line 104
+    :try_start_15
+    invoke-static {p1}, Ljava/lang/Math;->round(F)I
+
+    move-result p1
+
+    mul-int/lit8 p1, p1, 0x2d
+
+    :goto_1b
+    if-eq p1, v1, :cond_27
+
+    const/16 p2, -0xb4
+
+    const/16 v2, 0xb4
+
+    if-lt p1, p2, :cond_25
+
+    if-le p1, v2, :cond_27
+
+    :cond_25
+    const/16 p1, 0xb4
+
+    .line 106
+    :cond_27
+    const-class p2, Lcom/jmk/hud/Evt;
+
+    monitor-enter p2
+    :try_end_2a
+    .catchall {:try_start_15 .. :try_end_2a} :catchall_77
+
+    .line 107
+    :try_start_2a
+    sget v2, Lcom/jmk/hud/Evt;->turnType:I
+
+    if-ne p0, v2, :cond_34
+
+    sget v2, Lcom/jmk/hud/Evt;->turnAngle:I
+
+    if-ne p1, v2, :cond_34
+
+    monitor-exit p2
+
+    return-void
+
+    .line 108
+    :cond_34
+    sput p0, Lcom/jmk/hud/Evt;->turnType:I
+
+    .line 109
+    sput p1, Lcom/jmk/hud/Evt;->turnAngle:I
+
+    .line 110
+    monitor-exit p2
+    :try_end_39
+    .catchall {:try_start_2a .. :try_end_39} :catchall_74
+
+    .line 111
+    :try_start_39
+    const-string p2, "JMKHUD"
+
+    new-instance v2, Ljava/lang/StringBuilder;
+
+    invoke-direct {v2, v0}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+
+    invoke-virtual {v2, p0}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+
+    const-string p0, " angle="
+
+    invoke-virtual {v2, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    if-ne p1, v1, :cond_4d
+
+    const-string p0, "none"
+
+    goto :goto_51
+
+    :cond_4d
+    invoke-static {p1}, Ljava/lang/String;->valueOf(I)Ljava/lang/String;
+
+    move-result-object p0
+
+    :goto_51
+    invoke-virtual {v2, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    const-string p0, " seq="
+
+    invoke-virtual {v2, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    invoke-static {}, Lcom/jmk/hud/Evt;->next()I
+
+    move-result p0
+
+    invoke-virtual {v2, p0}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+
+    const-string p0, " pid="
+
+    invoke-virtual {v2, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    .line 112
+    invoke-static {}, Landroid/os/Process;->myPid()I
+
+    move-result p0
+
+    invoke-virtual {v2, p0}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+
+    invoke-virtual {v2}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+
+    move-result-object p0
+
+    .line 111
+    invoke-static {p2, p0}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
+    :try_end_73
+    .catchall {:try_start_39 .. :try_end_73} :catchall_77
+
+    goto :goto_7d
+
+    :catchall_74
+    move-exception p0
+
+    .line 110
+    :try_start_75
+    monitor-exit p2
+    :try_end_76
+    .catchall {:try_start_75 .. :try_end_76} :catchall_74
+
+    :try_start_76
+    throw p0
+    :try_end_77
+    .catchall {:try_start_76 .. :try_end_77} :catchall_77
+
+    :catchall_77
+    move-exception p0
+
+    .line 114
+    const-string p1, "evt"
+
+    invoke-static {p1, p0}, Lcom/jmk/hud/Evt;->err(Ljava/lang/String;Ljava/lang/Throwable;)V
+
+    :cond_7d
+    :goto_7d
+    return-void
 .end method
 
 N Lcom/jmk/hud/EvtLine; com/jmk/hud/EvtLine.smali 124
@@ -13883,7 +14753,13 @@ R Lcom/hkmc/usm/USMManager; <init>(Landroid/content/Context;)V
 R Lcom/hkmc/usm/USMManager; getDistanceSpeedUnit()I
 R Lcom/jmk/hud/EndLog; blank()V
 R Lcom/jmk/hud/Evt; app:Ljava/lang/String;
+R Lcom/jmk/hud/Evt; callNoArg(Ljava/lang/String;Ljava/lang/String;)V
+R Lcom/jmk/hud/Evt; distReset()V
 R Lcom/jmk/hud/Evt; end(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+R Lcom/jmk/hud/Evt; end(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V
+R Lcom/jmk/hud/Evt; err(Ljava/lang/String;Ljava/lang/Throwable;)V
+R Lcom/jmk/hud/Evt; guideCall(Ljava/lang/String;)V
+R Lcom/jmk/hud/Evt; guideEnd()V
 R Lcom/jmk/hud/Evt; laneSeen:I
 R Lcom/jmk/hud/Evt; laneSent:I
 R Lcom/jmk/hud/Evt; lanes(ILjava/lang/String;Ljava/lang/String;)V
@@ -13893,6 +14769,8 @@ R Lcom/jmk/hud/Evt; rawLogged:Z
 R Lcom/jmk/hud/Evt; seq:I
 R Lcom/jmk/hud/Evt; sessionEnd()V
 R Lcom/jmk/hud/Evt; token(Ljava/lang/String;)Ljava/lang/String;
+R Lcom/jmk/hud/Evt; turnAngle:I
+R Lcom/jmk/hud/Evt; turnType:I
 R Lcom/jmk/hud/EvtLine; evt:Ljava/lang/reflect/Method;
 R Lcom/jmk/hud/EvtLine; next()I
 R Lcom/jmk/hud/EvtLine; own:I
@@ -14009,7 +14887,10 @@ R Ljava/io/InputStream; read([BII)I
 R Ljava/io/OutputStream; write([B)V
 R Ljava/lang/Boolean; FALSE:Ljava/lang/Boolean;
 R Ljava/lang/Boolean; TRUE:Ljava/lang/Boolean;
+R Ljava/lang/Boolean; TYPE:Ljava/lang/Class;
+R Ljava/lang/Boolean; booleanValue()Z
 R Ljava/lang/Boolean; equals(Ljava/lang/Object;)Z
+R Ljava/lang/Boolean; valueOf(Z)Ljava/lang/Boolean;
 R Ljava/lang/Character; digit(CI)I
 R Ljava/lang/Character; isHighSurrogate(C)Z
 R Ljava/lang/Character; isLowSurrogate(C)Z
@@ -14021,6 +14902,7 @@ R Ljava/lang/Class; getName()Ljava/lang/String;
 R Ljava/lang/IllegalArgumentException; <init>(Ljava/lang/String;)V
 R Ljava/lang/IllegalStateException; <init>(Ljava/lang/String;)V
 R Ljava/lang/IllegalStateException; <init>(Ljava/lang/Throwable;)V
+R Ljava/lang/Integer; TYPE:Ljava/lang/Class;
 R Ljava/lang/Integer; intValue()I
 R Ljava/lang/Integer; parseInt(Ljava/lang/String;)I
 R Ljava/lang/Integer; toHexString(I)Ljava/lang/String;
@@ -14031,6 +14913,7 @@ R Ljava/lang/Math; max(II)I
 R Ljava/lang/Math; max(JJ)J
 R Ljava/lang/Math; min(II)I
 R Ljava/lang/Math; min(JJ)J
+R Ljava/lang/Math; round(F)I
 R Ljava/lang/Object; <init>()V
 R Ljava/lang/Object; getClass()Ljava/lang/Class;
 R Ljava/lang/StackTraceElement; getMethodName()Ljava/lang/String;
@@ -14076,6 +14959,7 @@ R Ljava/lang/Throwable; getMessage()Ljava/lang/String;
 R Ljava/lang/Throwable; getStackTrace()[Ljava/lang/StackTraceElement;
 R Ljava/lang/reflect/AccessibleObject; setAccessible(Z)V
 R Ljava/lang/reflect/Method; invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+R Ljava/lang/reflect/Method; setAccessible(Z)V
 R Ljava/net/SocketTimeoutException; <init>(Ljava/lang/String;)V
 R Ljava/util/Calendar; add(II)V
 R Ljava/util/Calendar; get(I)I

@@ -191,6 +191,34 @@ public final class OutTest {
         eq("rule C: and goes out with the next", true, c(4 * 16 + 1, 1200, 6));
         kmh = 36;
 
+        // 0.6.9: returning to a long-running track after a brief ev=2 blip must NOT inflate nLate by lifetime hits
+        fresh();
+        for (int s = 0; s < 50; s++) c(9 * 16 + 2, 2000 - 10 * s, s);    // 50 hits on fork_right
+        // 2 s ev=2 blip takes over at 150 m (nearer than 1500 m)
+        c(2 * 16 + 3, 150, 51);
+        eq("0.6.9 waitHits: nearer ev=2 blip takes over on 2nd hit", true, c(2 * 16 + 3, 140, 52));
+        // fork_right returns and waits for ev=2 to age out (~3 updates): nLate must reflect ONLY actual wait rejects (<=3), NOT 50+!
+        int lateBefore = Out.nLate;
+        for (int s = 53; s <= 57; s++) c(9 * 16 + 2, 1470 - 10 * (s - 53), s);
+        yes("0.6.9 waitHits: returning to 50-hit track adds <= 3 to nLate (was 50+)", Out.nLate - lateBefore <= 3);
+        // Review fix #6: immediate takeover on 1st returning update (0 rejects of A) adds 0 to nLate
+        fresh();
+        for (int s = 0; s < 10; s++) c(9 * 16 + 2, 2000 - 10 * s, s);
+        c(2 * 16 + 3, 150, 11); c(2 * 16 + 3, 140, 12);   // B takes over (non-provisional)
+        int lateBeforeImm = Out.nLate;
+        // B expires (16 s later -> projection < 0 -> !coming), A returns on its very 1st update -> 0 rejects -> +0 nLate
+        eq("0.6.9 waitHits: immediate takeover after !coming accepted", true, c(9 * 16 + 2, 1740, 28));
+        eq("0.6.9 waitHits: immediate 1st-hit takeover adds 0 to nLate", lateBeforeImm, Out.nLate);
+
+        // 0.6.9: 10-20 ms dual-distance burst while a is 16..50 m away (proj > 0) does NOT fire provisional pass
+        fresh();
+        Out.decide(9 * 16 + 2, 100, 0L, 36);
+        Out.decide(9 * 16 + 2, 40, 6000L, 36);
+        eq("0.6.9 burst: 15 ms later far duplicate (1200 m) while a is 40 m away is dropped (no false pass)",
+                false, Out.decide(9 * 16 + 2, 1200, 6015L, 36));
+        eq("0.6.9 burst: 1000 ms later genuine next turn (1200 m) still fires pass",
+                true, Out.decide(9 * 16 + 2, 1200, 7000L, 36));
+
         // aaGo and the waiting road name
         fresh();
         NavigationCluster nc = new NavigationCluster();

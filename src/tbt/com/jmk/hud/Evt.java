@@ -29,8 +29,11 @@ public final class Evt {
             err("evt", t);   // 0.3.8: never worth a failure, but counted (the capture trigger hook-error)
         }
         guideEnd();   // 0.3.6: the guidance ended, so does the MAP menu's tile
-        Idx.reset();
-        RawLanes.holdReset();   // 0.3.22: the lane message kept for the next maneuver belongs to the guidance that ended   // 0.3.20: the highest maneuver index belongs to the route that ended
+        callNoArg("com.jmk.hud.Idx", "reset");           // 0.3.20 / 0.6.9: reflective so HKMC_DiPO.tbt (no Idx/RawLanes) links cleanly
+        callNoArg("com.jmk.hud.RawLanes", "holdReset");  // 0.3.22 / 0.6.9
+        callNoArg("com.jmk.hud.Trig", "curReset");       // 0.6.9: reset curLane even when e/c.ad() did not run
+        callNoArg("com.jmk.hud.Near", "cpReset");        // 0.6.9: reset Near.CP hysteresis across same-app route stops
+        distReset();
     }
 
     /** CarPlay sent the lane message (0x5204): one line per session with the count so far, never per message. */
@@ -145,6 +148,7 @@ public final class Evt {
             err("evt", t);   // 0.3.8: never worth a failure, but counted (the capture trigger hook-error)
         }
         guideEnd();   // 0.3.6
+        distReset();
     }
 
     /** The stock restart of the route guidance after a source change, with a line for each step and a catch of its own. */
@@ -164,12 +168,22 @@ public final class Evt {
     }
 
     private static void guideCall(String name) {
+        callNoArg("com.jmk.hud.Guide", name);
+    }
+
+    /** 0.6.9: reset CpDist (bar/, in the builds that have it) by name so Evt still compiles alone. */
+    private static void distReset() {
+        callNoArg("com.jmk.hud.CpDist", "reset");
+    }
+
+    /** 0.6.9: invokes a static no-arg method by class/method name so Evt/RawLanes never hard-link classes absent in HKMC_DiPO.tbt. */
+    static void callNoArg(String cls, String method) {
         try {
-            java.lang.reflect.Method m = Class.forName("com.jmk.hud.Guide").getDeclaredMethod(name);
+            java.lang.reflect.Method m = Class.forName(cls).getDeclaredMethod(method);
             m.setAccessible(true);
             m.invoke(null);
         } catch (Throwable t) {
-            // no Guide in this build, or never worth a failure
+            // class absent in this build (e.g. HKMC_DiPO.tbt), or never worth a failure
         }
     }
 

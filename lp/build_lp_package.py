@@ -37,7 +37,7 @@ TOP_FILES = ('LICENSE', 'NOTICE.md', 'src/jmkhud/CodeSum.java',   # README.md no
              'src/tbt/com/jmk/hud/RawLanes.java', 'src/tbt/rawlanes.py', 'src/tbt/rawlanes.sh', 'src/tbt/stubs/com/tcc/iap2/Iap2NotiMsg.java',
              # 0.1.33: the cluster near-turn distance bar from the phone's guidance (applied by src/tbt/bar.sh; Near.java
              # here replaces the 0.1.11 class of src/tbt/com/jmk/hud)
-             'src/tbt/bar/com/jmk/hud/Near.java', 'src/tbt/bar/com/jmk/hud/Bar.java',
+             'src/tbt/bar/com/jmk/hud/Near.java', 'src/tbt/bar/com/jmk/hud/CpDist.java', 'src/tbt/bar/com/jmk/hud/Bar.java',
              'src/tbt/bar/com/jmk/hud/BarOut.java', 'src/tbt/bar/com/jmk/hud/NaviBar.java', 'src/tbt/bar.py', 'src/tbt/bar.sh',
              # 0.1.34: the turn pictures as the stock Korean navigation draws them (applied by src/tbt/turns.sh)
              'src/tbt/turns/com/jmk/hud/Turns.java', 'src/tbt/turns/com/jmk/hud/TurnsOut.java', 'src/tbt/turns.py', 'src/tbt/turns.sh',
@@ -57,14 +57,40 @@ TOP_FILES = ('LICENSE', 'NOTICE.md', 'src/jmkhud/CodeSum.java',   # README.md no
              'src/tbt/bar/com/jmk/hud/Words.java',
              # 0.3.21: one decision per update, one emit for both units (the frame record, rule C, the HUD twin / blank, one text), its hooks and the reference check of a built result
              'src/tbt/bar/com/jmk/hud/Out.java', 'src/tbt/out.py', 'src/tbt/linkcheck.py', 'src/tbt/c47.sh',
-             # 0.6.8 (h41): GPM/DiPO/Navi improvements, CarPlay turn/junction, MainOwner & cluster restore, wired AA UTF-8 clamp
+             # 0.6.8+ (h41/h42): GPM/DiPO/Navi improvements, CarPlay turn/junction, MainOwner & cluster restore, wired AA UTF-8 clamp, porter/pcheck sources
+             'src/tbt/bar/com/jmk/hud/AaEnd.java', 'src/tbt/bar/com/jmk/hud/EvtLine.java',
+             'src/tbt/bar/com/jmk/hud/Facility.java', 'src/tbt/bar/com/jmk/hud/Guide.java',
+             'src/tbt/bar/com/jmk/hud/GuideKind.java', 'src/tbt/bar/com/jmk/hud/LaneStale.java',
+             'src/tbt/bar/com/jmk/hud/Release.java', 'src/tbt/bar/com/jmk/hud/SpeedWindow.java',
+             'src/tbt/bar/com/jmk/hud/Trig.java', 'src/tbt/bar/com/jmk/hud/Vals.java',
+             'src/tbt/bar/com/jmk/hud/Word.java',
              'src/tbt/bar/com/jmk/hud/HudDist.java', 'src/tbt/bar/com/jmk/hud/UsbFilter.java',
              'src/tbt/bar/com/jmk/hud/AaProto.java', 'src/tbt/bar/com/jmk/hud/PhoneKey.java',
              'src/tbt/bar/com/jmk/hud/MainOwner.java', 'src/tbt/bar/com/jmk/hud/StockClusterRestore.java',
              'src/tbt/bar/com/jmk/hud/AaStopCleanup.java', 'src/tbt/bar/com/jmk/hud/NaviJunctionGate.java',
-             'src/tbt/com/jmk/hud/DipoConn.java', 'src/tbt/dipoconn.py', 'src/tbt/navi_owner.py', 'src/tbt/h41_wire.py',
+             'src/tbt/com/jmk/hud/AaConn.java', 'src/tbt/com/jmk/hud/Link.java', 'src/tbt/com/jmk/hud/Resub.java',
+             'src/tbt/com/jmk/hud/DipoConn.java',
+             'src/tbt/aaconn.py', 'src/tbt/aaend.py', 'src/tbt/cpcur.py', 'src/tbt/dipoconn.py',
+             'src/tbt/navi_owner.py', 'src/tbt/primary.py', 'src/tbt/release.py', 'src/tbt/resub.py',
+             'src/tbt/shown.py', 'src/tbt/sl.py', 'src/tbt/wait.py', 'src/tbt/word.py', 'src/tbt/h41_wire.py',
+             'src/tbt/stubs/com/daudio/app/dipo/telechips/CarPlayConstraint.java',
+             'src/tbt/stubs/com/daudio/app/dipo/telechips/CarPlayService.java',
+             'src/tbt/stubs/com/daudio/app/dipo/telechips/CarPlayTransferPriority.java',
+             'src/tbt/stubs/com/hkmc/mode/ModeKeyListener.java',
+             'src/tbt/stubs/com/leafia/kr/LeafiaNav.java',
              'src/tbt/turns/com/jmk/hud/CpTurn.java', 'src/tbt/turns/com/jmk/hud/CpJunction.java',
              'src/tbt/turns/com/jmk/hud/CpNavBridge.java', 'src/tbt/turns/com/jmk/hud/HudF2Nul.java',
+             'src/porter/build-pcheck.sh', 'src/porter/pfix.py', 'src/porter/pfix.sh', 'src/porter/pfix-family.py',
+             'src/porter/check/com/jmk/hud/porter/PortCheck.java',
+             'src/porter/stock/dipo-bridge/com/jmk/hud/Stock.java',
+             'src/porter/stock/dipo-tbt/com/jmk/hud/Stock.java',
+             'src/porter/stock/gpm/com/jmk/hud/Stock.java',
+             'src/porter/stubs/android/dipo/DiPOMode.java',
+             'src/porter/stubs/com/daudio/app/dipo/define/DipoModeChangeStatus.java',
+             'src/porter/stubs/com/daudio/app/dipo/e/b.java',
+             'src/porter/stubs/com/daudio/app/dipo/e/c.java',
+             'src/porter/stubs/com/daudio/app/dipo/e/u.java',
+             'src/porter/stubs/com/daudio/app/dipo/service/au.java',
              'lp/recipes2/aa-wired-utf8-infobank.S',
              # 0.2.4: CarPlay guidance not ended by silence, each blank of the cluster's turn-by-turn named in the log (cpend.sh)
              'src/tbt/cpend.py', 'src/tbt/cpend.sh', 'src/tbt/evt.py', 'src/tbt/evt.sh', 'src/tbt/com/jmk/hud/EndLog.java', 'src/tbt/com/jmk/hud/Evt.java', 'src/tbt/com/jmk/hud/Keep.java',
@@ -95,7 +121,7 @@ FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '0.6.8'    # this build's version (0.6.8: set h41 = full h41 rebuild of HKMC_GPM / HKMC_DiPO.bridge / HKMC_Navi_ExSL / aa-guidance-infobank.r2 + 27B rulec.off + rule C alternation fix + KitKat mv -f/heredoc/property fixes; AutoPlay floor 1.3.3. 0.6.7: set h39 = h38 + the 17 HKMC_GPM lines of src/tbt/c53.sh with rule C's passed series (6s) + three V040 table profiles (CEEV; CN7PE with CN7NPE / AX1EV; LX2PE apps only), the AA protocol version reader of h37, the blank when Leafia holds (6u), the interrupted-port marks, the stale repair cap; the floor of AutoPlay is 1.3.2 (it carries h39). 0.6.6.1: the owner's test build for Android Auto 6.1 (not published): set h38 = h37 + the HKMC_GPM lines of src/tbt/c53.sh (Out and Release: the blank when Leafia holds), the infobank reader of the protocol version (h37), the interrupted-port marks, the stale repair cap; the floor of AutoPlay is 1.3.1.1 (it carries h38). 0.6.6: set h36 = h33 with the 17 HKMC_GPM lines of src/tbt/c52.sh after the review of 0.6.5 (AaEnd.stop ends the primary step's guidance, Leafia's side rule 1..3 in the match, a legacy distance keeps its turn event current, a replay counted once; §6u); the V040 porter groups open without the Mac gate (lp-ci accept only); the floor of AutoPlay is 1.3.1 (it carries h36). 0.6.5: set h35 = h33 with the 17 HKMC_GPM lines of src/tbt/c52.sh: Leafia's primary step decided by Out (§6u; h34 void, carried by AutoPlay 1.2.9, never published); the floor of AutoPlay is 1.3.0 (it carries h35). 0.6.4: set h32 = h31 (h30 + the Release ticker's end, the bridge's own.start rule with no answer (AutoPlay 1.2.1), EndLog's wording; a real uninstall removes STORE; the porter's guard counts seconds without cpu time; the floor of AutoPlay is 1.2.3 (the set gate pairs the floor with the AutoPlay zip; 1.2.2 was void). 0.6.3: set h30 = h29 + the AA roundabout near picture 32 in HKMC_GPM; the add-on's own folders, requests, outbox, port records and canary (AutoPlay 1.2.0 --ports-dir / --outbox / canary); the floor of AutoPlay is 1.2.0)
+LP_VERSION = '0.6.9'    # this build's version (0.6.9: set h42 = Naver AA/CP structural fixes + CpDist + sleep guards; AutoPlay floor 1.3.4. 0.6.8: set h41 = full h41 rebuild of HKMC_GPM / HKMC_DiPO.bridge / HKMC_Navi_ExSL / aa-guidance-infobank.r2 + 27B rulec.off + rule C alternation fix + KitKat mv -f/heredoc/property fixes; AutoPlay floor 1.3.3. 0.6.7: set h39 = h38 + the 17 HKMC_GPM lines of src/tbt/c53.sh with rule C's passed series (6s) + three V040 table profiles (CEEV; CN7PE with CN7NPE / AX1EV; LX2PE apps only), the AA protocol version reader of h37, the blank when Leafia holds (6u), the interrupted-port marks, the stale repair cap; the floor of AutoPlay is 1.3.2 (it carries h39). 0.6.6.1: the owner's test build for Android Auto 6.1 (not published): set h38 = h37 + the HKMC_GPM lines of src/tbt/c53.sh (Out and Release: the blank when Leafia holds), the infobank reader of the protocol version (h37), the interrupted-port marks, the stale repair cap; the floor of AutoPlay is 1.3.1.1 (it carries h38). 0.6.6: set h36 = h33 with the 17 HKMC_GPM lines of src/tbt/c52.sh after the review of 0.6.5 (AaEnd.stop ends the primary step's guidance, Leafia's side rule 1..3 in the match, a legacy distance keeps its turn event current, a replay counted once; §6u); the V040 porter groups open without the Mac gate (lp-ci accept only); the floor of AutoPlay is 1.3.1 (it carries h36). 0.6.5: set h35 = h33 with the 17 HKMC_GPM lines of src/tbt/c52.sh: Leafia's primary step decided by Out (§6u; h34 void, carried by AutoPlay 1.2.9, never published); the floor of AutoPlay is 1.3.0 (it carries h35). 0.6.4: set h32 = h31 (h30 + the Release ticker's end, the bridge's own.start rule with no answer (AutoPlay 1.2.1), EndLog's wording; a real uninstall removes STORE; the porter's guard counts seconds without cpu time; the floor of AutoPlay is 1.2.3 (the set gate pairs the floor with the AutoPlay zip; 1.2.2 was void). 0.6.3: set h30 = h29 + the AA roundabout near picture 32 in HKMC_GPM; the add-on's own folders, requests, outbox, port records and canary (AutoPlay 1.2.0 --ports-dir / --outbox / canary); the floor of AutoPlay is 1.2.0)
 LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(\.\d+)?$')   # 0.3.20: a test build may carry a fourth number (0.3.19.1); a release has three
 

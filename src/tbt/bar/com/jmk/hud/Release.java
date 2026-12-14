@@ -62,6 +62,9 @@ public final class Release {
     private static boolean nsFired;
     /** next batch (review): when the last accepted update came: a hold that began before it is not holding that drawing */
     private static long updAt = -1L;
+    /** 0.6.9 sleep-mode guard: stop JMKRelease ticker after 3 minutes without any update() while stationary / idle so SpeedWindow expires naturally. */
+    static final long IDLE_STOP_MS = 180000L;
+    private static long lastUpdateAt = -1L;
     private static WeakReference<Object> aaRef;
     private static Thread ticker;
     private static boolean failLogged;
@@ -100,6 +103,7 @@ public final class Release {
                 changed = true;
             }
             proj = p;
+            lastUpdateAt = now();
             if (changed) {
                 lastRaw = raw;
                 travelled = 0;
@@ -121,6 +125,7 @@ public final class Release {
         travelled = 0;
         fired = false;
         nsFired = false;
+        lastUpdateAt = -1L;
     }
 
     private static void startTicker() {
@@ -132,6 +137,7 @@ public final class Release {
                         Thread.sleep(1000L);
                         if (!keepTicking()) return;   // 0.6.4: the guidance ended: the ticker stops; the next update starts it again
                         tick();
+                        if (!keepTicking()) return;   // 0.6.9: exit immediately when tick() triggered idle-stop (prevents duplicate ticker race)
                     }
                 } catch (Throwable t) {
                     synchronized (Release.class) { ticker = null; }
@@ -146,9 +152,12 @@ public final class Release {
     /** the ticker's own check, once a second (0.6.4, set h30): while a guidance is live it goes on; after end() (no guidance) it stops and forgets itself,
      *  so update() of the next guidance starts a new one. Under the class lock, like update() and startTicker(), so a stop and a start never cross. */
     static synchronized boolean keepTicking() {
-        if (live) return true;
-        ticker = null;
-        return false;
+        if (!live) {
+            if (ticker == null || ticker == Thread.currentThread()) ticker = null;
+            return false;
+        }
+        if (ticker != null && ticker != Thread.currentThread()) return false;
+        return true;
     }
 
     /** tests: whether a ticker thread is on record */
@@ -161,17 +170,28 @@ public final class Release {
         int m = -1, v = -1;
         String p;
         Vals.R rr = Vals.r();
-        if (rr == null) return;
         synchronized (Release.class) {
             try {
-                if (!live || lastRaw < 0 || lastRaw > rr.near || fired) {
-                    lastTick = now();
+                if (!live) return;
+                long t = now();
+                boolean idle = lastUpdateAt >= 0 && t - lastUpdateAt >= IDLE_STOP_MS;
+                if (rr == null || lastRaw < 0 || lastRaw > rr.near || fired) {
+                    if (idle) {
+                        live = false;
+                        if (noTicker) ticker = null;
+                        return;
+                    }
+                    lastTick = t;
                     return;
                 }
-                long t = now();
                 long dt = Math.max(0, Math.min(t - lastTick, (long) rr.maxDt));
                 lastTick = t;
                 v = Trig.env.kmh();
+                if (idle && v <= 0) {
+                    live = false;
+                    if (noTicker) ticker = null;
+                    return;
+                }
                 if (v > 0) travelled += v / 3.6 * (dt / 1000.0);
                 if (travelled >= lastRaw + rr.margin) {
                     fired = true;
@@ -213,7 +233,7 @@ public final class Release {
                 long since = Out.aaHeldSince();
                 if (since < 0 || since < updAt) return false;   // no hold now, or the maneuver on display was drawn after the hold began (the hold does not hold it)
                 ms = Math.max(0L, Trig.now() - since);
-                if (ms < Out.aaBlankMs()) return false;
+                if (ms < Out.aaHoldWaitMs()) return false;
                 nsFired = true;
                 m = lastRaw;
             } catch (Throwable x) {
@@ -277,6 +297,7 @@ public final class Release {
         fired = false;
         nsFired = false;
         updAt = -1L;
+        lastUpdateAt = -1L;
         failLogged = false;
         aaRef = null;
         clock = -1L;

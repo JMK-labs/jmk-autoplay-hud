@@ -187,6 +187,25 @@ public final class AaBlankTest {
         eq("a failing call: tried once, not counted as done", 1, clears);
         yes("  said once", lines(rel, "could not be cleared") == 1 && !rel.toString().contains("rel=done"));
 
+        // 0.6.9: Naver Map AA 2 s t=2 blip during an active real turn (e.g. fork t=26, ev=9) must NOT blank at 1 s
+        P.clear(); fresh(40);
+        Out.aaSeenTurn(2, 9, 0, 0);
+        Out.aaPrimary(Snapshot.of(true, 40, 26), 0);       // real fork step active at t=0
+        Trig.clock = 1000000L + 500;
+        Out.aaPrimary(Snapshot.of(true, 40, 2), -1);       // Naver t=2 blip at t=500ms while ev=9 is still fresh
+        Trig.clock = 1000000L + 1500;
+        Out.aaPrimary(Snapshot.of(true, 40, 2), -1);       // still held at +1.0 s
+        Release.tick();
+        eq("0.6.9 t=2 blip during fork: NOT blanked at +1.0 s (waits 3.5 s)", 0, clears);
+        Trig.clock = 1000000L + 2500;
+        Out.aaPrimary(Snapshot.of(true, 40, 2), -1);       // still held at +2.0 s
+        Release.tick();
+        eq("0.6.9 t=2 blip during fork: NOT blanked at +2.0 s", 0, clears);
+        Trig.clock = 1000000L + 4000;
+        Out.aaPrimary(Snapshot.of(true, 40, 2), -1);       // genuinely stuck/passed at +3.5 s
+        Release.tick();
+        eq("0.6.9 t=2 blip during fork: DOES blank at +3.5 s when real turn never returns", 1, clears);
+
         System.out.println("aablank: " + ok + " ok, " + bad + " bad");
     }
 }

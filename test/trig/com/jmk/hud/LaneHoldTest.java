@@ -147,11 +147,11 @@ public final class LaneHoldTest {
         check("  the same message again: still no lane-hold capture", count(sink.toString(), "code=lane-hold") == 0);
         check("  all lanes grey with no maneuver data: lane-grey does not fire without a near maneuver", count(sink.toString(), "code=lane-grey") == 0);
 
-        // the switch on: the message is held (-1: nothing is sent), the line says held
+        // the switch on: the message is held (-1: non-destructive ignore), the line says held
         Vals.set(null, SLH, null, null, null, null);
         Trig.clock += 10000L;
         n = run(lanes(6, 1));
-        check("switch on: a lane message of another index is held: 0 lanes (0.3.10: the stock side then sends the empty frame, which clears the old picture; 0.3.9 returned -1)", n == 0);
+        check("switch on: a lane message of another index is held non-destructively (-1: active lane picture stays)", n == -1);
         check("  the line says held", log.contains("idx=6 cur=4") && log.contains("held"));
         n = run(lanes(4, 1));
         check("switch on: the current maneuver's own lane message is drawn", n == 1);
@@ -160,14 +160,14 @@ public final class LaneHoldTest {
         n = run(lanes(6, 1));
         check("switch back off: drawn again", n == 1);
 
-        // 0.3.22: the lane message of the NEXT maneuver is kept while it is held, and drawn when the current index reaches it within the lead
-        Trig.curReset(); P.clear();
+        // 0.3.22 / 0.6.9: multi-slot lane cache (8 slots) + non-destructive hold/drop
+        Trig.curReset(); RawLanes.holdReset(); P.clear();
         Vals.set(null, SLH, null, null, null, null);          // hold on, lead 1100 ms
         RawLanes.clock = 100000L; com.daudio.app.dipo.e.u.calls = 0;
         RawLanes.cur(cur(16, 4, true), 1);
         Iap2NotiMsg next = lanes(5, 1);
         n = run(next);
-        check("lead: the next maneuver's lanes (idx 5, cur 4) are held (0)", n == 0 && log.contains("held") && count(log, "hold held idx=5 cur=4") == 1);
+        check("lead: the next maneuver's lanes (idx 5, cur 4) are held non-destructively (-1)", n == -1 && log.contains("held") && count(log, "hold held idx=5 cur=4") == 1);
         RawLanes.clock = 100600L;
         allErr = "";
         RawLanes.cur(cur(16, 5, true), 1);
@@ -178,29 +178,47 @@ public final class LaneHoldTest {
         RawLanes.cur(cur(16, 5, true), 1);
         check("  the same index again plays nothing more", com.daudio.app.dipo.e.u.calls == 1);
         // too late: the lead (1100 ms) has gone by
+        RawLanes.holdReset();
         RawLanes.cur(cur(16, 4, true), 1); RawLanes.clock = 200000L;
         n = run(lanes(5, 1));
         RawLanes.clock = 201600L; com.daudio.app.dipo.e.u.calls = 0;
         RawLanes.cur(cur(16, 5, true), 1);
         check("lead: the index reached idx 5 after 1600 ms (past the lead): nothing is played", com.daudio.app.dipo.e.u.calls == 0 && lastHold.contains("hold expire idx=5 cur=5 age=1600"));
-        // a newer held message takes the place of the older one (the older never showed)
+        // 0.6.9 8-slot cache: multiple early-arriving lane sets (idx 5 and idx 6 while cur 4) are BOTH kept and replayed in turn
+        RawLanes.holdReset();
         RawLanes.cur(cur(16, 4, true), 1); RawLanes.clock = 300000L;
-        n = run(lanes(5, 1));
+        Iap2NotiMsg early5 = lanes(5, 1);
+        n = run(early5);
         RawLanes.clock = 300200L;
-        Iap2NotiMsg newer = lanes(6, 1);
-        n = run(newer);
-        check("lead: a newer held message (idx 6) replaces the older (idx 5): the older is counted as expire", lastHold.contains("hold held idx=6 cur=4") && holdAll.contains("hold expire idx=5 cur=4"));
+        Iap2NotiMsg early6 = lanes(6, 1);
+        n = run(early6);
+        check("0.6.9 8-slot cache: idx 5 and idx 6 while cur 4 are both cached without eviction", n == -1 && RawLanes.pendingCount() == 2 && lastHold.contains("hold held idx=6 cur=4"));
+        com.daudio.app.dipo.e.u.calls = 0;
+        RawLanes.clock = 300300L;
         RawLanes.cur(cur(16, 5, true), 1);
-        check("  the index 5 is not the kept one's (6): it waits, nothing is played", com.daudio.app.dipo.e.u.calls == 0);
+        check("  cur advances to 5: idx 5 replays while idx 6 stays cached", com.daudio.app.dipo.e.u.calls == 1 && com.daudio.app.dipo.e.u.lastMsg == early5 && RawLanes.pendingCount() == 1);
         RawLanes.clock = 300400L;
         RawLanes.cur(cur(16, 6, true), 1);
-        check("  the index reaches 6 inside the lead: the newer message is played", com.daudio.app.dipo.e.u.calls == 1 && com.daudio.app.dipo.e.u.lastMsg == newer);
-        // a lane of an older maneuver is dropped at once, never kept
+        check("  cur advances to 6: idx 6 replays cleanly", com.daudio.app.dipo.e.u.calls == 2 && com.daudio.app.dipo.e.u.lastMsg == early6 && RawLanes.pendingCount() == 0);
+        // a lane of an older maneuver is dropped non-destructively (-1) without evicting future pending slots
         RawLanes.cur(cur(16, 6, true), 1); com.daudio.app.dipo.e.u.calls = 0;
+        Iap2NotiMsg early7 = lanes(7, 1);
+        run(early7);
         n = run(lanes(5, 1));
-        check("lead: a lane of an older maneuver (idx 5, cur 6) is dropped, never kept", n == 0 && lastHold.contains("hold drop idx=5 cur=6"));
+        check("lead: a lane of an older maneuver (idx 5, cur 6) is dropped (-1) and keeps pending idx 7", n == -1 && lastHold.contains("hold drop idx=5 cur=6") && RawLanes.pendingCount() == 1);
         RawLanes.cur(cur(16, 7, true), 1);
-        check("  nothing is played later", com.daudio.app.dipo.e.u.calls == 0);
+        check("  pending idx 7 still replays after past drop", com.daudio.app.dipo.e.u.calls == 1 && com.daudio.app.dipo.e.u.lastMsg == early7);
+        // reroute (cur drops) prunes all cached future slots
+        RawLanes.cur(cur(16, 10, true), 1);
+        run(lanes(11, 1)); run(lanes(12, 1));
+        check("0.6.9 reroute prune: 2 slots cached at cur=10", RawLanes.pendingCount() == 2);
+        RawLanes.cur(cur(16, 1, true), 1);
+        check("  cur drops 10 -> 1 (reroute): all cached future slots pruned", RawLanes.pendingCount() == 0);
+        // route state=0 clears cached future slots
+        RawLanes.cur(cur(16, 1, true), 1);
+        run(lanes(2, 1));
+        RawLanes.cur(cur(1, 0, true), 1);
+        check("0.6.9 state=0 clears cached future slots", RawLanes.pendingCount() == 0);
         // the guidance ends: nothing is kept
         RawLanes.cur(cur(16, 7, true), 1); n = run(lanes(8, 1)); RawLanes.holdReset();
         com.daudio.app.dipo.e.u.calls = 0; RawLanes.cur(cur(16, 8, true), 1);
@@ -239,6 +257,77 @@ public final class LaneHoldTest {
         check("all lanes not good while the maneuver is near: lane-grey", count(sink.toString(), "code=lane-grey") == 1);
         n = run(lanes(1, 1));
         check("a good lane re-arms lane-grey (no new line)", count(sink.toString(), "code=lane-grey") == 1);
+
+        // 0.6.9: non-destructive hold/drop (-1) preserves CpNavBridge.lastLanes; genuine empty 0 and cur advance without replay clear it
+        Vals.set(null, SLH, null, null, null, null);
+        RawLanes.holdReset();
+        RawLanes.cur(cur(16, 5, true), 1);
+        n = run(lanes(5, 2));
+        check("0.6.9 wasHeld: matched lane sets wasHeld=false", n == 1 && !RawLanes.wasHeld());
+        CpNavBridge.onLanesDecoded(n);
+        n = run(lanes(0, 2));   // Naver idx=0 placeholder while cur=5 -> non-destructive drop (-1)
+        check("0.6.9 non-destructive drop: idx=0 cur=5 returns -1 and sets wasHeld=true", n == -1 && RawLanes.wasHeld());
+        CpNavBridge.onLanesDecoded(n);
+        n = run(lanes(7, 2));   // future idx=7 while cur=5 -> non-destructive hold (-1)
+        check("0.6.9 non-destructive hold: idx=7 cur=5 returns -1 and sets wasHeld=true", n == -1 && RawLanes.wasHeld());
+        CpNavBridge.onLanesDecoded(n);
+        try {
+            java.lang.reflect.Field fLanes = CpNavBridge.class.getDeclaredField("lastLanes");
+            java.lang.reflect.Field fIdx = CpNavBridge.class.getDeclaredField("lastLaneSetIndex");
+            fLanes.setAccessible(true); fIdx.setAccessible(true);
+            check("0.6.9 CpNavBridge: non-destructive -1 keeps lastLanes (idx=5)",
+                    fLanes.get(null) != null && ((Integer) fIdx.get(null)).intValue() == 5);
+            // cur advances to 6 without a cached lane set for 6 -> stale idx=5 lanes cleared
+            RawLanes.cur(cur(16, 6, true), 1);
+            check("0.6.9 CpNavBridge: cur advance 5->6 without replay clears stale lastLanes",
+                    fLanes.get(null) == null && ((Integer) fIdx.get(null)).intValue() == -1);
+            // Reload at cur=6, then genuine empty 0x5204 clears lastLanes
+            n = run(lanes(6, 2));
+            CpNavBridge.onLanesDecoded(n);
+            check("0.6.9 CpNavBridge: fresh idx=6 loaded", fLanes.get(null) != null && ((Integer) fIdx.get(null)).intValue() == 6);
+            Iap2NotiMsg empty0 = new Iap2NotiMsg();
+            empty0.group = new Iap2NotiMsg.Iap2ObjGroup();
+            n = run(empty0);        // genuine empty 0x5204 -> not held
+            check("0.6.9 wasHeld: genuine empty 0-lane message clears wasHeld=false", n == 0 && !RawLanes.wasHeld());
+            CpNavBridge.onLanesDecoded(n);
+            check("0.6.9 CpNavBridge: genuine empty 0-lane clears lastLanes",
+                    fLanes.get(null) == null && ((Integer) fIdx.get(null)).intValue() == -1);
+            // idx=2 cur=0 non-destructive hold
+            RawLanes.holdReset();
+            RawLanes.cur(cur(16, 0, true), 1);
+            n = run(lanes(0, 2));
+            CpNavBridge.onLanesDecoded(n);
+            n = run(lanes(2, 2));
+            check("0.6.9 Naver idx=2 cur=0 returns -1 non-destructively and keeps cur=0 lanes",
+                    n == -1 && fLanes.get(null) != null && ((Integer) fIdx.get(null)).intValue() == 0);
+            // Review fix #5: state=0 + item 16 in same 0x5201 does NOT replay cached slot before reset
+            RawLanes.holdReset();
+            RawLanes.cur(cur(16, 4, true), 1);
+            run(lanes(5, 2));
+            com.daudio.app.dipo.e.u.calls = 0;
+            Iap2NotiMsg endWithCur = cur(16, 5, true);
+            Iap2NotiMsg.Iap2ObjItem st0 = new Iap2NotiMsg.Iap2ObjItem(1, 5, null);
+            st0.ints = new int[] { 0 };
+            endWithCur.group.items.add(st0);
+            RawLanes.cur(endWithCur, 1);
+            check("0.6.9 review #5: state=0 with item 16 does NOT replay cached slot and clears pending",
+                    com.daudio.app.dipo.e.u.calls == 0 && RawLanes.pendingCount() == 0);
+            // Carbon CP #2: after state=0, Trig.curLane is reset (-1), so Route 2's initial 0x5204 idx=1 is drawn (not dropped against Route 1's cur=8)
+            n = run(lanes(1, 2));
+            check("0.6.9 Carbon CP #2: after state=0 stop, Route 2 initial 0x5204 idx=1 draws immediately (cur=-)",
+                    n == 1 && !RawLanes.wasHeld());
+            // Review fix #5: reroute (cur drops 5 -> 0 with state=1) clears stale CpNavBridge.lastLanes
+            RawLanes.holdReset();
+            RawLanes.cur(cur(16, 5, true), 1);
+            n = run(lanes(5, 2));
+            CpNavBridge.onLanesDecoded(n);
+            check("0.6.9 review #5: idx=5 cached before reroute", fLanes.get(null) != null && ((Integer) fIdx.get(null)).intValue() == 5);
+            RawLanes.cur(cur(16, 0, true), 1);
+            check("0.6.9 review #5: reroute 5->0 clears stale lastLanes unconditionally",
+                    fLanes.get(null) == null && ((Integer) fIdx.get(null)).intValue() == -1);
+        } catch (Exception e) {
+            check("0.6.9 CpNavBridge reflection check failed: " + e, false);
+        }
 
         Trig.sink = null; Trig.clock = -1L; Trig.reset();
         System.out.println(fails == 0 ? "lanehold: passed" : "lanehold: FAILED " + fails);

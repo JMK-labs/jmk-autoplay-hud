@@ -83,56 +83,56 @@ public final class AaConnTest {
         AaConn.reset(); P.put(Vals.NAMES[0], new String(longv)); Vals.forget();
         check("a value of more characters than a property holds is not there", Vals.a() == null);
 
-        // Non-wide (800x465 @ 160dpi, e.g. Casper) proportional DPI & wide 1920x720 100% preservation
+        // Non-wide (800x465 @ 160dpi) proportional DPI & wide primary configuration 100% preservation (synthetic slot values)
         P.clear();
-        final String W216 = "1;1920;240;216;2;4,20;24;36";
-        final String W200 = "1;1920;240;200;2;4,20;24;36";
-        final String W180 = "1;1920;240;180;2;4,20;24;36";
-        final String W160 = "1;1920;240;160;2;4,20;24;36";
-        final String W240 = "1;1920;240;240;2;4,20;24;36";
-        final String WNONE = "1;1920;240;0;2;4,20;24;36";
+        final String W270 = "1;1800;300;270;5;8,17;24;36";
+        final String W250 = "1;1800;300;250;5;8,17;24;36";
+        final String W225 = "1;1800;300;225;5;8,17;24;36";
+        final String W200 = "1;1800;300;200;5;8,17;24;36";
+        final String W300 = "1;1800;300;300;5;8,17;24;36";
+        final String WNONE = "1;1800;300;0;5;8,17;24;36";
 
-        // Wide 1920x720 connection: primary 1920x720 gets 216, fallback 1280x480 and 800x465 stay 160
-        AaConn.reset(); setA(W216);
+        // Wide 1800x720 connection: primary 1800x720 gets 270, fallback 1280x480 and 800x465 stay 160
+        AaConn.reset(); setA(W270);
         err(new Runnable() { public void run() { AaConn.connect(); } });
         o = err(new Runnable() { public void run() {
-            check("wide 1920x720 -> 216", AaConn.density(1920, 720, 240) == 216);
+            check("wide 1800x720 -> 270", AaConn.density(1800, 720, 300) == 270);
             check("wide fallback 1280x480 stays 160", AaConn.density(1280, 480, 160) == 160);
             check("wide fallback 800x465 stays 160", AaConn.density(800, 465, 160) == 160);
         } });
-        check("wide logs once for w=1920 only", o.contains("what=dpi val=216 asked=216 w=1920") && o.indexOf("what=dpi") == o.lastIndexOf("what=dpi"));
+        check("wide logs once for w=1800 only", o.contains("what=dpi val=270 asked=270 w=1800") && o.indexOf("what=dpi") == o.lastIndexOf("what=dpi"));
 
         // Split-wide 1240x720 followed by 800x465 fallback: 800x465 must NOT be scaled
-        AaConn.reset(); setA(W216);
+        AaConn.reset(); setA(W270);
         err(new Runnable() { public void run() { AaConn.connect(); } });
         err(new Runnable() { public void run() {
-            check("split-wide 1240x720 stays 240", AaConn.density(1240, 720, 240) == 240);
+            check("split-wide 1240x720 stays 300", AaConn.density(1240, 720, 300) == 300);
             check("split-wide fallback 800x465 stays 160", AaConn.density(800, 465, 160) == 160);
         } });
 
         // Non-wide 800x465 @ 160dpi (no wide config registered): proportional DPI
-        AaConn.reset(); setA(W216);
+        AaConn.reset(); setA(W270);
         err(new Runnable() { public void run() { AaConn.connect(); } });
         o = err(new Runnable() { public void run() {
-            check("non-wide 216/240 -> 144", AaConn.density(800, 465, 160) == 144);
+            check("non-wide 90% -> 144", AaConn.density(800, 465, 160) == 144);
             check("non-wide wrong height 800x480 stays 160", AaConn.density(800, 480, 160) == 160);
         } });
-        check("non-wide logs once for w=800", o.contains("what=dpi val=144 asked=216 w=800") && o.indexOf("what=dpi") == o.lastIndexOf("what=dpi"));
+        check("non-wide logs once for w=800", o.contains("what=dpi val=144 asked=270 w=800") && o.indexOf("what=dpi") == o.lastIndexOf("what=dpi"));
 
+        AaConn.reset(); setA(W250);
+        err(new Runnable() { public void run() { AaConn.connect(); check("non-wide 250/300 -> 133", AaConn.density(800, 465, 160) == 133); } });
+        AaConn.reset(); setA(W225);
+        err(new Runnable() { public void run() { AaConn.connect(); check("non-wide 225/300 -> 120", AaConn.density(800, 465, 160) == 120); } });
         AaConn.reset(); setA(W200);
-        err(new Runnable() { public void run() { AaConn.connect(); check("non-wide 200/240 -> 133", AaConn.density(800, 465, 160) == 133); } });
-        AaConn.reset(); setA(W180);
-        err(new Runnable() { public void run() { AaConn.connect(); check("non-wide 180/240 -> 120", AaConn.density(800, 465, 160) == 120); } });
-        AaConn.reset(); setA(W160);
-        err(new Runnable() { public void run() { AaConn.connect(); check("non-wide 160/240 -> 107", AaConn.density(800, 465, 160) == 107); } });
-        AaConn.reset(); setA(W240);
-        err(new Runnable() { public void run() { AaConn.connect(); check("non-wide 240/240 -> 160", AaConn.density(800, 465, 160) == 160); } });
+        err(new Runnable() { public void run() { AaConn.connect(); check("non-wide 200/300 -> 107", AaConn.density(800, 465, 160) == 107); } });
+        AaConn.reset(); setA(W300);
+        err(new Runnable() { public void run() { AaConn.connect(); check("non-wide 300/300 -> 160", AaConn.density(800, 465, 160) == 160); } });
         AaConn.reset(); setA(WNONE);
         err(new Runnable() { public void run() { AaConn.connect(); check("non-wide asked=0 -> 160", AaConn.density(800, 465, 160) == 160); } });
-        check("non-wide floor clamp >= 80", AaConn.scaleNonWideDpi(Vals.parseA(W216), 800, 465, 160, 100, false, false) == 80);
+        check("non-wide floor clamp >= 80", AaConn.scaleNonWideDpi(Vals.parseA(W270), 800, 465, 160, 100, false, false) == 80);
 
         // Non-wide off-switch: persist.gen5w.hud.nwdpi.off=1 -> stock 160
-        AaConn.reset(); P.put(AaConn.P_NW_DPI_OFF, "1"); setA(W216);
+        AaConn.reset(); P.put(AaConn.P_NW_DPI_OFF, "1"); setA(W270);
         err(new Runnable() { public void run() { AaConn.connect(); } });
         o = err(new Runnable() { public void run() {
             check("non-wide off-switch -> stock 160", AaConn.density(800, 465, 160) == 160);

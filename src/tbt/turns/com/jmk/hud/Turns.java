@@ -49,7 +49,7 @@ public final class Turns {
 
     // ------------------------------------------------------------------------------------------------ Android Auto
     /** Android Auto's maneuver events and sides (NavigationNextTurnEvent) */
-    static final int AA_ON_RAMP = 7, AA_OFF_RAMP = 8, AA_FORK = 9, AA_ROUND_EXIT = 12, AA_ROUND = 13, LEFT = 1, RIGHT = 2;
+    static final int AA_ON_RAMP = 7, AA_OFF_RAMP = 8, AA_FORK = 9, AA_MERGE = 10, AA_ROUND_EXIT = 12, AA_ROUND = 13, LEFT = 1, RIGHT = 2;
     /** the near layout "turn point with a direction", expressway exit right / left, and "no icon" */
     static final int NEAR_TURN = 13, NEAR_EXIT_RIGHT = 17, NEAR_EXIT_LEFT = 18, NEAR_FORK = 25, NO_ICON = 8;
     /** the near roundabout of right-hand traffic (counter-clockwise; 33 is the clockwise one of left-hand traffic) */
@@ -74,19 +74,25 @@ public final class Turns {
             if (icon == 174) return angleFar(-45);
             if (icon == 172) return angleFar(0);
         } else if (event == AA_FORK) {
+            if (side != LEFT && side != RIGHT) return angleFar(0);   // 0.6.9 P2: setRampDisplayType skips FORK side=3 (UNSPECIFIED), leaving stale/0 -> straight (65)
             if (icon == 173) return angleFar(23);   // 22.5 degrees: slight (past the 22 of straight)
             if (icon == 174) return angleFar(-23);
         } else if (event == AA_OFF_RAMP) {
             if (icon == 81) return 164;
             if (icon == 82) return 165;
             if (icon == 86) return 163;
+        } else if (event == AA_MERGE) {
+            if (side == RIGHT && (icon == 173 || icon == 65 || icon == 0)) return angleFar(45);
+            if (side == LEFT && (icon == 174 || icon == 65 || icon == 0)) return angleFar(-45);
         }
         return icon;
     }
 
     /** which rule gave Android Auto's far icon (for the log) */
     static String aaFarRule(int event, int far) {
-        if ((event == AA_ON_RAMP && (far == 65 || far == 66 || far == 71)) || (event == AA_FORK && (far == 66 || far == 71))) return "near-angle";
+        if ((event == AA_ON_RAMP && (far == 65 || far == 66 || far == 71))
+                || (event == AA_FORK && (far == 65 || far == 66 || far == 71))
+                || (event == AA_MERGE && (far == 66 || far == 71))) return "near-angle";
         if (event == AA_ON_RAMP && far >= 160 && far <= 162) return "stock";
         if (event == AA_OFF_RAMP && far >= 163 && far <= 165) return "stock";
         return "leafia";
@@ -117,6 +123,10 @@ public final class Turns {
             if (side == RIGHT) return new int[] { NEAR_TURN, 22, bar(meters, d), (1 << 1) | 1, 225 };
             if (side == LEFT) return new int[] { NEAR_TURN, 337, bar(meters, d), (1 << 14) | (1 << 1), 3375 };
         }
+        if (event == AA_MERGE) {
+            if (side == RIGHT) return new int[] { NEAR_TURN, 45, bar(meters, d), 0, 450 };
+            if (side == LEFT) return new int[] { NEAR_TURN, 315, bar(meters, d), 0, 3150 };
+        }
         return null;
     }
 
@@ -136,6 +146,7 @@ public final class Turns {
     static String aaNearRule(int event, boolean ours) {
         if (!ours) return "leafia";
         if (event == AA_ROUND_EXIT || event == AA_ROUND) return "near-roundabout";
+        if (event == AA_MERGE) return "near-merge";
         return event == AA_ON_RAMP ? "near-onramp" : "near-fork";
     }
 

@@ -102,6 +102,15 @@ if kind == 'gpm':
         return replace_once(body, ret, new, 'setRampDisplayType return-void')
     set_method(F, '.method private setRampDisplayType(II)V', ramp)
 
+    def turn_far(body):
+        ret = '    return-void\n'
+        new = ('    iget v0, p0, %s->mDisplayType:I\n\n'
+               '    invoke-static {p1, p2, v0}, %s->aaFar(III)I\n\n'
+               '    move-result v0\n\n'
+               '    iput v0, p0, %s->mDisplayType:I\n\n' % (M, TO, M)) + ret
+        return replace_once(body, ret, new, 'setTurnDisplayType return-void')
+    set_method(F, '.method private setTurnDisplayType(II)V', turn_far)
+
     def upd(body):
         old = ('    invoke-static {v5}, Lcom/jmk/hud/BarOut;->aa([I)V\n\n'
                '    const/4 v5, 0x0\n\n'

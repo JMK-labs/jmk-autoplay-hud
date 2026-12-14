@@ -413,6 +413,12 @@ public final class CpJunction {
                 return Selection.miss(WHY_BOTH);
             }
 
+            // 0.6.9 (Naver Map CarPlay): directional branch maneuvers where all lanes carry 0-deg straight arrows (e.g. st=0,2,2 hl=-,0,0)
+            // partition strictly by contiguous recommended edge lanes. Generic 8/51 are never guessed.
+            if (!hasLeft && !hasRight) {
+                return matchAllThrough(maneuverType, nextManeuverType, lanes);
+            }
+
             switch (maneuverType) {
                 case MAN_HWY_OFF_RIGHT:
                 case MAN_CHG_HWY_RIGHT:
@@ -466,6 +472,60 @@ public final class CpJunction {
         } catch (Throwable t) {
             return Selection.miss(WHY_SHAPE);
         }
+    }
+
+    /**
+     * 0.6.9 (Naver Map CarPlay): handles directional highway branch maneuvers (13, 14, 22, 23, 52, 53) when all lanes
+     * are pure {@link #LANE_THROUGH} (0 deg arrows) and recommendations form one strict contiguous edge block beside
+     * one strict contiguous non-recommended block (zero interleaving). Ambiguous generic 8/51 always return WHY_SHAPE.
+     */
+    private static Selection matchAllThrough(int maneuverType, int nextManeuverType, Lane[] lanes) {
+        if (maneuverType == MAN_OFF_RAMP || maneuverType == MAN_CHG_HWY) {
+            return Selection.miss(WHY_SHAPE);
+        }
+        int n = lanes.length;
+        boolean wantRightRec = (maneuverType == MAN_HWY_OFF_RIGHT || maneuverType == MAN_CHG_HWY_RIGHT || maneuverType == MAN_KEEP_RIGHT);
+        boolean wantLeftRec = (maneuverType == MAN_HWY_OFF_LEFT || maneuverType == MAN_CHG_HWY_LEFT || maneuverType == MAN_KEEP_LEFT);
+        if (!wantRightRec && !wantLeftRec) return Selection.miss(WHY_SHAPE);
+
+        int recCount = 0;
+        int nonRecCount = 0;
+        if (wantRightRec) {
+            // Must be [nonRec(1..), rec(1..)]
+            int i = 0;
+            while (i < n && !lanes[i].recommended) { nonRecCount++; i++; }
+            while (i < n && lanes[i].recommended) { recCount++; i++; }
+            if (i != n || recCount == 0 || nonRecCount == 0) return Selection.miss(WHY_SHAPE);
+            if (maneuverType == MAN_HWY_OFF_RIGHT || maneuverType == MAN_CHG_HWY_RIGHT) {
+                if (recCount > 2) return Selection.miss(WHY_SHAPE);
+                return lookupTemplate(MODE_EXIT, SIDE_RIGHT, recCount, n, nextManeuverType);
+            }
+            // MAN_KEEP_RIGHT (14): [nonRec..., rec...] -> EXIT RIGHT when rec is the narrower/branch side (e=1..2), else PAST LEFT when nonRec==1
+            if (recCount <= 2 && (recCount < nonRecCount || (n == 2 && recCount == 1) || (n == 4 && recCount == 2))) {
+                return lookupTemplate(MODE_EXIT, SIDE_RIGHT, recCount, n, nextManeuverType);
+            }
+            if (nonRecCount == 1 && n >= 3) {
+                return lookupTemplate(MODE_PAST, SIDE_LEFT, 1, n, nextManeuverType);
+            }
+            return Selection.miss(WHY_TEMPLATE);
+        }
+        // wantLeftRec: must be [rec(1..), nonRec(1..)]
+        int i = 0;
+        while (i < n && lanes[i].recommended) { recCount++; i++; }
+        while (i < n && !lanes[i].recommended) { nonRecCount++; i++; }
+        if (i != n || recCount == 0 || nonRecCount == 0) return Selection.miss(WHY_SHAPE);
+        if (maneuverType == MAN_HWY_OFF_LEFT || maneuverType == MAN_CHG_HWY_LEFT) {
+            if (recCount > 2) return Selection.miss(WHY_SHAPE);
+            return lookupTemplate(MODE_EXIT, SIDE_LEFT, recCount, n, nextManeuverType);
+        }
+        // MAN_KEEP_LEFT (13): [rec..., nonRec...] -> PAST RIGHT when nonRec is the narrower/branch side (e=1..2), else EXIT LEFT when rec==1
+        if (nonRecCount <= 2 && (nonRecCount < recCount || (n == 2 && nonRecCount == 1) || (n == 4 && nonRecCount == 2))) {
+            return lookupTemplate(MODE_PAST, SIDE_RIGHT, nonRecCount, n, nextManeuverType);
+        }
+        if (recCount == 1 && n >= 3) {
+            return lookupTemplate(MODE_EXIT, SIDE_LEFT, 1, n, nextManeuverType);
+        }
+        return Selection.miss(WHY_TEMPLATE);
     }
 
     private static Selection matchCandidate(int mode, int side, int nextManeuverType, Lane[] lanes) {
