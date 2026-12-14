@@ -4054,7 +4054,7 @@ N Lcom/jmk/hud/AaProto$Prop; com/jmk/hud/AaProto$Prop.smali 20
 .method public abstract get(Ljava/lang/String;)Ljava/lang/String;
 .end method
 
-N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
+N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 380
 .class public final Lcom/jmk/hud/AaProto;
 .super Ljava/lang/Object;
 .source "AaProto.java"
@@ -4075,7 +4075,7 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 
 .field static final P_AAC_OFF:Ljava/lang/String; = "persist.gen5w.hud.aac.off"
 
-.field static final P_RFCOMM_OFF:Ljava/lang/String; = "persist.gen5w.hud.rfcomm.off"
+.field static final P_RFCOMM_ON:Ljava/lang/String; = "persist.gen5w.hud.rfcomm.on"
 
 .field static final P_WVER_OFF:Ljava/lang/String; = "persist.gen5w.hud.wver.off"
 
@@ -4090,7 +4090,7 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 .method static constructor <clinit>()V
     .registers 1
 
-    .line 31
+    .line 33
     new-instance v0, Ljava/lang/Object;
 
     invoke-direct {v0}, Ljava/lang/Object;-><init>()V
@@ -4103,7 +4103,7 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 .method private constructor <init>()V
     .registers 1
 
-    .line 35
+    .line 37
     invoke-direct {p0}, Ljava/lang/Object;-><init>()V
 
     return-void
@@ -4112,7 +4112,7 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 .method public static aacAllocVersion(I)I
     .registers 4
 
-    .line 62
+    .line 68
     :try_start_0
     const-string v0, "persist.gen5w.hud.aac.off"
 
@@ -4124,21 +4124,21 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 
     xor-int/2addr v0, v1
 
-    .line 63
+    .line 69
     sget-object v2, Lcom/jmk/hud/AaProto;->LOCK:Ljava/lang/Object;
 
     monitor-enter v2
     :try_end_b
     .catchall {:try_start_0 .. :try_end_b} :catchall_1b
 
-    .line 64
+    .line 70
     :try_start_b
     sput-boolean v0, Lcom/jmk/hud/AaProto;->aacSessionOn:Z
 
-    .line 65
+    .line 71
     sput-boolean v1, Lcom/jmk/hud/AaProto;->aacLatched:Z
 
-    .line 66
+    .line 72
     monitor-exit v2
 
     if-eqz v0, :cond_17
@@ -4171,7 +4171,7 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 .method public static aacVersion(I)I
     .registers 3
 
-    .line 82
+    .line 88
     :try_start_0
     sget-object v0, Lcom/jmk/hud/AaProto;->LOCK:Ljava/lang/Object;
 
@@ -4179,7 +4179,7 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
     :try_end_3
     .catchall {:try_start_0 .. :try_end_3} :catchall_1a
 
-    .line 83
+    .line 89
     :try_start_3
     sget-boolean v1, Lcom/jmk/hud/AaProto;->aacLatched:Z
 
@@ -4196,7 +4196,7 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
     :cond_d
     const/4 v1, 0x0
 
-    .line 84
+    .line 90
     :goto_e
     monitor-exit v0
 
@@ -4230,7 +4230,24 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 .method static isOff(Ljava/lang/String;)Z
     .registers 2
 
-    .line 53
+    .line 55
+    const-string v0, "1"
+
+    invoke-static {p0}, Lcom/jmk/hud/AaProto;->readProp(Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object p0
+
+    invoke-virtual {v0, p0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result p0
+
+    return p0
+.end method
+
+.method static isOn(Ljava/lang/String;)Z
+    .registers 2
+
+    .line 59
     const-string v0, "1"
 
     invoke-static {p0}, Lcom/jmk/hud/AaProto;->readProp(Ljava/lang/String;)Ljava/lang/String;
@@ -4247,15 +4264,15 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 .method private static readProp(Ljava/lang/String;)Ljava/lang/String;
     .registers 9
 
-    .line 38
+    .line 40
     sget-object v0, Lcom/jmk/hud/AaProto;->prop:Lcom/jmk/hud/AaProto$Prop;
 
-    .line 39
+    .line 41
     const-string v1, ""
 
     if-eqz v0, :cond_12
 
-    .line 40
+    .line 42
     invoke-interface {v0, p0}, Lcom/jmk/hud/AaProto$Prop;->get(Ljava/lang/String;)Ljava/lang/String;
 
     move-result-object p0
@@ -4264,7 +4281,7 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 
     goto :goto_11
 
-    .line 41
+    .line 43
     :cond_d
     invoke-virtual {p0}, Ljava/lang/String;->trim()Ljava/lang/String;
 
@@ -4273,7 +4290,7 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
     :goto_11
     return-object v1
 
-    .line 44
+    .line 46
     :cond_12
     :try_start_12
     const-string v0, "android.os.SystemProperties"
@@ -4302,7 +4319,7 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 
     move-result-object v0
 
-    .line 45
+    .line 47
     new-array v2, v3, [Ljava/lang/Object;
 
     aput-object p0, v2, v6
@@ -4321,7 +4338,7 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 
     goto :goto_3d
 
-    .line 46
+    .line 48
     :cond_39
     invoke-virtual {p0}, Ljava/lang/String;->trim()Ljava/lang/String;
 
@@ -4337,21 +4354,21 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 .method static reset()V
     .registers 2
 
-    .line 120
+    .line 128
     sget-object v0, Lcom/jmk/hud/AaProto;->LOCK:Ljava/lang/Object;
 
     monitor-enter v0
 
     const/4 v1, 0x0
 
-    .line 121
+    .line 129
     :try_start_4
     sput-boolean v1, Lcom/jmk/hud/AaProto;->aacLatched:Z
 
-    .line 122
+    .line 130
     sput-boolean v1, Lcom/jmk/hud/AaProto;->aacSessionOn:Z
 
-    .line 123
+    .line 131
     monitor-exit v0
 
     return-void
@@ -4369,17 +4386,17 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 .method public static rfcommStatus(I)I
     .registers 2
 
-    .line 98
+    .line 106
     :try_start_0
-    const-string v0, "persist.gen5w.hud.rfcomm.off"
+    const-string v0, "persist.gen5w.hud.rfcomm.on"
 
-    invoke-static {v0}, Lcom/jmk/hud/AaProto;->isOff(Ljava/lang/String;)Z
+    invoke-static {v0}, Lcom/jmk/hud/AaProto;->isOn(Ljava/lang/String;)Z
 
     move-result v0
     :try_end_6
     .catchall {:try_start_0 .. :try_end_6} :catchall_c
 
-    if-nez v0, :cond_c
+    if-eqz v0, :cond_c
 
     const/4 v0, 0x2
 
@@ -4395,7 +4412,7 @@ N Lcom/jmk/hud/AaProto; com/jmk/hud/AaProto.smali 363
 .method public static wirelessVersion(I)I
     .registers 2
 
-    .line 111
+    .line 119
     :try_start_0
     const-string v0, "persist.gen5w.hud.wver.off"
 
@@ -74564,6 +74581,7 @@ R Lcom/jmk/hud/AaProto; aacLatched:Z
 R Lcom/jmk/hud/AaProto; aacSessionOn:Z
 R Lcom/jmk/hud/AaProto; aacVersion(I)I
 R Lcom/jmk/hud/AaProto; isOff(Ljava/lang/String;)Z
+R Lcom/jmk/hud/AaProto; isOn(Ljava/lang/String;)Z
 R Lcom/jmk/hud/AaProto; prop:Lcom/jmk/hud/AaProto$Prop;
 R Lcom/jmk/hud/AaProto; readProp(Ljava/lang/String;)Ljava/lang/String;
 R Lcom/jmk/hud/AaProto; rfcommStatus(I)I
