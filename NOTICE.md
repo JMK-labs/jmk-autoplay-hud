@@ -29,7 +29,8 @@ patch data is data; the binaries are listed below with their sources).
     `scripts/common.sh`.
   GPL-3.0 and AGPL-3.0 parts are combined here under section 13 of both licences; the combination is AGPL-3.0, and the
   GPL-3.0 parts keep their own terms.
-- **Leafia Plus NEEV.KOR.03-r8.2** (`wireless.cp.aa.neev.kor`, the Korean port of HMG Leafia Plus 1.0.5): the
+- **Leafia Plus NEEV.KOR.03-r8.2** (`wireless.cp.aa.neev.kor`, the Korean port of HMG Leafia Plus 1.0.5, the earlier name of Danpung,
+  https://github.com/WSLE816/Danpung): the
   `neev_kr` patch set (corrected Korean turn-by-turn builds, the UTF-8 receiver fix, the lane helpers, the
   PhoneProjection bridge, the Korean CarPlay owner corrections), the Korean stock md5s of PhoneProjection, and the
   `persist.leafia.*` switch names and defaults (its `LEAFIA-KR-SETTINGS.ini` and `kr-lifecycle/settings.sh`). Its
