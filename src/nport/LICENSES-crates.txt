@@ -1,0 +1,7 @@
+# Crates compiled into nport: name, version, license. Written by `build.sh licenses` from `cargo tree`; the
+# default build fails when this file does not match the lock file.
+nport v0.1.0 (this project, not published; no license field)
+# Dependency crates: none. SHA-1, SHA-256, Adler-32, LEB128 and MUTF-8 are in src/util.rs.
+# Linked from the toolchain image (rust 1.85.0): the Rust standard library and the crates it is built from
+# (MIT OR Apache-2.0 for the library itself), and for the ARMv7 binary the musl libc that ships with the
+# armv7-unknown-linux-musleabi target (MIT).

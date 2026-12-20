@@ -40,7 +40,7 @@ case "$variant" in
 esac
 if [ "${JMK_PFIX_ONLY_ROUNDTRIP:-0}" = 1 ]; then fam=""; stock=""; fi
 if [ -n "$fam" ]; then
-    srcs=("$B/Bar.java" "$B/BarOut.java" "$B/Near.java" "$B/CpDist.java" "$B/SpeedWindow.java" "$B/EvtLine.java" "$T/Turns.java" "$T/TurnsOut.java" "$C/Evt.java" "$C/Resub.java" "$C/RawLanes.java" "$C/Lanes.java"
+    srcs=("$B/Bar.java" "$B/BarOut.java" "$B/Near.java" "$B/CpDist.java" "$B/SpeedWindow.java" "$B/EvtLine.java" "$T/Turns.java" "$T/TurnsOut.java" "$T/CpJunction.java" "$C/Evt.java" "$C/Resub.java" "$C/RawLanes.java" "$C/Lanes.java"
           "$C/BtKeep.java" "$B/Guide.java" "$B/GuideKind.java" "$B/Trig.java" "$B/Word.java" "$B/LaneStale.java" "$B/Facility.java" "$B/Release.java" "$B/Vals.java" "$B/HudList.java" "$C/Idx.java"
           "$B/Words.java" "$B/Out.java" "$B/AaEnd.java" "$C/EndLog.java" "$C/Keep.java" "$C/TbtClear.java" "$C/TextLog.java" "$C/Callout.java" "$here/stock/$stock/com/jmk/hud/Stock.java")
     while IFS= read -r f; do srcs+=("$f"); done < <(find "$L" -name '*.java' | sort)

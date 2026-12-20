@@ -298,9 +298,16 @@ public final class Turns {
      *   "gap"          a stock number for a maneuver the table has no row for (exit with an angle, keep left / right)
      *   "leafia"       Leafia's projection as it is
      *   "kp-fallback"  a number where the build had none
+     *   "ring"         0.7.1: no maneuver (0) or straight (3) at a roundabout junction with an exit angle: the roundabout exit picture
      */
     public static int cpFar(int type, int side, int junction, int exit, boolean known, int state, int table, int leafia,
                             String[] why) {
+        return cpFar(type, side, junction, exit, known, state, table, leafia, true, why);
+    }
+
+    /** cpFar with the 0.7.1 roundabout rule switchable (ring false: 0.7.0's answer; TurnsOut passes the kill switch persist.gen5w.hud.cpring.off) */
+    public static int cpFar(int type, int side, int junction, int exit, boolean known, int state, int table, int leafia,
+                            boolean ring, String[] why) {
         if (leafia != 3 && type == 9 && junction == 0) {   // 0.3.22: an on-ramp's far picture follows the near layout's direction (13 at the exit angle, 0 without one)
             why[0] = "near-angle";
             return angleFar(known ? signed(exit) : 0);
@@ -329,6 +336,13 @@ public final class Turns {
                     : leafia == 173 && type == 14 ? 66 : leafia;
             why[0] = g != leafia ? "gap" : "leafia";
             return g;
+        }
+        if (ring && junction == 1 && known && (type == 0 || type == 3)) {
+            // 0.7.1: the phone says the maneuver is at a roundabout (junction 1) and gives the exit angle, but no turn type (Naver: type 0 junction 1 exit 0
+            // for "straight through the roundabout", 0.3.20 to 0.7.0 drew no picture, far 8) or plain straight (3: far 65, a straight arrow). The
+            // roundabout exit picture by the angle, as types 47..50 at a roundabout already get here (server reports 2026-11..12: 0 / 3 at junction 1 = 41 report lines, 23 cars, all with an exit angle).
+            why[0] = "ring";
+            return roundabout(side, e);
         }
         why[0] = "kp-fallback";
         return fallback(type, side, junction, e);
@@ -380,6 +394,97 @@ public final class Turns {
             case 85: case 91: return 46;
             default: return 0;
         }
+    }
+
+    /**
+     * 0.7.1 (GitHub #47): the near layout of a facility picture as the stock engine's own pair {display type, direction}: the type says on which
+     * side the overpass / underpass is (43 overpass right, 44 overpass left, 45 underpass right, 46 underpass left), the direction which way the car
+     * goes (90 right, 270 left). 0.3.20 to 0.7.0 sent the direction 0 and, for the beside-road pictures 81 82 84 85, the type of the other side
+     * (nearFacility): the cluster then drew the facility without its arrow (#47, NX4HEV, far 91 -> near 46 @0 from 350 m).
+     * Source: the pairs of the stock SetCaseOverPass / SetCaseUnderPass in HMG_Phone_Projection_TBT 1.0.5 (daeaf32, AGPL-3.0, GradeEnlargement; the
+     * same release our Facility pictures come from); they agree with the stock HU resource names of the far pictures (81 diverge left overpass,
+     * change right ground; 82 the mirror; 87 / 88 go right / left onto the overpass; RGIconIDToClusterDispType). Not seen on a car yet.
+     * null: not a facility picture.
+     */
+    public static int[] nearGrade(int far) {
+        switch (far) {
+            case 81: return new int[] { 44, 90 };    // overpass on the left, the car goes right (beside road)
+            case 82: return new int[] { 43, 270 };   // overpass on the right, the car goes left (beside road)
+            case 87: return new int[] { 43, 90 };    // onto the overpass on the right
+            case 88: return new int[] { 44, 270 };   // onto the overpass on the left
+            case 84: return new int[] { 46, 90 };    // underpass on the left, the car goes right (beside road)
+            case 85: return new int[] { 45, 270 };   // underpass on the right, the car goes left (beside road)
+            case 90: return new int[] { 45, 90 };    // into the underpass on the right
+            case 91: return new int[] { 46, 270 };   // into the underpass on the left
+            default: return null;
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ 0.7.1 #8: candidate roundabout near encodings (opt-in hud_ring8*)
+    /** the side-street field's "a road every way" (16 one-bit roads, Navigation$SideStreet SIDE_STREET0..15) */
+    static final int SIDE_ALL = 0xffff;
+
+    /**
+     * 0.7.1 (field report #8: a CarPlay roundabout at junction 1 whose cluster picture showed no exit; the cause is a hypothesis: the near layout 32 / 33 goes out with
+     * side-street 0). The near frame {display 32 | 33, direction, bar, side-street} as the candidate encoding mode sends it; a new array, the input is not changed.
+     * exit: the phone's exit angle (hasExit false: the phone gave none -> modes 1 and 2 give null, no bit and no icon is made up):
+     *   1 (a)  side-street = one bit for the exit angle, bit k = k x 22.5 degrees clockwise from straight ahead (the nearest). HYPOTHESIS: the stock Java holds only the 16
+     *          one-bit names (Navigation$SideStreet SIDE_STREET0..15), not which bit is which direction (the cluster firmware draws them); a parked car photo decides.
+     *   2 (b)  the roundabout exit icon instead of the near layout, as another package's CarPlay near for a junction-1 roundabout exit (KP 1.8.0, AGPL-3.0, its near is the
+     *          exit icon): roundabout(side, exit) (the A family; left-hand traffic the stock B family through cpStock), the direction kept, side-street 0xffff (as every far icon).
+     *   3 (c)  32 / 33 kept, side-street 0xffff, as another model's Korean stock Android Auto manager sends every frame, its roundabouts included.
+     * null: not a 32 / 33 frame, another mode, or no exit angle for 1 / 2 (the frame stays as it is).
+     */
+    static int[] ring8(int mode, int[] near, int type, int side, int junction, int exit, boolean hasExit) {
+        if (near == null || near.length < 4 || (near[0] != NEAR_ROUND_CCW && near[0] != NEAR_ROUND_CCW + 1)) return null;
+        int[] r = near.clone();
+        int e = ((exit % 360) + 360) % 360;
+        switch (mode) {
+            case 1:
+                if (!hasExit) return null;
+                r[3] = sideBit(e);
+                return r;
+            case 2:
+                if (!hasExit) return null;
+                r[0] = cpStock(type, side, 1, roundabout(side, e));
+                r[3] = SIDE_ALL;
+                return r;
+            case 3:
+                r[3] = SIDE_ALL;
+                return r;
+            default:
+                return null;
+        }
+    }
+
+    /**
+     * The one side-street bit of a road at angle degrees (clockwise from straight ahead; any int, taken mod 360): bit k = k x 22.5 degrees, the nearest
+     * (k = round(angle / 22.5) mod 16). Shared by ring8 mode (a) and sideBits (hud_side). HYPOTHESIS: which bit the cluster draws as which road is not known
+     * (the stock Java has only the names SIDE_STREET0..15 = 1 << k); a parked car photo decides.
+     */
+    static int sideBit(int angle) {
+        int e = ((angle % 360) + 360) % 360;
+        return 1 << (((e * 2 + 22) / 45) % 16);
+    }
+
+    /** a junction element angle further than this from 0 is not an angle (iAP2 gives -180..180; 1000 is a "none" value in the lane items) */
+    static final int SIDE_ANGLE_MAX = 360;
+
+    /**
+     * 0.7.1 (opt-in hud_side): the side-street bits of a CarPlay junction's other roads: one sideBit per JunctionElementAngle (item 10 of the maneuver), the exit road
+     * left out (an element equal to the exit angle is skipped and the exit's own bit is cleared). 0: no angles (null / empty), none left after the exit, or only values
+     * outside +-SIDE_ANGLE_MAX. hasExit false: no exit angle came, every element counts. The layout is the HYPOTHESIS of sideBit.
+     */
+    static int sideBits(int[] angles, int exit, boolean hasExit) {
+        if (angles == null || angles.length == 0) return 0;
+        int bits = 0;
+        for (int a : angles) {
+            if (a < -SIDE_ANGLE_MAX || a > SIDE_ANGLE_MAX) continue;
+            if (hasExit && a == exit) continue;
+            bits |= sideBit(a);
+        }
+        if (hasExit) bits &= ~sideBit(exit);
+        return bits & SIDE_ALL;
     }
 
     // ------------------------------------------------------------------------------------------------ the log lines

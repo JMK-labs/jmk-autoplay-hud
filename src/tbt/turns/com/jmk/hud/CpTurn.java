@@ -253,6 +253,37 @@ public final class CpTurn {
     }
 
     /**
+     * 0.7.1 kill switch (28 UTF-8 bytes): "1" or "true" = the near layout of 0.7.0 for the types below (none). The server flag hud_cpring=0 sets it;
+     * TurnsOut reads the same property for the far picture of types 0 / 3.
+     */
+    public static final String PROP_RING_OFF = "persist.gen5w.hud.cpring.off";
+
+    static boolean isRingOff() {
+        try {
+            PropSource src = propSource;
+            String raw = src == null ? "" : src.get(PROP_RING_OFF);
+            if (raw == null) return false;
+            String v = raw.trim();
+            return "1".equals(v) || "true".equalsIgnoreCase(v);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * 0.7.1: a roundabout for the NEAR layout: {@link #isRoundabout}, and at a roundabout junction (DS=1) also no turn (0), straight (3), sharp left / right (47 / 48)
+     * and slight left / right (49 / 50): the field's CarPlay types at junction 1 that had no near layout (server reports 2026-11..12: 0 / 3 / 47..50 at junction 1 =
+     * 70 report lines, 37 cars, 69 with an exit angle, every one "near none"). The far picture of these does not change here (types 47..50 already get the roundabout exit picture from
+     * Turns.fallback, 0 / 3 from Turns.cpFar's "ring" rule). Other types at junction 1 (keep left / right, ramps, ends of road): never seen, not added.
+     */
+    public static boolean isRoundaboutNear(int type, int junctionType) {
+        if (isRoundabout(type, junctionType)) return true;
+        if (junctionType != JUNCTION_ROUNDABOUT) return false;
+        if (type != 0 && type != 3 && (type < 47 || type > 50)) return false;
+        return !isRingOff();
+    }
+
+    /**
      * Stateless roundabout projection disambiguation:
      * <ul>
      *   <li>Kill switch OFF ({@link #isOff()} == true): returns {@code originalIcon} unchanged.</li>
@@ -304,7 +335,7 @@ public final class CpTurn {
             if (drivingSide != DRIVING_RIGHT && drivingSide != DRIVING_LEFT) return legacyNear;
             if (junctionType != JUNCTION_SINGLE && junctionType != JUNCTION_ROUNDABOUT) return legacyNear;
             if (anglePresence == ANGLE_ERROR) return legacyNear;
-            if (!isRoundabout(type, junctionType)) return legacyNear;
+            if (!isRoundaboutNear(type, junctionType)) return legacyNear;
 
             int display = drivingSide == DRIVING_LEFT ? NEAR_ROUNDABOUT_CW : NEAR_ROUNDABOUT_CCW;
             if (anglePresence == ANGLE_PRESENT) {
@@ -358,6 +389,9 @@ public final class CpTurn {
             if (f == null || f.anglePresence != ANGLE_MISSING || f.exitAngle != 0) return false;
             Snapshot s = committed;
             if (!sameOwner(s, owner)) return false;
+            // 0.7.1: cpring.off turned on mid-maneuver: a roundabout near committed for a 0.7.1 junction-1 type is not reused (the switch acts on the next update)
+            if (s != null && isRingOff() && !isRoundabout(s.type, s.junctionType) && s.near != null && s.near.length > 0
+                    && (s.near[0] == NEAR_ROUNDABOUT_CCW || s.near[0] == NEAR_ROUNDABOUT_CW)) return false;
             return isSameManeuver(s, f);
         } catch (Throwable t) {
             return false;
@@ -485,7 +519,7 @@ public final class CpTurn {
             }
 
             int[] out;
-            if (isRoundabout(f.type, f.junctionType)) {
+            if (isRoundaboutNear(f.type, f.junctionType)) {
                 out = resolveRoundaboutNear(
                         f.type, f.drivingSide, f.junctionType, f.exitAngle, f.anglePresence, legacyNear);
             } else {

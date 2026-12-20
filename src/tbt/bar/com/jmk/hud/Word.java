@@ -76,6 +76,87 @@ public final class Word {
     private static String lastCount = "";
     private static int lastFacCount;
 
+    /** 0.7.1: server flag hud_toll=0 -> no toll booth picture 178 (26 B) */
+    static final String PROP_TOLL_OFF = "persist.gen5w.hud.toll.off";
+    /** 0.7.1: server flag hud_rarea=1 -> the rest-area picture 183 (opt-in: its artwork is not confirmed on a car; 26 B) */
+    static final String PROP_RAREA_ON = "persist.gen5w.hud.rarea.on";
+
+    private static String prop(String k) {
+        try {
+            String v = Trig.env.prop(k);
+            return v == null ? "" : v.trim();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /** 0.7.1: server flag hud_short=1 -> a road name longer than one HUD line is shortened (shorten), opt-in until the rule is settled (25 B) */
+    static final String PROP_SHORT_ON = "persist.gen5w.hud.short.on";
+
+    private static String shortLast;
+
+    /** the road name as the cluster and the HUD get it: shortened when the switch is on and the name is longer than one HUD line; one "Word: short" line per new result (lengths only) */
+    static String shortName(String name, String proj) {
+        try {
+            if (name == null || name.length() <= Out.HUD_CHARS || !"1".equals(prop(PROP_SHORT_ON))) return name;
+            String s = shorten(name, Out.HUD_CHARS);
+            String line = "Word: short proj=" + proj + " len=" + name.length() + "->" + s.length();
+            if (!line.equals(shortLast)) {
+                shortLast = line;
+                log(line);
+            }
+            return s;
+        } catch (Throwable t) {
+            return name;
+        }
+    }
+
+    /**
+     * 0.7.1 (Wave 2: the long Korean direction text of a road name): a name longer than {@code limit} characters loses, in this order, only what
+     * stops it from fitting: (1) a last 방면 / 방향 (the arrow already says the direction), (2) the spaces around the separators (3) the later of several places (whole places only, the first always stays).
+     * Separators count only outside ( ) [ ]: a comma, and · or / with a space on both sides (5·16도로 is one word). A name whose first place alone is longer than the limit is left as it came: a word is never cut.
+     * No Android in it (test/word).
+     */
+    static String shorten(String name, int limit) {
+        if (name == null || limit <= 0 || name.length() <= limit) return name;
+        String s = name.trim();
+        for (String tail : new String[] { "방면", "방향" }) {
+            if (s.endsWith(tail) && s.length() > tail.length()) {
+                s = s.substring(0, s.length() - tail.length()).trim();
+                break;
+            }
+        }
+        if (s.length() <= limit) return s;
+        // the places: split at depth 0 of ( ) [ ] only; "," is a separator, "·" and "/" only with a space on both sides (5·16도로, A/B are one word)
+        java.util.List<String> places = new java.util.ArrayList<String>();
+        java.util.List<Character> seps = new java.util.ArrayList<Character>();
+        int depth = 0, from = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '(' || c == '[') depth++;
+            else if ((c == ')' || c == ']') && depth > 0) depth--;
+            else if (depth == 0 && (c == ',' || ((c == '·' || c == '/') && i > 0 && i + 1 < s.length()
+                    && Character.isWhitespace(s.charAt(i - 1)) && Character.isWhitespace(s.charAt(i + 1))))) {
+                places.add(s.substring(from, i).trim());
+                seps.add(Character.valueOf(c));
+                from = i + 1;
+            }
+        }
+        places.add(s.substring(from).trim());
+        if (depth != 0 || places.size() < 2) return name;   // an open bracket or one place: as it came
+        StringBuilder all = new StringBuilder(places.get(0));
+        for (int i = 1; i < places.size(); i++) all.append(seps.get(i - 1).charValue()).append(places.get(i));
+        if (all.length() <= limit) return all.toString();
+        StringBuilder keep = new StringBuilder(places.get(0));
+        if (keep.length() == 0 || keep.length() > limit) return name;
+        for (int i = 1; i < places.size(); i++) {
+            String p = places.get(i);
+            if (p.length() == 0 || keep.length() + 1 + p.length() > limit) break;
+            keep.append(seps.get(i - 1).charValue()).append(p);
+        }
+        return keep.toString();
+    }
+
     private Word() { }
 
     // ------------------------------------------------------------------------------------------------ the switch
@@ -171,10 +252,11 @@ public final class Word {
     // ------------------------------------------------------------------------------------------------ the hooks
     /** DiPO bridge build: the road name of the cluster interface, with the stock update's own arguments (u, key, message). */
     public static String cp(Object u, Object a, Object b, String name) {
-        return Out.clText(name, cp0(u, a, b, name));   // 0.3.21: the HUD list frame gets the same text for the same name (Out.hudText)
+        return Out.clText(name, cp0(u, a, b, name, shortName(name, "cp")));   // 0.3.21: the HUD list frame gets the same text for the same name (Out.hudText); 0.7.1: shortName
     }
 
-    private static String cp0(Object u, Object a, Object b, String name) {
+    /** raw = the name as the phone sent it (the facility rule and the counters read it), name = the text to show (raw, or shortName's) */
+    private static String cp0(Object u, Object a, Object b, String raw, String name) {
         try {
             LaneStale.seen(u);   // 0.3.10: the DiPO update instance (its cluster object, for the stale lane clear)
             int[] f = facts.get(u, a, b);
@@ -185,13 +267,13 @@ public final class Word {
                 lastDesc = null;
                 return name;
             }
-            countDesc(f, text, name);
+            countDesc(f, text, raw);
             if (!on()) return name;
             if (f[5] != Near.ROUTE_SET) return name;
             int[] info = new int[2];
-            int fi = Facility.icon(f[0], f[2], f[4] != 0 ? f[3] : 0, text, name, info);
+            int fi = Facility.icon(f[0], f[2], f[4] != 0 ? f[3] : 0, text, raw, info, !"1".equals(prop(PROP_TOLL_OFF)), "1".equals(prop(PROP_RAREA_ON)));   // 0.7.1: 178 / 183
             facIcon = fi;
-            Words.note(f, text, name, "1".equals(String.valueOf(Trig.env.prop("persist.gen5w.hud.textdump")).trim()), Trig.now());   // 0.3.20: the wording words (a test aid; no file, no effect)
+            Words.note(f, text, raw, "1".equals(String.valueOf(Trig.env.prop("persist.gen5w.hud.textdump")).trim()), Trig.now());   // 0.3.20: the wording words (a test aid; no file, no effect)
             if (fi != lastFacCount) {   // 0.3.13: one counting line per change of the facility picture (a count of the number only, no place)
                 lastFacCount = fi;
                 if (fi != 0) log("EVT facility pic=" + fi + " proj=cp seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
@@ -214,17 +296,21 @@ public final class Word {
 
     /** HKMC_GPM build: the road name of the cluster interface, with the manager's own event and side of this step. */
     public static String aa(int event, int side, String name) {
-        return Out.clTextAa(name, aa0(event, side, name));   // 0.3.21: as cp
+        aaRaw = name;   // 0.7.1 (hud_aafac): the raw name of this step, read by aaFacilityIcon when the far picture of the same message is chosen (no effect with the switch off)
+        return Out.clTextAa(name, aa0(event, side, name, shortName(name, "aa")));   // 0.3.21: as cp; 0.7.1: shortName
     }
 
-    private static String aa0(int event, int side, String name) {
+    /** raw = the name as the phone sent it (the facility rule reads it, as on CarPlay), name = the text to show */
+    private static String aa0(int event, int side, String raw, String name) {
         try {
             if (!on()) return name;
             Vals.W wv = Vals.w();
             if (wv == null) return name;
-            String w = aaWord(wv, event, side);
+            int[] info = new int[2];
+            int fi = aafacOn() ? aaFacility(event, side, raw, info) : 0;   // 0.7.1: off (the default) -> 0, the words as before
+            String w = fi != 0 && info[1] == 1 ? (info[0] == 1 ? UNDER_ENTRY : OVER_ENTRY) : aaWord(wv, event, side);
             String out = join(wv, w, name);
-            String line = "Word: proj=aa event=" + event + " side=" + side + " word=" + slug(wv, w) + (out == name && w != null ? " fit=no" : "");
+            String line = "Word: proj=aa event=" + event + " side=" + side + " word=" + slug(wv, w) + (fi != 0 ? " fac=" + fi : "") + (out == name && w != null ? " fit=no" : "");
             if (!line.equals(lastLine)) {
                 lastLine = line;
                 log(line);
@@ -233,6 +319,78 @@ public final class Word {
         } catch (Throwable t) {
             Trig.err("word-aa", t);
             return name;
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ 0.7.1: the facility pictures for Android Auto (opt-in hud_aafac)
+    /** 0.7.1: server flag hud_aafac=1 -> the facility pictures (Facility: overpass / underpass 81..91, toll booth 178, rest area 183) for Android Auto too; opt-in (26 B) */
+    static final String PROP_AAFAC_ON = "persist.gen5w.hud.aafac.on";
+    private static boolean aafac;
+    private static long aafacAt = -100000L;
+    private static volatile String aaRaw;   // the raw road name of the last Android Auto crossroad update (Word.aa)
+    private static int lastAaFacCount;
+
+    /** the switch, read at most every 3 s (as on()); no reading = off */
+    static synchronized boolean aafacOn() {
+        try {
+            long t = Trig.now();
+            if (t - aafacAt >= 3000L || t < aafacAt) {
+                aafacAt = t;
+                aafac = "1".equals(prop(PROP_AAFAC_ON));
+            }
+            return aafac;
+        } catch (Throwable x) {
+            return false;
+        }
+    }
+
+    /**
+     * Android Auto's event and side as the iAP2 maneuver type Facility reads (its keep / highway conditions and its left / right choice); -1: no facility for it.
+     * TURN 1 / 2, SLIGHT 49 / 50, SHARP 47 / 48 (no side: -1); STRAIGHT keep left / right 13 / 14 (the Car App Library's keep arrives as STRAIGHT with a side), no side 3;
+     * FORK left / right 13 / 14 (no side: -1); ON_RAMP 9; OFF_RAMP left / right 22 / 23, no side 8; U_TURN 4; NAME_CHANGE 5 (follow the road); DEPART, MERGE, the roundabouts,
+     * the ferries, DESTINATION, UNKNOWN: -1 (a roundabout is never a facility, as junction 1 on CarPlay). No Android in it (test/word).
+     */
+    static int aaType(int event, int side) {
+        boolean l = side == Turns.LEFT, r = side == Turns.RIGHT;
+        switch (event) {
+            case 4: return l ? 1 : r ? 2 : -1;
+            case 3: return l ? 49 : r ? 50 : -1;
+            case 5: return l ? 47 : r ? 48 : -1;
+            case 14: return l ? 13 : r ? 14 : 3;
+            case Turns.AA_FORK: return l ? 13 : r ? 14 : -1;
+            case Turns.AA_ON_RAMP: return 9;
+            case Turns.AA_OFF_RAMP: return l ? 22 : r ? 23 : 8;
+            case 6: return 4;
+            case 2: return 5;
+            default: return -1;
+        }
+    }
+
+    /** Facility on Android Auto's step: the raw road name is the only text (no maneuver description), junction 0, no exit angle */
+    static int aaFacility(int event, int side, String raw, int[] info) {
+        int type = aaType(event, side);
+        if (type < 0 || raw == null) {
+            if (info != null && info.length >= 2) { info[0] = 0; info[1] = 0; }
+            return 0;
+        }
+        return Facility.icon(type, 0, 0, null, raw, info, !"1".equals(prop(PROP_TOLL_OFF)), "1".equals(prop(PROP_RAREA_ON)));
+    }
+
+    /**
+     * TurnsOut.aaFar (GpmNaviTBTManager.setTurnDisplayType / setRampDisplayType, after Word.aa of the same message): the facility picture for this event and side and the raw
+     * name Word.aa last saw; 0 with hud_aafac off (the default), the word switch off, or no facility. One "EVT facility pic= proj=aa" line per change (the number only).
+     */
+    public static int aaFacilityIcon(int event, int side) {
+        try {
+            if (!aafacOn() || !on()) return 0;
+            int fi = aaFacility(event, side, aaRaw, null);
+            if (fi != lastAaFacCount) {
+                lastAaFacCount = fi;
+                if (fi != 0) log("EVT facility pic=" + fi + " proj=aa seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
+            }
+            return fi;
+        } catch (Throwable t) {
+            return 0;
         }
     }
 
@@ -309,6 +467,11 @@ public final class Word {
         facIcon = 0;
         lastCount = "";
         lastFacCount = 0;
+        shortLast = null;
+        aaRaw = null;
+        lastAaFacCount = 0;
+        aafacAt = -100000L;
+        aafac = false;
         Words.reset();
         onAt = -100000L;
         onSeen = false;

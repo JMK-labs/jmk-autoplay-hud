@@ -365,8 +365,59 @@ public final class CpTurnTest {
                 CpTurn.resolveRoundaboutProjection(7, 0, 1, 0, CpTurn.ANGLE_MISSING, 0));
     }
 
+    /** 0.7.1: types 0 / 3 / 47..50 at a roundabout junction get the roundabout near layout; hud_cpring=0 (cpring.off=1) gives 0.7.0's answer */
+    private static void testRingNear071() throws Exception {
+        final String[] ring = { "" };
+        CpTurn.setPropSource(new CpTurn.PropSource() {
+            public String get(String key) {
+                return CpTurn.PROP_RING_OFF.equals(key) ? ring[0] : "";
+            }
+        });
+        eq("ring prop name length", 28, CpTurn.PROP_RING_OFF.getBytes("UTF-8").length);
+        for (int t : new int[] { 0, 3, 47, 48, 49, 50 }) {
+            is("isRoundaboutNear type " + t + " junction 1", CpTurn.isRoundaboutNear(t, 1));
+            is("not isRoundaboutNear type " + t + " junction 0", !CpTurn.isRoundaboutNear(t, 0));
+            is("far rule unchanged: not isRoundabout type " + t + " junction 1", !CpTurn.isRoundabout(t, 1));
+        }
+        for (int t : new int[] { 8, 9, 13, 14, 20, 21, 22, 23, 51, 52, 53 }) is("never seen at junction 1, not added: type " + t, !CpTurn.isRoundaboutNear(t, 1));
+        arr("type 0 junction 1 exit 0 -> {32, 0}", new int[] { 32, 0 }, CpTurn.resolveRoundaboutNear(0, 0, 1, 0, CpTurn.ANGLE_PRESENT, null));
+        arr("type 49 junction 1 exit -45 -> {32, 315}", new int[] { 32, 315 }, CpTurn.resolveRoundaboutNear(49, 0, 1, -45, CpTurn.ANGLE_PRESENT, null));
+        arr("type 48 junction 1 exit 135 LHT -> {33, 135}", new int[] { 33, 135 }, CpTurn.resolveRoundaboutNear(48, 1, 1, 135, CpTurn.ANGLE_PRESENT, null));
+        arr("type 3 junction 1 no angle -> null (no made-up arrow)", null, CpTurn.resolveRoundaboutNear(3, 0, 1, 0, CpTurn.ANGLE_MISSING, new int[] { 13, 0 }));
+        arr("type 3 junction 0 no angle -> legacy kept", new int[] { 13, 0 }, CpTurn.resolveRoundaboutNear(3, 0, 0, 0, CpTurn.ANGLE_MISSING, new int[] { 13, 0 }));
+        eq("projection unchanged for type 0 junction 1 (far is Turns')", 0, CpTurn.resolveRoundaboutProjection(0, 0, 1, 0, CpTurn.ANGLE_PRESENT, 0));
+        ring[0] = "1";
+        is("cpring.off: type 49 junction 1 not a near roundabout", !CpTurn.isRoundaboutNear(49, 1));
+        arr("cpring.off: type 49 junction 1 -> legacy (none)", null, CpTurn.resolveRoundaboutNear(49, 0, 1, -45, CpTurn.ANGLE_PRESENT, null));
+        is("cpring.off: type 30 junction 1 still a roundabout", CpTurn.isRoundaboutNear(30, 1));
+        arr("cpring.off: type 3 junction 1 no angle -> legacy kept", new int[] { 13, 0 }, CpTurn.resolveRoundaboutNear(3, 0, 1, 0, CpTurn.ANGLE_MISSING, new int[] { 13, 0 }));
+        // the switch turned on mid-maneuver: the committed {32, 315} of a type 49 junction 1 is not reused by the next partial update
+        ring[0] = "";
+        CpTurn.PropSource ringSrc = new CpTurn.PropSource() {
+            public String get(String key) {
+                return CpTurn.PROP_RING_OFF.equals(key) ? ring[0] : "";
+            }
+        };
+        CpTurn.resetForTest();
+        CpTurn.setPropSource(ringSrc);   // resetForTest puts the real properties back
+        Object owner = new Object(), m = new Object();
+        CpTurn.Facts full = new CpTurn.Facts(m, 1, 5, 49, 0, 1, 1, -45, CpTurn.ANGLE_PRESENT);
+        CpTurn.Facts partial = new CpTurn.Facts(m, 1, 5, 49, 0, 1, 1, 0, CpTurn.ANGLE_MISSING);
+        int p1 = CpTurn.projection(owner, full, 0, 104, true);
+        int[] n1 = CpTurn.near(owner, full, null, true);
+        arr("ring: type 49 junction 1 full -> {32, 315}", new int[] { 32, 315 }, n1);
+        is("ring: commit", CpTurn.onSent(owner, n1, p1, n1));
+        is("ring on: the partial update reuses", CpTurn.mayReuse(owner, partial, true));
+        ring[0] = "1";
+        is("cpring.off mid-maneuver: no reuse of the ring near", !CpTurn.mayReuse(owner, partial, true));
+        ring[0] = "";
+        CpTurn.resetForTest();
+        CpTurn.setPropSource(null);
+    }
+
     public static void main(String[] args) throws Exception {
         testPropNameLength();
+        testRingNear071();
         testAngleAndRoundaboutTable();
         testZeroDegreeVsMissingAngle();
         testNormalAndPartialUpdateRetention();

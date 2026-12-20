@@ -159,6 +159,9 @@ public final class Near {
         int putOffIndex, putOffType;
         /** 0.6.9: true when the previous update used a CpDist restored distance (so release clears hysteresis) */
         boolean restoredActive;
+        /** 0.7.1 late (hud_cpd0): the index held at a list[0] change (-1: none), the held metres, its kind and when it began */
+        int gateIdx = -1, gateM = -1, gateKind, gateN, gateType;
+        long gateAt;
 
         void forget() {
             keyed = false;
@@ -169,6 +172,9 @@ public final class Near {
             rose = false;
             putOff = false;
             restoredActive = false;
+            gateIdx = -1;
+            gateM = -1;
+            gateN = 0;
         }
     }
 
@@ -193,6 +199,29 @@ public final class Near {
         }
     }
 
+    private static int d10Idx = -2;
+    /** the last cp-d10 line (the JVM tests read it) */
+    static String d10Last;
+
+    /**
+     * 0.7.1 (log only, nothing decided by it): one "EVT cp-d10 idx= was= d10=<1|0> m= out=" line when the current maneuver index changes, so a later batch can tell why
+     * a new list[0] showed the old distance (0.7.0 captures: 39 of 131 index changes): d10 = whether the first update of the new index carried item 10
+     * (DistanceRemainingToNextManeuver), m its metres (- without), out the metres Near passed on (- none). Numbers only.
+     */
+    private static void d10(int idx, int raw, int out) {
+        try {
+            if (idx < 0 || idx == d10Idx) return;
+            int was = d10Idx;
+            d10Idx = idx;
+            String l = "EVT cp-d10 idx=" + idx + " was=" + (was < 0 ? "-" : String.valueOf(was)) + " d10=" + (raw >= 0 ? 1 : 0)
+                    + " m=" + (raw >= 0 ? String.valueOf(raw) : "-") + " out=" + (out >= 0 ? String.valueOf(out) : "-") + " seq=" + EvtLine.next();
+            d10Last = l;
+            android.util.Log.i("JMKHUD", l);
+        } catch (Throwable t) {
+            // a log line only
+        }
+    }
+
     /**
      * LeafiaCpStandard.format: c = the component's route guidance (DiPO e/c), facts = LeafiaCpStandard.facts
      * ({maneuver type, driving side, junction, exit angle, angle known, route guidance state, metres}), meters = this
@@ -214,9 +243,23 @@ public final class Near {
                 Trig.curReset();   // 0.3.8: the current lane index belongs to the route that ended
                 HudList.reset();   // 0.3.20
                 Guide.end();
+                d10Idx = -2;       // 0.7.1: the next maneuver index is a new one for the cp-d10 line
                 return meters;
             }
             int idx = index(c);
+            int raw = meters;      // 0.7.1: this update's own item 10 (-1: not carried), for the cp-d10 line
+            if (s.gateIdx >= 0 || (meters >= 0 && cpd0())) {
+                if (cpd0Hold(s, idx, facts[0], meters, now())) {   // 0.7.1 late (hud_cpd0): the previous maneuver's distance under the new index: held, nothing learnt
+                    CpDist.forgetDirect(idx);
+                    HudList.dist(meters);
+                    Out.metres(meters);
+                    d10(idx, raw, -1);
+                    Bar.note(-1, curD);
+                    LaneStale.maneuver(idx);
+                    Guide.cp(facts, -1, meters, idx);
+                    return -1;
+                }
+            }
             if (meters >= 0) {
                 CpDist.onDirectMeters(idx, meters);
                 s.restoredActive = false;
@@ -233,12 +276,14 @@ public final class Near {
                     }
                     HudList.dist(meters);   // 0.3.20: this update's distance (-1: none) for the HUD list frame
                     Out.metres(meters);     // 0.3.21: the frame record
+                    d10(idx, raw, meters);
                     return meters;          // no distance in this update: Leafia's far layout, nothing learnt
                 }
             }
             HudList.dist(meters);   // 0.3.20: this update's distance (-1: none) for the HUD list frame
             Out.metres(meters);     // 0.3.21: the frame record
             int r = cpTake(s, idx, facts[0], meters, now());
+            d10(idx, raw, r);
             Bar.note(r, curD);
             LaneStale.maneuver(idx);   // 0.3.10: the current maneuver moved on: a lane picture of an earlier maneuver is cleared if no lane message follows within 1 s
             Guide.cp(facts, r, meters, idx);   // 0.3.6: the next turn for the MAP menu's tile (a log line); 0.3.8: the raw metres and the maneuver index go to the capture triggers
@@ -247,6 +292,115 @@ public final class Near {
             Trig.err("near-cp", t);
             return meters;
         }
+    }
+
+    // ------------------------------------------------------------------------------------------------ CarPlay: the distance at a list[0] change (hud_cpd0)
+    /** 0.7.1 late: "1" = hold the previous maneuver's distance off a new list[0] index (server flag hud_cpd0; off = 0.7.1 as it was) */
+    static final String P_CPD0_ON = "persist.gen5w.hud.cpd0.on";
+    /** the switch is read at most every this many ms (an update comes a few times a second) */
+    static final long CPD0_PROP_MS = 3000L;
+    /** a hold never lasts longer than this (0.7.0 field: the wrong value stayed 0 to 2 s, rarely 3 to 4 s) */
+    static final long CPD0_CAP_MS = 3000L;
+    /** gate kinds: the previous maneuver's last metres again (old), or a smaller rest of its segment (left, at most PASS_NEAR) */
+    static final int GATE_OLD = 1, GATE_LEFT = 2;
+    private static long cpd0At = Long.MIN_VALUE;
+    private static boolean cpd0On;
+    private static int cpd0Lines;
+    private static long cpd0LinesAt = Long.MIN_VALUE;
+    /** the last cp-d0 line (the JVM tests read it) */
+    static String cpd0Last;
+
+    /** the switch persist.gen5w.hud.cpd0.on is "1", read through Trig.env at most every CPD0_PROP_MS; any failure = off */
+    static boolean cpd0() {
+        try {
+            long t = now();
+            if (cpd0At != Long.MIN_VALUE && t - cpd0At >= 0 && t - cpd0At < CPD0_PROP_MS) return cpd0On;
+            String v = Trig.env.prop(P_CPD0_ON);
+            cpd0On = v != null && "1".equals(v.trim());
+            cpd0At = t;
+            return cpd0On;
+        } catch (Throwable x) {
+            return false;
+        }
+    }
+
+    /** tests: read the switch again at the next update */
+    static void cpd0Forget() {
+        cpd0At = Long.MIN_VALUE;
+    }
+
+    /**
+     * hud_cpd0 (field: 0.7.0 captures, 39 of 131 list[0] changes showed the previous maneuver's distance with the new index for 0 to 2 s). When list[0] changes from A
+     * to B and B's distance (item 10) is A's last distance (old) or a smaller rest of A's segment, at most PASS_NEAR (left), the update belongs to A: it is held
+     * (the far layout, as the put-off) until a distance of B comes: for old any other value, for left a rise by more than PASS_RISE, or CPD0_CAP_MS passed, or
+     * list[0] changes again. Returns true when this update is held. Not after a rise or a held jump of A (then A already carried B's distance).
+     */
+    static boolean cpd0Hold(Cp s, int index, int type, int meters, long t) {
+        if (s.gateIdx >= 0) {
+            if (index == s.gateIdx) {
+                boolean fresh = meters >= 0 && (s.gateKind == GATE_OLD ? meters != s.gateM : meters > s.gateM + PASS_RISE);
+                if (!fresh && t - s.gateAt < CPD0_CAP_MS) {
+                    s.gateN++;
+                    return true;
+                }
+                cpd0End(s, fresh ? "new" : "cap", meters, t);
+                return false;
+            }
+            cpd0End(s, "change", meters, t);
+        }
+        if (meters < 0 || !s.keyed || s.index == index || s.last < 0 || s.jump >= 0 || (s.rose && t - s.roseAt <= RISE_MS)) return false;
+        int kind = meters == s.last ? GATE_OLD : (meters < s.last && meters <= PASS_NEAR ? GATE_LEFT : 0);
+        if (kind == 0) return false;
+        s.gateIdx = index;
+        s.gateM = meters;
+        s.gateKind = kind;
+        s.gateAt = t;
+        s.gateType = type;
+        s.gateN = 1;
+        cpd0Line("EVT cp-d0 hold idx=" + index + " was=" + s.index + " m=" + meters + " last=" + s.last + " why=" + (kind == GATE_OLD ? "old" : "left"), t);
+        return true;
+    }
+
+    /** the hold ends; the new index is never put off again (its first update was) */
+    private static void cpd0End(Cp s, String why, int meters, long t) {
+        cpd0Line("EVT cp-d0 rel idx=" + s.gateIdx + " why=" + why + " n=" + s.gateN + " ms=" + Math.max(0L, t - s.gateAt)
+                + " m=" + (meters >= 0 ? String.valueOf(meters) : "-"), t);
+        if (!"change".equals(why)) {
+            s.putOff = true;
+            s.putOffIndex = s.gateIdx;
+            s.putOffType = s.gateType;
+        }
+        s.gateIdx = -1;
+        s.gateM = -1;
+        s.gateN = 0;
+    }
+
+    /** at most 60 cp-d0 lines in 5 minutes */
+    private static void cpd0Line(String l, long t) {
+        try {
+            if (cpd0LinesAt == Long.MIN_VALUE || t - cpd0LinesAt < 0 || t - cpd0LinesAt >= 300000L) {
+                cpd0LinesAt = t;
+                cpd0Lines = 0;
+            }
+            if (++cpd0Lines > 60) return;
+            l = l + " seq=" + EvtLine.next();
+            cpd0Last = l;
+            android.util.Log.i("JMKHUD", l);
+        } catch (Throwable x) {
+            // a log line only
+        }
+    }
+
+    /** CpNavBridge (by name): the index whose distance is held now, -1 none */
+    public static synchronized int cpd0Held() {
+        try {
+            for (Cp s : CP.values()) {
+                if (s != null && s.gateIdx >= 0) return s.gateIdx;
+            }
+        } catch (Throwable x) {
+            // none
+        }
+        return -1;
     }
 
     static int cpTake(Cp s, int index, int type, int meters, long t) {

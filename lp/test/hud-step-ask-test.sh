@@ -39,6 +39,13 @@ cat > "$AP/bin/hud-ask" <<'H'
 #!/bin/sh
 # the fake: FAKE_MODE says what it does; the plan lines are those of the real one (PROCESS-FLOWS 5j)
 echo "$@" >> "$FAKE_LOG"
+if [ "$1" = judges ]; then   # next batch (the judge spec, PROCESS-FLOWS 6x): AutoPlay >= 1.3.6 lists its judgement ids; an older one does not know the verb
+    case "$FAKE_JUDGES" in
+        '') echo "do=refuse why=Wireless AutoPlay needs an update (it does not know the set --work)"; exit 1 ;;
+        hang) sleep 4; exit 0 ;;
+        *) echo "judges=$FAKE_JUDGES build=1"; exit 0 ;;
+    esac
+fi
 verb=$1; shift; set=$1; shift
 case "$FAKE_MODE" in
     nodex) echo "hud-ask: the Java dex is missing: x"; exit 73 ;;
@@ -70,13 +77,17 @@ exit 1
 H
 chmod +x "$WORK/lpatch" "$R/system/bin/dexopt" "$AP/bin/hud-ask" "$TL/hud-step"
 printf 'md5() { command md5 -r "$1" 2>/dev/null; }\n' > "$WORK/shims"
+# the judge switch is read from the flags files (hud-step judge_on, as lp-settings.sh flag_get); the property is never asked: a getprop that says 1 must not matter
+printf 'getprop() { [ "$1" = persist.gen5w.hud.judge.on ] && echo "$FAKE_PROP_ON"; return 0; }\n' >> "$WORK/shims"
+FLAGSF=$R/data/nemesis/jmk-updates/flags; OVERF=$R/data/nemesis/jmk-autoplay-hud/flags-override; mkdir -p "${FLAGSF%/*}" "${OVERF%/*}"
 printf 'DEX\n+aaaaaaaaaaaa\n+bbbbbbbbbbbb\n' > "$WORK/exp.dex"
 echo "LIBDATA" > "$WORK/in.so"; printf 'LIBDATA\n+aaaaaaaaaaaa\n' > "$WORK/exp.so"; printf 'LIBDATA\napplied\n' > "$WORK/exp.rec"
 echo "ODEX" > "$WORK/in.odex"
 run() {   # run <mode> <name> [in] [extra env words]: OUT (stdout), RC, the written file $WORK/out
     local m=$1 n=$2 in=${3:-$WORK/in.odex}
+    if [ -n "${FAKE_JUDGE_ON:-}" ]; then printf 'hud_toll=0\nhud_judge=%s\n' "$FAKE_JUDGE_ON" > "$FLAGSF"; else printf 'hud_toll=0\n' > "$FLAGSF"; fi   # the server's flags list
     rm -f "$WORK/out" "$WORK/askrun.log"; : > "$WORK/fake.log"; rm -f "$WORK/fake.log.n"
-    OUT=$(env JMK_HUD_TEST_ROOT=$R JMK_LR_SHIMS=$WORK/shims JMK_LPATCH=$WORK/lpatch JMK_HUD_ASK_GUARD1=1 JMK_HUD_ASK_GUARD2=2 FAKE_LOG=$WORK/fake.log FAKE_MODE="${FAKE_MODE:-}" FAKE_WANT="${FAKE_WANT:-}" FAKE_DELTA="${FAKE_DELTA:-}" FAKE_RECIPE="${FAKE_RECIPE:-}" ${JMK_SH:-sh} "$TL/hud-step" "$m" "$n" "$in" "$WORK/out" 2>&1); RC=$?
+    OUT=$(env JMK_HUD_TEST_ROOT=$R JMK_LR_SHIMS=$WORK/shims JMK_LPATCH=$WORK/lpatch JMK_HUD_ASK_GUARD1=1 JMK_HUD_ASK_GUARD2=2 FAKE_LOG=$WORK/fake.log FAKE_MODE="${FAKE_MODE:-}" FAKE_WANT="${FAKE_WANT:-}" FAKE_DELTA="${FAKE_DELTA:-}" FAKE_RECIPE="${FAKE_RECIPE:-}" FAKE_JUDGES="${FAKE_JUDGES:-}" FAKE_JUDGE_ON="${FAKE_JUDGE_ON:-}" ${JMK_SH:-sh} "$TL/hud-step" "$m" "$n" "$in" "$WORK/out" 2>&1); RC=$?
 }
 has() { case "$OUT" in *"$1"*) return 0 ;; esac; return 1; }
 LOGF=$R/data/nemesis/livepatch-jmk-autoplay-hud.log
@@ -133,4 +144,54 @@ FAKE_MODE= run stale; check "stale: exit 12 and the names" test $RC = 12; has "s
 FAKE_MODE=nodex run profile; check "profile without an answer: exit 1, never 10" test $RC = 1
 FAKE_MODE=garbled run unknown; check "unknown with a garbled answer: exit 1" test $RC = 1
 FAKE_MODE= run canary; check "canary (0.6.3, the settings service's child): hud-ask canary over our records and outbox, for this add-on" grep -q "^canary --ports-dir $R/data/nemesis/jmk-autoplay-hud/ports --outbox $R/data/nemesis/jmk-autoplay-hud/outbox --pkg jmk-autoplay-hud\$" "$WORK/fake.log"
+# 0.7.1 (the judge spec v3, AutoPlay and HUD; PROCESS-FLOWS 6x, owner 12-16 "3가"): the judgement table in AutoPlay, tools/p/build here (set, judge, then only "v <hex>" values: no name);
+# only under the server flag hud_judge=1 (default OFF), read from the flags files; every other case below goes back to the set
+BF=$TL/p/build; printf 'set h18\njudge j9 abcdef012345\nv aaaaaaaaaaaa+bbbbbbbbbbbb\nv 14cfdda1314e78938b86c4771a3048fe\nv 3\n' > "$BF"
+plan_line() { grep '^plan ' "$WORK/fake.log"; }
+FAKE_JUDGE_ON= FAKE_JUDGES=j9 FAKE_WANT=$want_dex run odex HKMC_GPM
+check "judge: the switch off -> the set (plan h18), no --build, judges never asked, built" bash -c "[ $RC = 0 ] && plan_line(){ grep '^plan ' '$WORK/fake.log'; }; plan_line | grep -q '^plan h18 ' && ! grep -q -- '--build' '$WORK/fake.log' && ! grep -q '^judges' '$WORK/fake.log'"
+FAKE_JUDGE_ON= FAKE_PROP_ON=1 FAKE_JUDGES=j9 FAKE_WANT=$want_dex run odex HKMC_GPM
+check "judge: the property says 1 but the flags list does not -> the set h18 (one source: the server's flag)" bash -c "[ $RC = 0 ] && grep -q '^plan h18 ' '$WORK/fake.log' && ! grep -q '^judges' '$WORK/fake.log'"
+printf 'hud_judge=0\n' > "$OVERF"; FAKE_JUDGE_ON=1 FAKE_JUDGES=j9 FAKE_WANT=$want_dex run odex HKMC_GPM; rm -f "$OVERF"
+check "judge: the test car's flags-override hud_judge=0 wins over the list's 1 -> the set h18" bash -c "[ $RC = 0 ] && grep -q '^plan h18 ' '$WORK/fake.log' && ! grep -q '^judges' '$WORK/fake.log'"
+FAKE_JUDGE_ON=1 FAKE_PROP_ON= FAKE_JUDGES=j9 FAKE_WANT=$want_dex run odex HKMC_GPM
+check "judge (review 12-16 #1): an update's builds, the property cleared by the old preuninstall, the list says 1 -> plan j9 with --build" bash -c "[ $RC = 0 ] && grep -q '^plan j9 odex HKMC_GPM .*--build $BF\$' '$WORK/fake.log'"
+FAKE_JUDGE_ON=1 FAKE_JUDGES=j9 FAKE_WANT=$want_dex run odex HKMC_GPM
+check "judge: on + build file + AutoPlay lists j9 -> plan j9 with --build tools/p/build, built" bash -c "[ $RC = 0 ] && grep -q '^judges' '$WORK/fake.log' && grep -q '^plan j9 odex HKMC_GPM .*--build $BF\$' '$WORK/fake.log'"
+check "  the log says which path (judge: j9 with tools/p/build (set h18))" grep -q 'judge: j9 with tools/p/build (set h18)' "$LOGF"
+FAKE_JUDGE_ON=1 FAKE_JUDGES='j8,j9' FAKE_WANT=$want_dex run odex HKMC_GPM
+check "judge: ids with a comma (j8,j9) -> j9" grep -q '^plan j9 ' "$WORK/fake.log"
+FAKE_JUDGE_ON=1 FAKE_JUDGES=j8 FAKE_WANT=$want_dex run odex HKMC_GPM
+check "judge: AutoPlay lists only j8 -> the set h18, no --build" bash -c "[ $RC = 0 ] && grep -q '^plan h18 ' '$WORK/fake.log' && ! grep -q -- '--build' '$WORK/fake.log'"
+FAKE_JUDGE_ON=1 FAKE_JUDGES= FAKE_WANT=$want_dex run odex HKMC_GPM
+check "judge: an older AutoPlay (judges = exit 1 refuse) -> the set h18, built (never a refusal from the judges question)" bash -c "[ $RC = 0 ] && grep -q '^plan h18 ' '$WORK/fake.log'"
+FAKE_JUDGE_ON=1 FAKE_JUDGES=hang FAKE_WANT=$want_dex run odex HKMC_GPM
+check "judge: judges gives no answer in the guard -> the set h18, asked once only, built" bash -c "[ $RC = 0 ] && [ \$(grep -c '^judges' '$WORK/fake.log') = 1 ] && grep -q '^plan h18 ' '$WORK/fake.log'"
+printf 'set h17\njudge j9 abcdef012345\n' > "$BF"; FAKE_JUDGE_ON=1 FAKE_JUDGES=j9 FAKE_WANT=$want_dex run odex HKMC_GPM
+check "judge: a build file of another set (h17) -> the set h18, judges not asked" bash -c "[ $RC = 0 ] && grep -q '^plan h18 ' '$WORK/fake.log' && ! grep -q '^judges' '$WORK/fake.log'"
+printf 'set h18\n' > "$BF"; FAKE_JUDGE_ON=1 FAKE_JUDGES=j9 FAKE_WANT=$want_dex run odex HKMC_GPM
+check "judge: a build file without its judge line -> the set h18" bash -c "[ $RC = 0 ] && grep -q '^plan h18 ' '$WORK/fake.log'"
+rm -f "$BF"; FAKE_JUDGE_ON=1 FAKE_JUDGES=j9 FAKE_WANT=$want_dex run odex HKMC_GPM
+check "judge: no tools/p/build -> the set h18, judges not asked" bash -c "[ $RC = 0 ] && grep -q '^plan h18 ' '$WORK/fake.log' && ! grep -q '^judges' '$WORK/fake.log'"
+printf 'set h18\njudge j9\n' > "$BF"; FAKE_JUDGE_ON=1 FAKE_JUDGES=j9 FAKE_WANT=$want_dex run odex HKMC_GPM
+check "judge: a judge line without its hash (the pin) -> the set h18" bash -c "[ $RC = 0 ] && grep -q '^plan h18 ' '$WORK/fake.log'"
+printf 'set h18\njudge j9 abcdef012345\n' > "$BF"; FAKE_JUDGE_ON=1 FAKE_JUDGES=j9 run unknown
+check "judge: the verbs too (unknown j9 --build), exit 0" bash -c "[ $RC = 0 ] && grep -q '^unknown j9 .*--build $BF\$' '$WORK/fake.log'"
+FAKE_JUDGE_ON=1 FAKE_JUDGES=j9 run canary
+check "judge: canary asks no judges (no set in its question)" bash -c "! grep -q '^judges' '$WORK/fake.log'"
+rm -f "$BF" "$FLAGSF"
+# audit 12-18 H1 (port_forget): an odex app whose answer is not port loses its .ports line (an nport line left there made lp-status repair at every boot while hud_nport
+# is off); the other apps' lines stay; a refusal changes nothing (the old outputs stay); a lib step never touches the odex lines
+PF=$R/data/nemesis/jmk-autoplay-hud.ports
+pl() { echo "$1 0 $1 1765000000 R12 0123456789abcdef0123456789abcdef fedcba9876543210fedcba9876543210 h46 - odex fam=base ctx=on key=- fw=- eng=nport+89abcdef:0f1e2d3c deps=-"; }
+{ pl HKMC_GPM; pl HKMC_DiPO; } > "$PF"; FAKE_WANT=$want_dex run odex HKMC_GPM
+check "H1: the table builds HKMC_GPM (do=build): its .ports line goes, HKMC_DiPO's stays" bash -c "[ $RC = 0 ] && ! grep -q '^HKMC_GPM ' '$PF' && [ \$(grep -c '^HKMC_DiPO .*eng=nport+' '$PF') = 1 ] && grep -q 'port record of HKMC_GPM removed: not ported in this build (do=build)' '$LOGF'"
+{ pl HKMC_GPM; pl HKMC_DiPO; } > "$PF"; FAKE_MODE=pass run odex HKMC_GPM
+check "H1: the plan passes HKMC_GPM (exit 10): its .ports line goes" bash -c "[ $RC = 10 ] && ! grep -q '^HKMC_GPM ' '$PF' && grep -q '^HKMC_DiPO ' '$PF'"
+{ pl HKMC_GPM; pl HKMC_DiPO; } > "$PF"; FAKE_MODE=refuse run odex HKMC_GPM
+check "H1: a refusal (exit 1): the .ports lines stay as they were" bash -c "[ $RC = 1 ] && [ \$(grep -c 'eng=nport+' '$PF') = 2 ]"
+{ pl HKMC_GPM; pl HKMC_DiPO; } > "$PF"; FAKE_WANT=$want_so run lib libautoreceiver_infobank.so "$WORK/in.so"
+check "H1: a lib step: the odex lines stay" bash -c "[ $RC = 0 ] && [ \$(grep -c 'eng=nport+' '$PF') = 2 ]"
+rm -f "$PF"; FAKE_WANT=$want_dex run odex HKMC_GPM
+check "H1: no .ports file: none is made" bash -c "[ $RC = 0 ] && [ ! -e '$PF' ] && ! ls '$PF'.* >/dev/null 2>&1"
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

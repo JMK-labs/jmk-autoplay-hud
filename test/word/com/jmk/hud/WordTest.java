@@ -219,6 +219,38 @@ public final class WordTest {
         eq("fac: a named tunnel with 3 -> none (the picture stays as it is)", 0, Facility.icon(3, 0, 0, "터널 지하차도", null, fi));
         eq("fac: no text at all -> none", 0, Facility.icon(3, 0, 0, null, null, fi));
         eq("  info is reset when there is no facility", "0/0", fi[0] + "/" + fi[1]);
+        // 0.7.1: the toll booth 178 (default on, hud_toll=0 off) and the rest area 183 (opt-in, hud_rarea=1)
+        eq("fac 0.7.1: toll, straight -> 178", 178, Facility.icon(3, 0, 0, "서울요금소", null, fi, true, false));
+        eq("  info 3/0", "3/0", fi[0] + "/" + fi[1]);
+        eq("fac 0.7.1: toll in the road name, keep right 14 -> 178", 178, Facility.icon(14, 0, 0, null, "남대전톨게이트", fi, true, false));
+        eq("fac 0.7.1: TG -> 178 (184 has no known artwork)", 178, Facility.icon(13, 0, 0, "판교 TG", null, fi, true, false));
+        // external audit 12-17: TG as a word of the text with its spaces (before: the spaces went first, "TG방면" / "TG진입" missed)
+        eq("fac audit: 동서울 TG 방면 -> 178", 178, Facility.icon(3, 0, 0, "동서울 TG 방면", null, fi, true, false));
+        eq("fac audit: TG 진입 -> 178", 178, Facility.icon(14, 0, 0, "TG 진입", null, fi, true, false));
+        eq("fac audit: 판교 TG (keep left 13) -> 178", 178, Facility.icon(13, 0, 0, "판교 TG", null, fi, true, false));
+        eq("fac audit: TG in the road name after the description -> 178", 178, Facility.icon(3, 0, 0, "직진", "서서울TG", fi, true, false));
+        eq("fac audit: (TG) -> 178", 178, Facility.icon(3, 0, 0, "서울(TG)", null, fi, true, false));
+        eq("fac audit: TG inside a Latin word (STG / TGV) -> none", 0, Facility.icon(3, 0, 0, "STG 방면 TGV", null, fi, true, false));
+        eq("fac audit: TG2 (a digit after) -> none", 0, Facility.icon(3, 0, 0, "TG2 방면", null, fi, true, false));
+        eq("fac audit: lower case tg -> 178 (upper-cased, as before)", 178, Facility.icon(3, 0, 0, "판교 tg", null, fi, true, false));
+        eq("fac audit: TG 진입 금지 -> none (the forbidding word still wins)", 0, Facility.icon(3, 0, 0, "TG 진입 금지", null, fi, true, false));
+        eq("fac audit: 판교TG (no space) -> 178", 178, Facility.icon(3, 0, 0, "판교TG", null, fi, true, false));
+        eq("fac audit: STGTG (the second TG between Latin letters too) -> none", 0, Facility.icon(3, 0, 0, "STGTGX", null, fi, true, false));
+        eq("fac audit: XTG TG -> 178 (a later TG as a word)", 178, Facility.icon(3, 0, 0, "XTG TG", null, fi, true, false));
+        eq("fac audit: TG with a left turn 1 -> none (keep / straight only)", 0, Facility.icon(1, 0, 0, "동서울 TG 방면", null, fi, true, false));
+        eq("fac audit: TG, toll switched off -> none", 0, Facility.icon(3, 0, 0, "동서울 TG 방면", null, fi, false, false));
+        eq("fac 0.7.1: toll with a turn type 2 -> none", 0, Facility.icon(2, 0, 0, "서울요금소", null, fi, true, false));
+        eq("fac 0.7.1: toll switched off -> none (0.7.0)", 0, Facility.icon(3, 0, 0, "서울요금소", null, fi, false, false));
+        eq("fac 0.7.1: toll + underpass words, toll on -> 178", 178, Facility.icon(3, 0, 0, "요금소 지하차도 진입", null, fi, true, false));
+        eq("fac 0.7.1: toll + 금지 -> none", 0, Facility.icon(3, 0, 0, "요금소 진입 금지", null, fi, true, true));
+        eq("fac 0.7.1: rest area, opt-in on, straight -> 183", 183, Facility.icon(3, 0, 0, "망향휴게소", null, fi, true, true));
+        eq("  info 4/0", "4/0", fi[0] + "/" + fi[1]);
+        eq("fac 0.7.1: 졸음쉼터, off-ramp 8 -> 183", 183, Facility.icon(8, 0, 30, "졸음쉼터", null, fi, false, true));
+        eq("fac 0.7.1: rest area, a left turn 1 -> none", 0, Facility.icon(1, 0, 0, "망향휴게소", null, fi, true, true));
+        eq("fac 0.7.1: rest area, opt-in off (default) -> none", 0, Facility.icon(3, 0, 0, "망향휴게소", null, fi, true, false));
+        eq("fac 0.7.1: rest area + toll words -> none", 0, Facility.icon(3, 0, 0, "휴게소 요금소", null, fi, true, true));
+        eq("fac 0.7.1: rest area + overpass words, opt-in off -> none (as 0.7.0)", 0, Facility.icon(3, 0, 0, "휴게소 고가차도 진입", null, fi, true, false));
+        eq("fac 0.7.1: a roundabout junction toll -> none", 0, Facility.icon(3, 1, 0, "서울요금소", null, fi, true, true));
         // the entry word and the picture through Word.cp (0.3.11: both under the one word switch, no switch of its own)
         setup();
         P.put(Word.PROP_ON, "1");
@@ -293,8 +325,128 @@ public final class WordTest {
         Word.desc(null, "직진");
         eq("A2: the words only in the road name (no description) -> the entry word", "지하차도 진입 침산지하차도", cp("침산지하차도"));
         eq("  and the picture 91", 91, Word.facilityIcon());
+        // 0.7.1: the switches through Word.cp (the props the settings service sets from hud_toll / hud_rarea)
+        setup();
+        P.put(Word.PROP_ON, "1");
+        facts = new int[] { 3, 0, 0, 0, 0, 1, 300 };
+        Word.desc(null, "서울요금소");
+        cp("경부고속도로");
+        eq("0.7.1 Word.cp: toll -> 178 by default", 178, Word.facilityIcon());
+        P.put(Word.PROP_TOLL_OFF, "1");
+        Word.desc(null, "서울요금소");
+        cp("경부고속도로");
+        eq("0.7.1 Word.cp: toll.off=1 -> none", 0, Word.facilityIcon());
+        Word.desc(null, "망향휴게소");
+        cp("경부고속도로");
+        eq("0.7.1 Word.cp: rest area without rarea.on -> none", 0, Word.facilityIcon());
+        P.put(Word.PROP_RAREA_ON, "1");
+        Word.desc(null, "망향휴게소");
+        cp("경부고속도로");
+        eq("0.7.1 Word.cp: rarea.on=1 -> 183", 183, Word.facilityIcon());
+        P.put(Word.PROP_ON, "0");
+        tick();
+        Word.desc(null, "망향휴게소");
+        cp("경부고속도로");
+        eq("0.7.1 Word.cp: the word switch off -> no picture at all", 0, Word.facilityIcon());
+        eq("0.7.1 prop name lengths <= 31", true, Word.PROP_TOLL_OFF.length() <= 31 && Word.PROP_RAREA_ON.length() <= 31);
+        // 0.7.1 shorten (opt-in hud_short): only what stops the name from fitting, never a cut word
+        eq("short: fits -> as it came", "서울 방면", Word.shorten("서울 방면", 39));
+        eq("short: the last 방면 goes first", "서울, 수원, 평택, 천안", Word.shorten("서울, 수원, 평택, 천안 방면", 14));
+        eq("short: then the spaces around , · /", "서울,수원,평택,천안", Word.shorten("서울, 수원, 평택, 천안 방면", 11));
+        eq("short: then the later places, whole", "서울,수원", Word.shorten("서울, 수원, 평택, 천안 방면", 6));
+        eq("short: 방향 too, and · as a separator", "강남·잠실", Word.shorten("강남 · 잠실 · 송파 방향", 6));
+        eq("short: the first place alone too long -> as it came", "아주아주긴지명하나, 둘", Word.shorten("아주아주긴지명하나, 둘", 5));
+        eq("short: no separator and too long -> as it came", "아주아주긴지명하나방면아님", Word.shorten("아주아주긴지명하나방면아님", 5));
+        eq("short: null", null, Word.shorten(null, 5));
+        // review 12-16: · and / inside a word, a comma inside brackets, the facility rule on the raw name
+        eq("short: 5·16도로 stays one word", "제주시 연동,노형동,아라동,오라동", Word.shorten("제주시 연동, 노형동, 아라동, 오라동, 한라산 성판악 입구 5·16도로 서귀포 방향", 39));
+        eq("short: a comma inside ( ) is not a separator", "서울,수원,평택,천안,대전,대구,부산,울산", Word.shorten("서울, 수원, 평택, 천안, 대전, 대구, 부산, 울산, 광주(북구청앞사거리, 남구청앞교차로) 방면", 39));
+        eq("short: an open bracket -> as it came", "서울(강남, 서초, 송파, 강동, 강서, 양천, 구로, 금천 방면", Word.shorten("서울(강남, 서초, 송파, 강동, 강서, 양천, 구로, 금천 방면", 20));
+        eq("short: A/B without spaces is one word", "A/B대로,C", Word.shorten("A/B대로, C, DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD", 12));
+        String longName = "서울, 수원, 평택, 천안, 대전, 대구, 부산, 울산, 광주, 포항 방면";   // 41 characters
+        eq("short: the test name is longer than one HUD line", true, longName.length() > Out.HUD_CHARS);
+        setup();
+        facts = new int[] { 3, 0, 0, 0, 0, 1, 300 };
+        eq("short through Word.cp: switch off (default) -> as it came", longName, cp(longName));
+        P.put(Word.PROP_SHORT_ON, "1");
+        String got = cp(longName);
+        eq("short through Word.cp: switch on -> 방면 gone, fits one HUD line", "서울, 수원, 평택, 천안, 대전, 대구, 부산, 울산, 광주, 포항", got);
+        eq("  one Word: short line with lengths only, no text", true, Word.sink.toString().contains("Word: short proj=cp len=41->38") && !Word.sink.toString().contains("서울"));
+        eq("  the HUD frame gets the same text for the same name", got, Out.hudText(longName));
+        eq("short through Word.aa: switch on", "서울, 수원, 평택, 천안, 대전, 대구, 부산, 울산, 광주, 포항", Word.aa(0, 0, longName));
+        // review 12-16: the facility rule reads the raw name (a cancel word in a dropped place still cancels)
+        setup();
+        P.put(Word.PROP_ON, "1");
+        facts = new int[] { 3, 0, 0, 0, 0, 1, 300 };
+        String cancelLater = "침산지하차도, 북대구IC, 칠곡, 동대구, 서대구, 수성, 범어, 만촌, 황금, 진입금지";
+        Word.desc(null, "진입");
+        cp(cancelLater);
+        eq("short off: the cancel word -> no picture", 0, Word.facilityIcon());
+        P.put(Word.PROP_SHORT_ON, "1");
+        Word.desc(null, "진입");
+        String shown = cp(cancelLater);
+        eq("short on: the cancel word in a dropped place still cancels", 0, Word.facilityIcon());
+        eq("short on: the shown name is shortened", true, shown.length() <= Out.HUD_CHARS && !shown.contains("금지"));
+        eq("0.7.1 short prop name <= 31", true, Word.PROP_SHORT_ON.length() <= 31);
+        // ---- 0.7.1 hud_aafac: the facility pictures on Android Auto (opt-in). Event / side -> the iAP2 type Facility reads
+        int[][] types = { { 4, 1, 1 }, { 4, 2, 2 }, { 4, 3, -1 }, { 3, 1, 49 }, { 3, 2, 50 }, { 5, 1, 47 }, { 5, 2, 48 }, { 14, 1, 13 }, { 14, 2, 14 }, { 14, 3, 3 }, { 14, 0, 3 },
+                { 9, 1, 13 }, { 9, 2, 14 }, { 9, 3, -1 }, { 7, 0, 9 }, { 8, 1, 22 }, { 8, 2, 23 }, { 8, 3, 8 }, { 6, 1, 4 }, { 2, 0, 5 },
+                { 0, 0, -1 }, { 1, 0, -1 }, { 10, 2, -1 }, { 11, 2, -1 }, { 12, 2, -1 }, { 13, 2, -1 }, { 16, 0, -1 }, { 19, 1, -1 } };
+        for (int[] t : types) eq("aaType(" + t[0] + ", " + t[1] + ")", t[2], Word.aaType(t[0], t[1]));
+        String under = "남산1호지하차도 진입";
+        setup();
+        P.put(Word.PROP_ON, "1");
+        tick();
+        String before = Word.aa(4, 2, under);
+        eq("aafac off (absent): as before (event 4 is not in this test table: no word, not the entry word)", under, before);
+        eq("aafac off: a table event keeps its own word for an underpass name", W0 + " " + under, Word.aa(7, 1, under));
+        eq("aafac off: no facility picture", 0, Word.aaFacilityIcon(4, 2));
+        eq("aafac off: no fac= on the line, no facility count", false, Word.sink.toString().contains("fac=") || Word.sink.toString().contains("EVT facility"));
+        P.put(Word.PROP_AAFAC_ON, "0");
+        tick();
+        eq("aafac=0: off", 0, Word.aaFacilityIcon(4, 2));
+        P.put(Word.PROP_AAFAC_ON, "1");
+        eq("aafac on, read at most every 3 s: still off right after", 0, Word.aaFacilityIcon(4, 2));
+        tick();
+        eq("aafac on: the entry word replaces the turn word", Word.UNDER_ENTRY + " " + under, Word.aa(4, 2, under));
+        eq("aafac on: underpass entry right 90 for TURN right", 90, Word.aaFacilityIcon(4, 2));
+        eq("aafac on: TURN left -> 91", 91, Word.aaFacilityIcon(4, 1));
+        eq("aafac on: a roundabout event -> none", 0, Word.aaFacilityIcon(13, 2));
+        eq("aafac on: the line carries fac=90, no road text", true, Word.sink.toString().contains("Word: proj=aa event=4 side=2 word=under-entry fac=90") && !Word.sink.toString().contains("남산"));
+        eq("aafac on: one EVT facility line per change, proj=aa", 1, count(Word.sink.toString(), "EVT facility pic=90 proj=aa"));
+        P.put(Word.PROP_ON, "0");
+        tick();
+        eq("aafac on, the word switch off: no picture (as CarPlay: under turn_word)", 0, Word.aaFacilityIcon(4, 2));
+        P.put(Word.PROP_ON, "1");
+        tick();
+        Word.aa(14, 0, "서울요금소");
+        eq("aafac on: STRAIGHT at a toll booth -> 178", 178, Word.aaFacilityIcon(14, 0));
+        eq("aafac on: a TURN at a toll booth -> none (keep types only)", 0, Word.aaFacilityIcon(4, 2));
+        P.put(Word.PROP_TOLL_OFF, "1");
+        eq("aafac on, hud_toll=0: no 178", 0, Word.aaFacilityIcon(14, 0));
+        P.remove(Word.PROP_TOLL_OFF);
+        Word.aa(8, 2, "망향휴게소");
+        eq("aafac on: rest area, hud_rarea absent -> none", 0, Word.aaFacilityIcon(8, 2));
+        P.put(Word.PROP_RAREA_ON, "1");
+        eq("aafac on, hud_rarea=1: OFF_RAMP right at a rest area -> 183", 183, Word.aaFacilityIcon(8, 2));
+        eq("aafac on: a forbidding word cancels", 0, Word.aaFacilityIcon(4, 2) + facAfter(4, 2, "남산1호지하차도 진입금지"));
+        // the raw name, not the shortened one (d5612e2a): the cancel word in a dropped place still cancels
+        P.put(Word.PROP_SHORT_ON, "1");
+        String shownAa = Word.aa(4, 2, cancelLater);
+        eq("aafac + short on: the shown name is shortened", true, shownAa.length() <= Out.HUD_CHARS && !shownAa.contains("금지"));
+        eq("aafac + short on: the facility rule reads the raw name (cancelled)", 0, Word.aaFacilityIcon(4, 2));
+        String keepLater = "침산지하차도 진입, 북대구IC, 칠곡, 동대구, 서대구, 수성, 범어, 만촌, 황금동";
+        Word.aa(4, 2, keepLater);
+        eq("aafac + short on: the raw name's entry -> 90", 90, Word.aaFacilityIcon(4, 2));
+        eq("0.7.1 aafac prop name <= 31", true, Word.PROP_AAFAC_ON.length() <= 31);
         System.out.println("word: " + ok + " ok, " + bad + " bad");
         if (bad != 0) System.exit(1);
+    }
+
+    /** Word.aa with this name, then the picture for the event / side */
+    static int facAfter(int event, int side, String name) {
+        Word.aa(event, side, name);
+        return Word.aaFacilityIcon(event, side);
     }
 
     static int count(String s, String what) {

@@ -6,4 +6,4 @@ exec bash "$here/../jvm/run-jvm.sh" \
     MainOwnerTest:naviowner \
     StockClusterRestoreTest:naviowner:naviowner/stub \
     AaStopCleanupTest:naviowner \
-    NaviJunctionGateTest:naviowner
+    NaviJunctionGateTest:naviowner:naviowner/stub   # 6y.2 review M-a: NaviPri now reaches StockClusterRestore (HandlerThread)

@@ -185,7 +185,7 @@ final class Trig {
                 int jm = num("jump", "m", JUMP_M, 50, 20000);
                 boolean back = idx >= 0 && lastIdx >= 0 && idx < lastIdx;
                 boolean up = raw >= 0 && lastRaw >= 0 && key == lastKey && (idx < 0 || idx == lastIdx) && raw > lastRaw + jm;
-                // 0.3.10 (server audit 2026-11-30: 36 of 44 jump lines had last <= 50 m): a rise from a few metres is the passed maneuver being replaced by the next one of the same
+                // 0.3.10 (36 of 44 jump lines had last <= 50 m): a rise from a few metres is the passed maneuver being replaced by the next one of the same
                 // kind, not a jump: no line. Only a rise from a longer distance is a jump. On CarPlay a small last with the SAME index is the phone reusing the maneuver index for the
                 // next maneuver (the display then shows the new distance with the old maneuver): its own reason "step" (0.3.10 to 0.3.19: "reuse").
                 int jl = num("jump", "last", JUMP_LAST_M, 0, 20000);

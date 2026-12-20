@@ -244,10 +244,16 @@ public final class Out {
     }
 
     /** GpmNaviTBTManager.updateTBTInfo, after LeafiaTurn.standard: false = this update is dropped as a whole (no road name, no turn frame, no HUD list, no HUD distance) */
-    public static synchronized boolean aaGo() {
+    public static boolean aaGo() {
+        boolean phoneOff = PhoneGate.off();   // 0.7.1 the HUD switch (6w): read outside the Out lock (its one clear runs releaseGuidance, which takes Leafia's locks)
+        return aaGo(phoneOff);
+    }
+
+    /** aaGo with the HUD switch's answer: off drops the update as rule C's drop does (its road name waits with its maneuver) */
+    static synchronized boolean aaGo(boolean phoneOff) {
         int v = verdict;
         verdict = -1;
-        if (v == 0) {
+        if (v == 0 || phoneOff) {
             // 0.3.22: the road name of a dropped update does not go out with it, but it is not lost: the cluster must not keep the old road with the new picture. It waits with its maneuver
             // and goes out with the first accepted update of that maneuver (a distance update carries no name of its own)
             if (aaPending != null) { carry = aaPending; carryRaw = pendRaw; carryText = pendText; carryKey = curKey; }
@@ -262,7 +268,7 @@ public final class Out {
     /** Android Auto's guidance ended or its turn memory was reset (Near.aaForget) */
     public static synchronized void aaReset() {
         synchronized (STEP_LOCK) {
-            stepRead = false; lastEv = -1; lastSide = -1; lastEvAt = -1L;
+            stepRead = false; lfRead = false; lastEv = -1; lastSide = -1; lastEvAt = -1L;
             mainStep0 = -1; mainStepOrig = -1; mainStepAt = -1L;
             nmSince = -1L; nmStep = -1; lastRealStepAt = -1L; lastAskAt = -1L;
         }   // the switches are read again (a guidance that ends by a session drop too)
@@ -368,12 +374,15 @@ public final class Out {
         try {
             if (far >= 64) return far;
             for (int[] tw : TWINS) if (tw[0] == far) { note("twin"); return tw[1]; }
+            boolean wrote = false;
             if (lastType != -1 && cluster instanceof NavigationCluster) {
                 byte[] list = new byte[2];
                 list[0] = (byte) 0xf2;
                 ((NavigationCluster) cluster).updateTPTurnListNew(list);
                 ((NavigationCluster) cluster).updateTPTurnListNew(list);
+                wrote = true;
             }
+            HudList.blanked(wrote);   // 0.7.1: no keepalive (hud_f2ka) until the next frame
             note("blank");
             synchronized (Out.class) { hudLast = null; }
             return -1;
@@ -400,6 +409,7 @@ public final class Out {
             hudLast = text;
             if (!"twin".equals(hudState)) hudState = "sent";
         }
+        HudList.sent();   // 0.7.1: the keepalive's clock (hud_f2ka) and the 10 ms write count; never throws
     }
 
     private static synchronized void note(String s) {
@@ -642,6 +652,37 @@ public final class Out {
     private static int seenKey = Integer.MIN_VALUE, seenA, seenB;
     /** Leafia's LeafiaTurn.replay calls the stock onNextTurn again with the same numbers at once: such a call is not counted again (approximate) */
     static final long REPLAY_MS = 100L;
+    /**
+     * 0.7.1 (counts only): Leafia's own replay mark. LeafiaTurn.replay sets its private ThreadLocal REPLAY to TRUE, calls the stock onNextTurn by reflection on the same
+     * thread (aaSeenTurn runs first in it) and clears it in a finally. A call made under it is a replay whatever its numbers (the 100 ms rule missed the replays whose
+     * numbers differ from the last call's). Kill switch hud_lfrpl=0 -> persist.gen5w.hud.lfrpl.off=1: the 100 ms rule only, as 0.7.0. The mark not readable
+     * (no LeafiaTurn, no field, not a ThreadLocal): the 100 ms rule only.
+     */
+    static final String P_LFRPL_OFF = "persist.gen5w.hud.lfrpl.off";
+    private static boolean lfRead, lfOff, lfTried;
+    private static java.lang.reflect.Field lfReplay;
+
+    /** true when this call runs inside LeafiaTurn.replay (its REPLAY mark is TRUE on this thread); false when not, off, or the mark cannot be read. Never throws. */
+    static boolean leafiaReplay() {
+        try {
+            if (!lfRead) {
+                lfRead = true;
+                lfOff = "1".equals(prop(P_LFRPL_OFF));
+            }
+            if (lfOff) return false;
+            if (!lfTried) {
+                lfTried = true;
+                java.lang.reflect.Field f = Class.forName("com.leafia.kr.LeafiaTurn", false, Out.class.getClassLoader()).getDeclaredField("REPLAY");
+                f.setAccessible(true);
+                lfReplay = f;
+            }
+            if (lfReplay == null) return false;
+            Object tl = lfReplay.get(null);
+            return tl instanceof ThreadLocal && Boolean.TRUE.equals(((ThreadLocal<?>) tl).get());
+        } catch (Throwable x) {
+            return false;
+        }
+    }
     private static long lastAskAt = -1L, stepWindow;
     private static int stepLogs;
     /** aastep-sum: legacy events e2, e14, other turn events, distances, opened (our answer 0, Leafia's not), held (both not 0) */
@@ -881,7 +922,7 @@ public final class Out {
                 if (event < 0 || event >= 0x20) return;   // Leafia's own kinds (destination, the "S"/"P" mark, lanes, the new-format pieces)
                 long now = Trig.now();
                 int key = event * 16 + side;
-                boolean replay = key == seenKey && a == seenA && b == seenB && seenAt >= 0 && now - seenAt >= 0 && now - seenAt < REPLAY_MS;
+                boolean replay = leafiaReplay() || key == seenKey && a == seenA && b == seenB && seenAt >= 0 && now - seenAt >= 0 && now - seenAt < REPLAY_MS;
                 seenKey = key; seenA = a; seenB = b; seenAt = now;
                 if (!replay) {
                     if (event == 2) sE2++; else if (event == 14) sE14++; else sTurn++;
@@ -1013,7 +1054,7 @@ public final class Out {
             synchronized (STEP_LOCK) {
                 s = stepSum();
                 if (!fpDone && fpN > 0) f = fpLine();
-                stepRead = false;
+                stepRead = false; lfRead = false;
                 stepKey = "";
                 nmSince = -1L;
                 nmStep = -1;

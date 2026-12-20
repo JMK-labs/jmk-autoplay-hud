@@ -51,14 +51,68 @@ write_status() {   # write_status <state> <reason> [warn]
     {
         echo "ver=$VER"; echo "state=$1"; echo "set=$PROFILE"; echo "patched=$PATCHED"; echo "reason=$2"
         echo "knobs=$KNOBS"; echo "warn=$3"; echo "converter=${conv:-unknown}"; echo "vals=1"; echo "lhold=1"
+        if [ "$1" = active ] && [ "$NAVI_PRI" = ok ]; then echo "navi_pri=ok"; else echo "navi_pri=no"; fi   # 6y: MAP shows its navi priority row only on ok
+        if [ "$1" = active ] && [ "$STOCKOFF" = ok ]; then echo "stockoff=ok"; else echo "stockoff=no"; fi
+        if [ "$1" = active ] && [ "$SLANES" = ok ]; then echo "slanes=ok"; else echo "slanes=no"; fi   # 0.8.0 (6y.3): MAP shows "순정 내비게이션 차선 정보 띄우기" only on ok (and its flag hud_slanes)   # 6y.2: MAP shows "1순위 폰 · 2순위 없음" only on ok (and its flag hud_stockoff)
+        if [ "$1" = active ] && [ "$TOGGLE" = ok ]; then echo "toggle=ok"; else echo "toggle=no"; fi   # 0.7.1 (6w): ok = active and the mounted phone apps carry the HUD switch's reader (a postinstall's reboot: no); MAP shows "HUD 길안내" only on ok (and its flag hud_toggle)
     } > "$tmp" 2>/dev/null || return 1
     chmod 0644 "$tmp"
     mv "$tmp" "$STATUS"
 }
-# decide: sets STATE REASON PROFILE PATCHED KNOBS from the tool's profile and LivePatch's own status
+# toggle=ok|no and navi_pri=ok|no in the status (PROCESS-FLOWS 6w, 6y; MAP shows each row only on ok and checks its server flag itself): capability only, read
+# from the results LivePatch shows now (the same files hud-ask reads as the live code; never a set name or a guess), judged by decide only when the state is active
+# (reboot / locked / failed / safe = no). A flag change does not rewrite the status.
+# phone_reader_ok <apps a,b>: the phone side can be gated. BOTH apps that send phone guidance to the cluster / HUD, HKMC_GPM (Android Auto) and HKMC_DiPO
+# (CarPlay), are in the profile, mounted, and their code holds com/jmk/hud/PhoneGate with offNoClear (the gate h41_wire hooks every phone send to; grep -q on
+# the mounted odex, the car's toolbox). Both, not "whichever the profile patches": the stock apps create their only cluster sender only when
+# ro.product.opt.stepofspec >= 999 (seen in every held stock V035..V040; the Korean cars report 110 / 90 / 85), but no V040 car has reported its value, so an app left
+# stock is not proved silent (PROCESS-FLOWS 6w). Iap2ServerApp / PhoneProjection send no guidance to the cluster: not asked.
+# A result built before the gate, a table result not made again from the h44 packs: no reader -> no.
+#   toggle=ok   = active + phone_reader_ok
+#   navi_pri=ok = active + phone_reader_ok + HKMC_Navi_ExSL patched, mounted, with the writer of the decision (com/jmk/hud/NaviPri)
+#   stockoff=ok = navi_pri=ok + that NaviPri reads persist.gen5w.hud.stock.off (6y.2; a result built before it, e.g. set h44's Navi: no)
+#   slanes=ok   = active + HKMC_Navi_ExSL patched, mounted, its code reads persist.gen5w.hud.slanes.on (StockLanes, 6y.3; set h46's Navi and older: no). No phone reader
+#                 needed: StockLanes adds the stock's lane frames, it gates nothing of the phone's.
+PG_CLASS='Lcom/jmk/hud/PhoneGate;'
+PG_MARK=offNoClear
+TOGGLE=no
+NAVI_PRI=no
+STOCKOFF=no
+SO_MARK=persist.gen5w.hud.stock.off
+SLANES=no
+SL_MARK=persist.gen5w.hud.slanes.on
+NAVI_PRI_FILE=/data/data/com.mnsoft.navi/files/jmk-navi-pri
+phone_reader_ok() {   # phone_reader_ok <apps a,b>: 0 = gated (see above), 1 = not (its log line names why)
+    local a f
+    for a in HKMC_GPM HKMC_DiPO; do
+        case ",$1," in *,$a,*) ;; *) log "status: no phone reader: the profile does not patch $a (its stock guidance would not be gated)"; return 1 ;; esac
+        f=$R/system/app/$a.odex
+        [ "$(target_state "/system/app/$a.odex")" = mounted ] || { log "status: no phone reader: $a is not mounted"; return 1; }
+        grep -q "$PG_CLASS" "$f" 2>/dev/null && grep -q "$PG_MARK" "$f" 2>/dev/null || { log "status: no phone reader: the mounted $a has no PhoneGate reader"; return 1; }
+    done
+    return 0
+}
+navi_pri_cap() {   # navi_pri_cap <apps a,b> <phone reader: 0|1>: NAVI_PRI=ok|no, STOCKOFF=ok|no
+    NAVI_PRI=no; STOCKOFF=no
+    [ "$2" = 0 ] || return 0
+    case ",$1," in *,HKMC_Navi_ExSL,*) ;; *) return 0 ;; esac
+    [ "$(target_state /system/app/HKMC_Navi_ExSL.odex)" = mounted ] || return 0
+    grep -q 'Lcom/jmk/hud/NaviPri;' "$R/system/app/HKMC_Navi_ExSL.odex" 2>/dev/null || return 0
+    NAVI_PRI=ok
+    grep -q "$SO_MARK" "$R/system/app/HKMC_Navi_ExSL.odex" 2>/dev/null && STOCKOFF=ok
+    return 0
+}
+slanes_cap() {   # slanes_cap <apps a,b>: SLANES=ok|no (6y.3)
+    SLANES=no
+    case ",$1," in *,HKMC_Navi_ExSL,*) ;; *) return 0 ;; esac
+    [ "$(target_state /system/app/HKMC_Navi_ExSL.odex)" = mounted ] || return 0
+    grep -q "$SL_MARK" "$R/system/app/HKMC_Navi_ExSL.odex" 2>/dev/null && SLANES=ok
+    return 0
+}
+# decide: sets STATE REASON PROFILE PATCHED KNOBS (and TOGGLE NAVI_PRI STOCKOFF) from the tool's profile and LivePatch's own status
 STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=
 LP_HEAD=; TARGETS=     # for the boot-failed report: the first line of `livepatch status` (wrapper= safe=) and each target's state word
-# port_mounted (PA=<App>): a porter-path port of this app (hud-step's /data/nemesis/jmk-autoplay-hud.ports line "<App> 0 <pack> <t> - <in> <out> <set> <part>", PROCESS-FLOWS 6t) seen mounted
+# port_mounted (PA=<App>): a porter-path port of this app (hud-step's /data/nemesis/jmk-autoplay-hud.ports line "<App> 0 <pack> <t> n|- <in> <out> <set> <part>", PROCESS-FLOWS 6t) seen mounted
 # for the first time: the fifth word becomes this boot's time, and one report "install: port-<app>-mounted-<in8>" (tools/port-report.sh; detail + boot= up=, the field watch's start)
 PORTS=$R/data/nemesis/$ID.ports
 PR_ROOT=$R
@@ -82,7 +136,9 @@ port_mounted() {
     local l t=$PORTS.$$ b hit= x
     port_line || return 0
     set -- $PL
-    [ "$2" = 0 ] && [ "$5" = - ] || return 0
+    # hud-step >= 0.8.0 writes "n" (not mounted yet), 0.7.x wrote "-": both are a first mount here (an upgrade over a 0.7.x line
+    # that LivePatch's cache kept, with no port run, reports once too). 0.7.x's own port_mounted takes only "-", so a 0.8.0 line left by a failed update is never its report.
+    [ "$2" = 0 ] && { [ "$5" = - ] || [ "$5" = n ]; } || return 0
     b=$(port_boot); b=${b%% *}; b=${b#boot=}
     : > "$t" 2>/dev/null || return 0
     while IFS= read -r l || [ -n "$l" ]; do set -- $l; if [ "$1" = "$PA" ]; then x="$1 $2 $3 $4 $b $6 $7 $8 ${9:--}"; [ $# -ge 10 ] && { shift 9; x="$x $*"; }; echo "$x" >> "$t"; else echo "$l" >> "$t"; fi; done < "$PORTS"
@@ -107,6 +163,37 @@ ports_check() {
         if port_line; then set -- $PL; RCW=off-mounted SW=off; [ $PR_OK = 1 ] && port_send "$VER" "port-$(port_app "$PA")-off-mounted-$(port_in8 "$6")" "$(port_detail)"; fi
     done
     if [ "$DECIDE_REPAIR" = 1 ]; then repair_once "ports-off:$names"; else log "boot: the repair of the switched-off ports is the boot service's (not in an install)"; fi
+    return 0
+}
+# nport_off_check (at boot, after ports_check; 0.8.0): hud-step reads the server flag hud_nport only while LivePatch builds, and NEMESIS caches that build
+# (§6p), so turning the flag off alone leaves a port nport made mounted. A .ports line with rc 0 and eng=nport+… while flag_get hud_nport is not 1 (off, 0 or absent):
+# LivePatch rebuilds this package once per boot (repair: the steps run again with nport off: porter.jar's kept result, or porter.jar ports, or stock). Only the boot service
+# repairs (DECIDE_REPAIR=1), as ports_check. The rebuilt .ports line names porter.jar's engine, so the next boot asks nothing.
+# One repair per set of lines. STORE/nport-off keeps "asked <boot> <key>" (key = the first four words, app rc pack epoch, of each line named) once a repair
+# was asked for them (not when it was deferred: busy / not P); the same lines in a later boot are not repaired again: one log line and one report "install: nport-off-stopped",
+# then "stopped <boot> <key>" and only the log line (the same boot: only the log line, as repair_once's once per boot). Other lines (a new port, a new epoch) are a new key. hud-step's port_forget keeps the lines honest; this is the cap behind it.
+# Decide runs this in state failed too (a target unmounted or missing after a boot), not only active: a car whose nport result was taken down still rebuilds.
+nport_off_check() {
+    local l names= key= st= b0= k0= b
+    [ -f "$PORTS" ] || return 0
+    [ "$(flag_get hud_nport)" = 1 ] && return 0
+    while IFS= read -r l || [ -n "$l" ]; do set -- $l; [ "$2" = 0 ] || continue; case " $l " in *" eng=nport+"*) names=${names:+$names,}$1; key=${key:+$key/}$1:$2:$3:$4 ;; esac; done < "$PORTS"
+    [ -n "$names" ] || return 0
+    [ -f "$STORE/nport-off" ] && read -r st b0 k0 < "$STORE/nport-off" 2>/dev/null
+    b=$(boot_token)
+    if [ -n "$k0" ] && [ "$k0" = "$key" ]; then
+        log "boot: a port made by nport is still named while hud_nport is off ($names), after a repair for the same lines: not asked again"
+        if [ "$st" = asked ] && [ "$b0" != "$b" ] && [ "$DECIDE_REPAIR" = 1 ]; then
+            report_line install "install: nport-off-stopped" "names=$names" "nport-off-stopped" || true
+            echo "stopped $b $key" > "$STORE/nport-off" 2>/dev/null
+        fi
+        return 0
+    fi
+    log "boot: a port made by nport is mounted while the server's hud_nport is off ($names): LivePatch builds it again without nport"
+    if [ "$DECIDE_REPAIR" = 1 ]; then
+        REPAIR_WAIT=; repair_once "nport-off:$names"
+        [ -n "$REPAIR_WAIT" ] || echo "asked $b $key" > "$STORE/nport-off" 2>/dev/null || log "WARNING: STORE/nport-off could not be written: the same lines may be repaired again"
+    else log "boot: the repair of the nport ports is the boot service's (not in an install)"; fi
     return 0
 }
 kv_lines() { local l; for l in "$@"; do echo "$l"; done; }   # one key=value per line (the tool shell has no printf)
@@ -370,8 +457,9 @@ stale_fixed() {
     report_line install "install: stale-repaired" "names=$n n=$k" "stale-repaired" || true
 }
 decide() {
-    local prof rc a l apps libs miss= unm= t k st ts
-    STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=; LP_HEAD=; TARGETS=
+    local prof rc a l apps libs miss= unm= t k st ts phr
+    STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=; LP_HEAD=; TARGETS=; TOGGLE=no
+    NAVI_PRI=no; STOCKOFF=no; SLANES=no
     LPST=$("$NEMESIS_BIN" livepatch status 2>/dev/null)
     local _rem=$LPST _nl='
 '
@@ -414,10 +502,12 @@ decide() {
     # not a failure (0.3.4 fix: the false "boot-failed" reports of 0.3.1-0.3.3). After another boot an unmounted or missing target is real.
     if [ -n "$unm" ]; then
         if [ -f "$BOOT_FILE" ] && [ "$(boot_token)" = "$(cat "$BOOT_FILE" 2>/dev/null)" ]; then STATE=reboot; REASON=""; else STATE=failed; REASON="LivePatch took these down at boot:$unm"; fi
+        [ "$STATE" = failed ] && [ "$DECIDE_REPAIR" = 1 ] && nport_off_check   # the off switch reaches a failed car too
         return 0
     fi
     if [ -n "$miss" ]; then
         if [ -f "$BOOT_FILE" ] && [ "$(boot_token)" = "$(cat "$BOOT_FILE" 2>/dev/null)" ]; then STATE=reboot; REASON=""; else STATE=failed; REASON="not mounted after the reboot:$miss"; fi
+        [ "$STATE" = failed ] && [ "$DECIDE_REPAIR" = 1 ] && nport_off_check   # the off switch reaches a failed car too
         return 0
     fi
     # Every target is mounted. A mounted part whose code is still the stock code is a pass-through LivePatch cached (or a patch that never applied): NEMESIS reuses that file on a
@@ -429,6 +519,11 @@ decide() {
         return 0
     fi
     STATE=active; REASON=""
+    phr=1; phone_reader_ok "$apps" && phr=0   # 6w / 6y: one judgement of the phone side for both lines
+    [ $phr -eq 0 ] && TOGGLE=ok
+    navi_pri_cap "$apps" $phr
+    slanes_cap "$apps"
     [ "$DECIDE_REPAIR" = 1 ] && [ $rc -eq 0 ] && stale_fixed   # 0.6.7 (review): only a real "not stale" ends the count; no answer (1: hud-ask timed out, a signal) keeps it
     ports_check
+    nport_off_check
 }

@@ -49,7 +49,7 @@ cp "$STOCK/libautoreceiver_infobank.so" "$F/"; cp "$AUDIO" "$F/libCarPlayAudio.s
 "$LHOST" apply "$RCP/carplay-core-frames-ef49c09b.recipe" "$F/libCarPlayCore.so" "$F/core.patched" >/dev/null
 # the library's published result: the table names its md5; the patch is the one file of tools/p that gives it
 IB_RES=$(while read -r k n c w; do [ "$k" = file ] && [ "$n" = libautoreceiver_infobank.so ] && [ "$c" = "$(q "$F/libautoreceiver_infobank.so")" ] && { echo "$w"; break; }; done < "$here/../package/tools/legacy-table")
-for pf in "$PD"/*; do [ -f "$pf" ] && [ "${pf##*/}" != set ] || continue; rm -f "$F/ib.patched"; "$LHOST" delta "$pf" "$F/libautoreceiver_infobank.so" "$F/ib.patched" >/dev/null 2>&1 && [ "$(q "$F/ib.patched")" = "$IB_RES" ] && break; rm -f "$F/ib.patched"; done
+for pf in "$PD"/*; do [ -f "$pf" ] && [ "${pf##*/}" != set ] && [ "${pf##*/}" != build ] || continue; rm -f "$F/ib.patched"; "$LHOST" delta "$pf" "$F/libautoreceiver_infobank.so" "$F/ib.patched" >/dev/null 2>&1 && [ "$(q "$F/ib.patched")" = "$IB_RES" ] && break; rm -f "$F/ib.patched"; done
 # the piece of the published result left tools/p with the infobank recipe update (ca0899fb); HUD 0.6.6 (8e105fe6) still carries it: taken from the history, as the 0.2.1 case below does
 if [ ! -f "$F/ib.patched" ] && IBR=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null) && git -C "$IBR" show "8e105fe6:apps/jmk-autoplay-hud/lp/package/tools/p/7840a7d8d67b" > "$WORK/ib.lpd" 2>/dev/null; then
     "$LHOST" delta "$WORK/ib.lpd" "$F/libautoreceiver_infobank.so" "$F/ib.patched" >/dev/null 2>&1; [ "$(q "$F/ib.patched")" = "$IB_RES" ] || rm -f "$F/ib.patched"

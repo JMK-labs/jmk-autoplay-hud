@@ -135,7 +135,7 @@ public final class NaviJunctionGate {
             if (msgType != MSG_JUNCTION) return true;
             boolean off = isOff();
             if (off) return true;
-            boolean phoneOwner = env.phoneOwnerActive();
+            boolean phoneOwner = !NaviPri.stockWins() && env.phoneOwnerActive();   // 6y: while the stock navigation's guidance is shown, a phone's receipt does not block its junction pictures
             boolean allow = shouldAllow(msgType, values, projRoute, phoneOwner, false);
             if (!allow) {
                 recordBlock(values, projRoute, phoneOwner);

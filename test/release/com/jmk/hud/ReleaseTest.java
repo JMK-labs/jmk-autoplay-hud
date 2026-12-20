@@ -213,9 +213,37 @@ public final class ReleaseTest {
         Release.tick();
         check("idle-stop: stops cleanly at IDLE_STOP_MS even with no slot r / far distance", !Release.keepTicking() && !Release.tickerOn());
 
+        // review 12-16 #2b: the phone side is off (PhoneGate: the HUD switch, or the stock navigation wins): the speed rule clears nothing, writes no EVT, one line
+        setup(R_ON);
+        phoneOff(true);
+        kmh = 36;
+        Trig.update("aa", "left", small, 1, -1, 0);
+        ticks(1, need + 3);
+        check("phone side off: the speed rule clears nothing and writes no EVT release", clears == 0 && Release.sink.indexOf("EVT release") < 0);
+        check("phone side off: one line says why", count(Release.sink.toString(), "Release: the phone side is off (PhoneGate): no clear") == 1);
+        phoneOff(false);
+        setup(R_ON);
+        kmh = 36;
+        Trig.update("aa", "left", small, 1, -1, 0);
+        ticks(1, need);
+        check("phone side on again: released once as before", clears == 1);
+
         System.out.println("release: " + ok + " ok, " + bad_() + " bad");
         if (bad != 0) System.exit(1);
     }
 
     static int bad_() { return bad; }
+
+    /** review 12-16 #2b: PhoneGate with the HUD switch off (persist.gen5w.hud.user.off=1) or on */
+    static void phoneOff(final boolean off) {
+        PhoneGate.env = new PhoneGate.Env() {
+            public String getProp(String key) { return off && PhoneGate.PROP_USER_OFF.equals(key) ? "1" : ""; }
+            public String readHead(String path, int max) { return null; }
+            public long nowMs() { return 0L; }
+            public long bootSec() { return 1765000000L; }
+            public void log(String line) { }
+        };
+        PhoneGate.resetForTest();
+    }
+
 }

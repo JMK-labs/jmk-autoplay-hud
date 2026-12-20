@@ -116,6 +116,17 @@ patch data is data; the binaries are listed below with their sources).
   (`f/c.g(Z)Z`) is left out while a wireless CarPlay session is up, unless the car's own USB CarPlay is in use, and the setting turns it off with
   the value `0`. Here it is rewritten as `src/tbt/com/jmk/hud/BtKeep.java` and the hooks of `src/tbt/btkeep.py` (JMK's own code, AGPL-3.0; the
   switch is `persist.leafia.cp.keepbt`, on unless `0`; no time window). Its code was read; this is a rewrite, not a copy.
+- **Danpung** (https://github.com/WSLE816/Danpung, its own code GPL-3.0-or-later), read as its 0.9.3-r2 package on
+  2026-11-28, for HUD 0.3.5 (the Android Auto connection settings):
+  - the Android Auto audio buffer: its idea and its code were referenced. At the stock
+    `AudioSink.nativeSetMaxUnackedFrames` the frame count comes from a call (`AaConn.frames`: the stock 24, or 36 with
+    the "big" setting, wireless, channels 4 and 20), as in its `aaAudioFrames` hook. Here: the hook in
+    `src/tbt/aaconn.py` and `src/tbt/com/jmk/hud/AaConn.java` (AGPL-3.0; the GPL-3.0 part combined under section 13
+    as above).
+  - the Android Auto screen density: the feature was asked for by a user (2026-11-19); its first selectable values
+    240 / 216 / 200 / 180 were taken from its `aa_dpi` setting. The hook (`nearestVideoConfiguration`) and
+    `AaConn.density` are JMK's own code. 200 became 195 and a custom value was added later, at users' request.
+- Thanks: Danpung, for the idea of a native porter in place of a Java one (the Rust `nport`); its code was not read.
 
 No manufacturer APK, odex, jar or library is shipped: the head unit rebuilds each file from its own exact stock copy,
 and every patch checks the stock md5 (or the stock bytes, for a recipe) first.

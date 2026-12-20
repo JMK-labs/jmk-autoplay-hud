@@ -47,5 +47,27 @@ print(hashlib.sha256(("vm 27\n" + "".join("%s %s\n" % (n, s.hex()) for n, s in d
 OUT=$(java -cp "$W/pc" com.jmk.hud.porter.PortCheck deps "$W/deps.odex"); RC=$?
 [ $RC = 0 ] && [ "$OUT" = "porter-check: deps $(cat "$W/deps.want")" ] && ok "deps: AutoPlay's rule, 12 hex (vm word + name and signature per entry; no time stamp, no crc)" || fail "deps" "$RC $OUT want $(cat "$W/deps.want")"
 echo "STOCK" > "$W/bad.odex"; pc "$W/bad.odex" "$P" App; [ $RC = 2 ] && ok "not an odex: exit 2 (cannot read)" || fail "bad" "$RC $OUT"
+# 0.7.1 PortCheck multi (one VM start for hud-step's checks before porter): part n = exactly the verb alone (its line in <dir>/<n>.out, its exit in <dir>/<n>.rc), then "multi <n> done"
+one() { OUT=$(java -cp "$W/pc" com.jmk.hud.porter.PortCheck "$@"); RC=$?; }
+same() {   # same <part dir> <n> <verb args>: the part's line and code equal the verb run alone
+    local d=$1 n=$2; shift 2; one "$@"
+    [ "$(cat "$d/$n.out")" = "$OUT" ] && [ "$(cat "$d/$n.rc")" = "$RC" ]
+}
+echo "PORTER JAR" > "$W/porter.jar"
+for odex in v39 v40 other both deps bad; do
+    rm -rf "$W/m"; mkdir "$W/m"
+    MO=$(java -cp "$W/pc" com.jmk.hud.porter.PortCheck multi "$W/m" sha256 "$W/porter.jar" -- deps "$W/$odex.odex" -- family "$W/$odex.odex" "$P" App); MRC=$?
+    [ $MRC = 0 ] && [ "$MO" = "porter-check: multi 3 done" ] && same "$W/m" 1 sha256 "$W/porter.jar" && same "$W/m" 2 deps "$W/$odex.odex" && same "$W/m" 3 family "$W/$odex.odex" "$P" App \
+        && ok "multi sha256 -- deps -- family on $odex.odex: 'multi 3 done' (0), each part's line and exit = the verb alone ($(cat "$W/m/3.out" | cut -c15-40), rc $(cat "$W/m/3.rc"))" \
+        || fail "multi $odex" "$MRC $MO / $(cat "$W/m"/*.out 2>/dev/null | tr '\n' '|') rc $(cat "$W/m"/*.rc 2>/dev/null | tr '\n' ' ')"
+done
+rm -rf "$W/m"; mkdir "$W/m"; MO=$(java -cp "$W/pc" com.jmk.hud.porter.PortCheck multi "$W/m" sha256 "$W/porter.jar" -- deps "$W/v39.odex"); MRC=$?
+[ $MRC = 0 ] && [ "$MO" = "porter-check: multi 2 done" ] && [ ! -e "$W/m/3.out" ] && same "$W/m" 2 deps "$W/v39.odex" && ok "multi of two parts (a pack without fam/): 'multi 2 done', no third part" || fail "multi two" "$MRC $MO"
+for bad in "multi $W/nosuch sha256 $W/porter.jar" "multi $W/m" "multi $W/m sha256 $W/porter.jar --" "multi $W/m multi $W/m sha256 $W/porter.jar"; do
+    rm -rf "$W/m"; mkdir "$W/m"; MO=$(java -cp "$W/pc" com.jmk.hud.porter.PortCheck $bad); MRC=$?
+    [ $MRC = 2 ] && [ -z "$(ls "$W/m")" ] && case "$MO" in "porter-check: usage: multi "*) true ;; *) false ;; esac && ok "multi refuses '${bad//$W\//}' (exit 2, usage, no part run)" || fail "multi bad '$bad'" "$MRC $MO"
+done
+one sha256 "$W/porter.jar"; [ $RC = 0 ] && [ "$OUT" = "porter-check: sha256 $(shasum -a 256 "$W/porter.jar" | cut -c1-64)" ] && ok "the old verbs stay: sha256 alone as before" || fail "sha256 alone" "$RC $OUT"
+one nosuchverb; [ $RC = 2 ] && [ "$OUT" = "porter-check: usage: sha256 <file> | dz <in.dz> <out.dex> | verify <stock odex> <ported odex> <pack dir> <App> | family <stock odex> <pack dir> <App> | deps <odex>" ] && ok "an unknown verb: the same usage line, exit 2" || fail "usage" "$RC $OUT"
 echo "---- $PASS passed, $FAILN failed"
 [ $FAILN -eq 0 ]

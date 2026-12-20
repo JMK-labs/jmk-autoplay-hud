@@ -19,11 +19,11 @@ check "no converter recipe in tools/" test ! -e "$U/tools/recipes/carplay-utils-
 check "no legacy common.sh / records code" test ! -e "$U/scripts/common.sh"
 check "no table, profile name, knob or manifest in the zip (they live in Wireless AutoPlay)" bash -c "[ ! -e '$U/tools/patches' ] && [ ! -e '$U/tools/recipes/gates' ] && [ -z \"\$(find '$U' -name manifest -o -name knobs -o -name stock-''untouched)\" ]"
 check "tools/p/set is one line (the table id)" bash -c "[ \$(grep -c . '$U/tools/p/set') = 1 ] && grep -qxE 'h[0-9]+' '$U/tools/p/set'"
-check "every patch file of tools/p is named by 12 hex of its own sha256" bash -c "cd '$U/tools/p'; for f in *; do [ \$f = set ] && continue; [ \${#f} = 12 ] && [ \$(python3 -c \"import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest()[:12])\" \$f) = \$f ] || { echo bad \$f; exit 1; }; done"
+check "every patch file of tools/p is named by 12 hex of its own sha256" bash -c "cd '$U/tools/p'; for f in *; do [ \$f = set ] || [ \$f = build ] && continue; [ \${#f} = 12 ] && [ \$(python3 -c \"import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest()[:12])\" \$f) = \$f ] || { echo bad \$f; exit 1; }; done"
 check "tools/legacy-table is the frozen one (53 lines, pinned sha256, no V040 line)" bash -c "[ \$(grep -vc '^#' '$U/tools/legacy-table') = 53 ] && [ \$(shasum -a 256 '$U/tools/legacy-table' | cut -d' ' -f1) = e34306c8d97d879d6d597f6d1f9f13bc6c129caf29b05e0cc162b528e020aa7e ]"
 NEM=$U/NEMESIS.data
 check "os is Korean only" grep -q '^os="\*.KOR.\*"' "$NEM"
-check "depends has the LivePatch version, AutoPlay 1.3.5 or newer, no MAP menu 3.7.3 or older (0.6.4: the P question) and the three refusals" grep -q '^depends="jmk-autoplay@>=1.3.5,usb-handler@>=1.17.1,!jmk-map-menu@<=3.7.3,!danpung,!enhanced.projection,!wireless.carplay.aa"' "$NEM"
+check "depends has the LivePatch version, AutoPlay 1.4.2 or newer, no MAP menu 3.7.3 or older (0.6.4: the P question) and the three refusals" grep -q '^depends="jmk-autoplay@>=1.4.2,usb-handler@>=1.17.1,!jmk-map-menu@<=3.7.3,!danpung,!enhanced.projection,!wireless.carplay.aa"' "$NEM"
 check "the settings service runs with mode=background (no restart, 5 quick deaths would disable it past the boot)" bash -c "grep -A6 '^\[service.0\]' '$NEM' | grep -qx 'mode=background'"
 check "9 patch sections (5 odex, infobank, core, audio, the lane lib)" test "$(grep -c '^\[patch\.' "$NEM")" = 9
 check "every patch section is an exec step of tools/hud-step and optional" bash -c "[ \$(grep -c '^tool=tools/hud-step' '$NEM') = 9 ] && [ \$(grep -c '^optional=1' '$NEM') = 9 ] && [ \$(grep -c '^engine=exec' '$NEM') = 9 ]"

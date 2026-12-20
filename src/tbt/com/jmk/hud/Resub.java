@@ -114,12 +114,200 @@ public final class Resub {
         } catch (Throwable t) {
             res = "err";
         }
+        if ("ok".equals(res)) trace("handover");
         try {
             Log.i(TAG, "EVT cp-resub why=restart gen=" + g + " res=" + res + " seq=" + Evt.nextSeq() + " pid=" + android.os.Process.myPid());
         } catch (Throwable t) {
             // never worth a failure
         }
         return res;
+    }
+
+    // ------------------------------------------------------------------------------------------------ the route guidance trace (log only, nothing decided by it)
+    /*
+     * 0.7.1 late (the 0.7.0 counts "cp real=0" and "resub first=ge5000" were read as "mostly no CarPlay guidance used" (a hypothesis)): what came after a restart of the
+     * route guidance, so the next field data settles it. A window opens at a restart: trig=handover (this class: the wireless connection's own restart), source-change
+     * (Evt.restart: the stock restart after a source change), resub (Evt.end why=restart: the restart the local JMK service asked for). Each route guidance update (0x5201,
+     * RawLanes.cur) and maneuver update (0x5202) is noted while it is open; it closes at the first update in route state 1 with a current maneuver (why=cur), at the end of
+     * the guidance (why=end), at the next restart (why=next) or, read at the next update, after TRACE_CAP_MS (why=cap). At each counted end of a CarPlay guidance (Evt.end) one
+     * line says why and how many real updates (route state 1 with a current maneuver) came since the end before. Numbers and fixed words only; at most TRACE_LINES lines in
+     * TRACE_WINDOW_MS. No thread, no timer, no Binder: called on the callers' threads, every entry in try / catch Throwable.
+     *   EVT cp-rg start trig=<handover|resub|source-change> gen=<n> fw=<V0nn|-> seq= pid=
+     *   EVT cp-rg first trig= rg=<ms|-> man=<ms|-> cur=<ms|-> st=<states seen in order, e.g. 0>3>1|-> n=<0x5201 updates> why=<cur|end|next|cap> seq= pid=
+     *   EVT cp-rg end why=<the tbt-end reason> st=<last route state|-> real=<n> trig=<last restart|-> ms=<since that restart|-> seq= pid=
+     * fw: the version word (V039, V040, ...) of ro.build.product, the firmware the car runs (the iAP2 code family is the port report's fam=, joined on the server).
+ * Kill switch: persist.gen5w.hud.rgtrace.off = 1 (server flag hud_rgtrace=0; absent = on) -> every trace entry returns at once (RawLanes.rgOff, read at most every 3 s).
+     */
+    static final long TRACE_CAP_MS = 600000L;
+    static final int TRACE_LINES = 40;
+    static final long TRACE_WINDOW_MS = 600000L;
+    static final int ST_MAX = 8;
+    /** tests: the time in ms (-1: SystemClock) */
+    static long clock = -1L;
+    private static boolean tOpen;
+    private static String tTrig;
+    private static int tGen;
+    private static long tAt = Long.MIN_VALUE;
+    private static long tRg, tMan, tCur;
+    private static int tN, tStN, lastSt = -1, real;
+    private static final StringBuilder T_ST = new StringBuilder();
+    private static long linesAt = Long.MIN_VALUE;
+    private static int lines;
+    /** the firmware version word (null: not read yet) */
+    static String fwTok;
+    /** the last trace line (the JVM tests read it) */
+    static String traceLast;
+
+    private static long tnow() {
+        return clock >= 0 ? clock : SystemClock.elapsedRealtime();
+    }
+
+    /** a restart of the route guidance ran: a new window (an open one closes with why=next) */
+    public static void trace(String trig) {
+        try {
+            if (RawLanes.rgOff()) return;   // 0.7.1 late: the kill switch hud_rgtrace=0
+            synchronized (Resub.class) {
+                long t = tnow();
+                if (tOpen) close("next", t);
+                tOpen = true;
+                tTrig = trig;
+                tGen = gen;
+                tAt = t;
+                tRg = -1;
+                tMan = -1;
+                tCur = -1;
+                tN = 0;
+                tStN = 0;
+                T_ST.setLength(0);
+                line("EVT cp-rg start trig=" + trig + " gen=" + gen + " fw=" + fw(), t);
+            }
+        } catch (Throwable t) {
+            // a log line only
+        }
+    }
+
+    /** RawLanes.cur, a route guidance update (0x5201): its state (item 1, Integer.MIN_VALUE: not carried) and current maneuver (item 13, -1: not carried) */
+    public static void traceRoute(int state, int curIdx) {
+        try {
+            if (RawLanes.rgOff()) return;   // 0.7.1 late: the kill switch hud_rgtrace=0
+            synchronized (Resub.class) {
+                if (state != Integer.MIN_VALUE) lastSt = state;
+                if (lastSt == 1 && curIdx >= 0) real++;
+                if (!tOpen) return;
+                long t = tnow();
+                if (t - tAt > TRACE_CAP_MS || t - tAt < 0) {
+                    close("cap", t);
+                    return;
+                }
+                tN++;
+                if (tRg < 0) tRg = t - tAt;
+                if (state != Integer.MIN_VALUE && tStN < ST_MAX && (T_ST.length() == 0 || state != lastAdded)) {
+                    if (T_ST.length() > 0) T_ST.append('>');
+                    T_ST.append(state);
+                    lastAdded = state;
+                    tStN++;
+                }
+                if (lastSt == 1 && curIdx >= 0) {
+                    tCur = t - tAt;
+                    close("cur", t);
+                }
+            }
+        } catch (Throwable t) {
+            // a log line only
+        }
+    }
+
+    private static int lastAdded = -1;
+
+    /** RawLanes.cur, a maneuver update (0x5202) */
+    public static void traceManeuver() {
+        try {
+            if (RawLanes.rgOff()) return;   // 0.7.1 late: the kill switch hud_rgtrace=0
+            synchronized (Resub.class) {
+                if (tOpen && tMan < 0) tMan = tnow() - tAt;
+            }
+        } catch (Throwable t) {
+            // a log line only
+        }
+    }
+
+    /** Evt.end (counted, CarPlay): why the guidance ended, the last route state, the real updates since the end before */
+    public static void traceEnd(String why) {
+        try {
+            if (RawLanes.rgOff()) return;   // 0.7.1 late: the kill switch hud_rgtrace=0
+            synchronized (Resub.class) {
+                long t = tnow();
+                line("EVT cp-rg end why=" + why + " st=" + (lastSt >= 0 ? String.valueOf(lastSt) : "-") + " real=" + real + " trig=" + (tTrig != null ? tTrig : "-")
+                        + " ms=" + (tAt != Long.MIN_VALUE && t - tAt >= 0 ? String.valueOf(t - tAt) : "-"), t);
+                if (tOpen) close("end", t);
+                real = 0;
+                lastSt = -1;
+            }
+        } catch (Throwable t) {
+            // a log line only
+        }
+    }
+
+    private static void close(String why, long t) {
+        tOpen = false;
+        line("EVT cp-rg first trig=" + tTrig + " rg=" + ms(tRg) + " man=" + ms(tMan) + " cur=" + ms(tCur) + " st=" + (T_ST.length() > 0 ? T_ST.toString() : "-")
+                + " n=" + tN + " why=" + why, t);
+    }
+
+    private static String ms(long v) {
+        return v >= 0 ? String.valueOf(v) : "-";
+    }
+
+    private static void line(String l, long t) {
+        try {
+            if (linesAt == Long.MIN_VALUE || t - linesAt < 0 || t - linesAt >= TRACE_WINDOW_MS) {
+                linesAt = t;
+                lines = 0;
+            }
+            if (++lines > TRACE_LINES) return;
+            l = l + " seq=" + Evt.nextSeq() + " pid=" + android.os.Process.myPid();
+            traceLast = l;
+            Log.i(TAG, l);
+        } catch (Throwable x) {
+            // a log line only
+        }
+    }
+
+    /** the version word V<3 digits> of ro.build.product (NQ5.KOR.0000.V040.001.261103 -> V040), read once; "-" when there is none */
+    static String fw() {
+        String f = fwTok;
+        if (f != null) return f;
+        f = "-";
+        try {
+            Object v = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class).invoke(null, "ro.build.product", "");
+            f = fwWord(v == null ? "" : String.valueOf(v));
+        } catch (Throwable t) {
+            f = "-";
+        }
+        fwTok = f;
+        return f;
+    }
+
+    static String fwWord(String p) {
+        if (p == null) return "-";
+        String[] w = p.split("\\.");
+        for (int i = 0; i < w.length; i++) {
+            if (w[i].length() == 4 && w[i].charAt(0) == 'V' && Character.isDigit(w[i].charAt(1)) && Character.isDigit(w[i].charAt(2)) && Character.isDigit(w[i].charAt(3))) return w[i];
+        }
+        return "-";
+    }
+
+    /** tests: forget the trace */
+    static synchronized void traceForget() {
+        tOpen = false;
+        tTrig = null;
+        tAt = Long.MIN_VALUE;
+        lastSt = -1;
+        lastAdded = -1;
+        real = 0;
+        lines = 0;
+        linesAt = Long.MIN_VALUE;
+        traceLast = null;
     }
 
     private static final class Run implements Runnable {

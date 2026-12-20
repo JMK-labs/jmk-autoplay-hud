@@ -265,6 +265,28 @@ public final class AaStepTest {
         Trig.clock += 2000; Out.aaSeenTurn(1, 4, 30, 2);
         Out.end("aa", "release", "cleared", "blank", false);
         yes("a replay (the same numbers within 100 ms) is counted once: turn=2", b.toString().contains("EVT aastep-sum proj=aa n=2 e2=0 e14=0 turn=2 "));
+        // 0.7.1: Leafia's own replay mark (LeafiaTurn.REPLAY): a replay with other numbers, or later than 100 ms, is not counted again
+        final Runnable again = new Runnable() { public void run() { Out.aaSeenTurn(1, 4, 31, 3); } };
+        b = fresh();
+        Out.aaSeenTurn(1, 4, 30, 2);
+        Trig.clock += 500; com.leafia.kr.LeafiaTurn.replay(again);   // other numbers, 500 ms later: the 100 ms rule would count it
+        Trig.clock += 2000; Out.aaSeenTurn(1, 4, 30, 2);
+        Out.end("aa", "release", "cleared", "blank", false);
+        yes("Leafia's replay mark: a replay with other numbers is not counted: turn=2", b.toString().contains("EVT aastep-sum proj=aa n=2 e2=0 e14=0 turn=2 "));
+        b = fresh();
+        P.put(Out.P_LFRPL_OFF, "1");
+        Out.aaSeenTurn(1, 4, 30, 2);
+        Trig.clock += 500; com.leafia.kr.LeafiaTurn.replay(again);
+        Trig.clock += 2000; Out.aaSeenTurn(1, 4, 30, 2);
+        Out.end("aa", "release", "cleared", "blank", false);
+        yes("hud_lfrpl=0 (lfrpl.off=1): the 100 ms rule only, as 0.7.0: turn=3", b.toString().contains("EVT aastep-sum proj=aa n=3 e2=0 e14=0 turn=3 "));
+        P.remove(Out.P_LFRPL_OFF);
+        b = fresh();
+        Out.aaSeenTurn(1, 4, 30, 2);
+        Trig.clock += 500; Out.aaSeenTurn(1, 4, 31, 3);   // the phone's own new call (no mark): counted
+        Out.end("aa", "release", "cleared", "blank", false);
+        yes("no mark: a call with other numbers counts: turn=2", b.toString().contains("EVT aastep-sum proj=aa n=2 e2=0 e14=0 turn=2 "));
+        yes("the mark is read only on its own thread: cleared after the replay", !Out.leafiaReplay());
 
         // ---------------------------------------------------------------- aafp: the units of 1 to 10 km and the resend gap, numbers only
         b = fresh();

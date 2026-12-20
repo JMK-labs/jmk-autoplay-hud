@@ -59,7 +59,11 @@ fi
 # 0.6.3: the menu only writes requests into req/; this service carries them out (checked every second)
 #   req/tbtclear → am broadcast com.jmk.hud.TBT_CLEAR, run/tbtclear "at= ok="; req/test → this build has no test guidance (no test-guide.dex): run/test "state=refused why=nodex", once
 req_tick() {
-    local ok
+    local ok changed=
+    # 0.7.1: MAP's HUD switch each second (MAP 2 s + this 1 s + the apps' 1 s cache), not only in apply_config's 5 s; only while hud_toggle, navi_pri, hud_stockoff or hud_slanes (0.8.0, 6y.3) is on
+    # (USER_FAST, read once per 5 s pass), on the service's first pass, and for one pass after both went off (the clear in any state, at shutdown too, where
+    # apply_config does not run); with both off after that nothing runs here: no flag read or getprop each second
+    [ -z "$USER_FAST" ] || { user_props && log "settings:$changed"; }
     if [ -f "$HUD_REQ/tbtclear" ]; then
         rm -f "$HUD_REQ/tbtclear"
         if am broadcast -a com.jmk.hud.TBT_CLEAR </dev/null >/dev/null 2>&1; then ok=1; else ok=0; fi
@@ -105,10 +109,14 @@ power_down() {
 # 0.6.4: a second start of this service in the same boot (by hand; the mode stays background) leaves a canary that ended in THIS boot ended; an end mark of another boot goes
 if [ -f "$STORE/canary.end" ] && [ "$(cat "$STORE/canary.end" 2>/dev/null)" = "$(boot_token)" ]; then CANARY_DONE=1; log "canary: ended earlier in this boot (not started again)"; else rm -f "$STORE/canary.end"; fi
 case "$STATE" in reboot|active) canary_start ;; esac
-n=0; ev_k=0; PAUSED=
+n=0; ev_k=0; PAUSED=; USER_PREV=1   # USER_PREV=1: the first pass runs user_props each second (a property left from before this start is cleared)
 while [ -f "$STORE/installed" ]; do
     if [ -n "$JMK_HUD_LOOPS" ]; then [ "$JMK_HUD_LOOPS" -gt 0 ] || break; JMK_HUD_LOOPS=$((JMK_HUD_LOOPS - 1)); fi   # tests only: N passes of the loop
-    for s1 in 1 2 3 4 5; do sleep 1; req_tick; done   # 5 s, the requests every second
+    u_now=; { [ "$(flag_get hud_toggle)" = 1 ] || [ "$(flag_get navi_pri)" = 1 ] || [ "$(flag_get hud_stockoff)" = 1 ] || [ "$(flag_get hud_slanes)" = 1 ]; } && u_now=1
+    USER_FAST=$u_now$USER_PREV; USER_PREV=$u_now
+    # 5 s, the requests every second; "installed" is looked at before each tick, so a service left running when the preuninstall takes it
+    # away (then clears the switches) leaves at once and never sets a switch again (break 2: out of the pass and the loop; mksh, toolbox sh)
+    for s1 in 1 2 3 4 5; do sleep 1; [ -f "$STORE/installed" ] || break 2; req_tick; done
     canary_tick
     if power_down; then
         if [ -z "$PAUSED" ]; then PAUSED=1; evt_reader_stop; canary_stop "power=down"; log "power: down (AutoPlay status power=down): log reader stopped, work paused"; fi

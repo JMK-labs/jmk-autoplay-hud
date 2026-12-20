@@ -1,0 +1,29 @@
+[package]
+name = "nport"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Native (no VM) Dalvik odex deodexer and DEX writer for KitKat head units."
+
+# no dependencies: SHA-1, SHA-256, Adler-32, LEB128 and MUTF-8 are small and written here
+
+[features]
+# the build machine's commands (mkrules); never in the binary that goes to the car
+host = []
+
+[lib]
+name = "nport"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nport"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+lto = true
+codegen-units = 1
+strip = true
+overflow-checks = true
+debug = false

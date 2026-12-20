@@ -30,6 +30,9 @@ public final class TbtClear extends BroadcastReceiver {
     public static final String ACTION = "com.jmk.hud.TBT_CLEAR";
     private static final String TAG = "JMKHUD";
     private static TbtClear sOne;
+    /** 0.7.1 (PhoneGate, the HUD switch): the owner class and the application context of register(), for ownerClear() */
+    private static volatile Class<?> sOwner;
+    private static volatile Context sApp;
     private final Class<?> mOwner;
 
     private TbtClear(Class<?> owner) {
@@ -47,6 +50,8 @@ public final class TbtClear extends BroadcastReceiver {
                 if (app == null) {
                     app = context;
                 }
+                sOwner = owner;
+                sApp = app;
                 TbtClear r = new TbtClear(owner);
                 app.registerReceiver(r, new IntentFilter(ACTION), "android.permission.WRITE_SECURE_SETTINGS", null);
                 sOne = r;
@@ -74,6 +79,24 @@ public final class TbtClear extends BroadcastReceiver {
             }
         }
         Log.i(TAG, "TBT_CLEAR: turn-by-turn cleared (" + (live ? "live owner" : "cluster") + ")");
+    }
+
+    /**
+     * 0.7.1 (PhoneGate, the HUD switch turned off): the live owner's own release, as onReceive runs it, but never the NavigationCluster fallback (no live
+     * owner = nothing of this app is on the cluster, and a blank from here could wipe what another source draws). true = a live owner released.
+     */
+    static boolean ownerClear() {
+        Class<?> owner = sOwner;
+        Context app = sApp;
+        if (owner == null || app == null) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(owner.getMethod("jmkClear", Context.class).invoke(null, app));
+        } catch (Throwable t) {
+            Log.w(TAG, "HUD switch: " + owner.getName() + ".jmkClear: " + t);
+            return false;
+        }
     }
 
     /** GPM's releaseGuidance cluster calls (the stock release, DisplayType 8 since 0.1.5). */

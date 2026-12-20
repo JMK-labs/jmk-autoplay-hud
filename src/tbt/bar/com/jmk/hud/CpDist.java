@@ -233,6 +233,22 @@ public final class CpDist {
     }
 
     /**
+     * 0.7.1 late (hud_cpd0, Near): the direct distance just recorded for {@code idx} by {@link #onRouteUpdate} belongs to the previous maneuver (Near holds it):
+     * forgotten, so a later restoration of {@code idx} is not capped by it.
+     */
+    public static synchronized void forgetDirect(int idx) {
+        try {
+            if (idx >= 0 && lastDirectIdx == idx) {
+                lastDirectIdx = -1;
+                lastDirectMeters = -1;
+                lastDirectTotal = -1;
+            }
+            if (idx >= 0 && activeIdx == idx) clearActive();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
      * Resolves a bounded restored maneuver distance when {@code 0x5201} omitted item 10 ({@code meters < 0}).
      * Returns restored meters {@code > 0}, or {@code -1} if restoration is disabled, unavailable, or discarded.
      */

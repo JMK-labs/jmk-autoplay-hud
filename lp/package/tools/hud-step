@@ -16,6 +16,8 @@
 #         (0.6.2: a pack with code families fam/<name>/ ports with the ONE family `PortCheck family` names for <in>; none or two fit = 10)
 #         (strict, --ours the pack's class list) judges the odex; `hud-ask portrec` records the result (AutoPlay's report and canary); ANY failure is exit 10 with the
 #         reason (the app stays stock), nothing written. One report per port result (0 / 10) through the MAP outbox.
+#         0.8.0 nport (server flag hud_nport, default OFF): the native porter tools/nport/nport with the rules tools/nport/rules/<pack> first; its dex goes through the same
+#         zipadd, dexopt and odexcheck; anything short of a checked odex from it = porter.jar as above (nport_try below).
 #   lib / recipes: the .so port is Wireless AutoPlay's (so-port, §5k): `hud-ask port <set> <mode> <name> <in> <out> --work W --tools T [--have <parts>]` writes <out> with the recipes of
 #         tools/recipes2 and its exit is this step's (0 do=written / 10 / 1; no answer: the retry rule, then 1; the lane library: 10). --have <parts> (lib mode, plan and port): the parts
 #         hud-ask named (its plan line part=) for the apps this install's dex porter wrote (/data/nemesis/jmk-autoplay-hud.ports): those parts exist although no profile fits.
@@ -144,18 +146,52 @@ ask() {   # ask <verb> <args>: hud-ask once with the 20 s guard, once more with 
     local verb=$1 t=0 g
     for g in $GUARD1 $GUARD2; do
         t=$((t + 1))
-        case "$verb" in odexcheck) ask_once "$g" "$@" ;; *) ask_once "$g" "$@" --work "$W" --tools "$ASKTOOLS" --ports-dir "$PORTS_DIR" --outbox "$OUTBOX_DIR" ;; esac   # 0.6.3: the port records are this add-on's (AutoPlay >= 1.2.0)   # odexcheck takes exactly its two files and its options
-        if answered "$verb"; then logq "hud-ask $verb set=$SET: exit $ASK_RC (try $t)"; return 0; fi
+        case "$verb" in odexcheck) ask_once "$g" "$@" ;; *) ask_once "$g" "$@" --work "$W" --tools "$ASKTOOLS" --ports-dir "$PORTS_DIR" --outbox "$OUTBOX_DIR" ${BUILDF:+--build} ${BUILDF:+"$BUILDF"} ;; esac   # 0.6.3: the port records are this add-on's (AutoPlay >= 1.2.0)   # odexcheck takes exactly its two files and its options
+        if answered "$verb"; then logq "hud-ask $verb set=$ASKSET: exit $ASK_RC (try $t)"; return 0; fi
         last_line
-        logq "hud-ask $verb set=$SET gave no answer (try $t, guard $g s, exit ${ASK_RC:-none}${LASTLINE:+, last line: $LASTLINE})"
+        logq "hud-ask $verb set=$ASKSET gave no answer (try $t, guard $g s, exit ${ASK_RC:-none}${LASTLINE:+, last line: $LASTLINE})"
     done
     if [ -n "$ASK_RC" ]; then refuse "no answer from hud-ask (Wireless AutoPlay ${LASTLINE:+says: $LASTLINE; }exit $ASK_RC, twice): nothing is built or cached"; fi
     refuse "no answer from hud-ask (Wireless AutoPlay did not finish in $GUARD1 s, nor in $GUARD2 s on the second try): nothing is built or cached"
 }
 
+# 0.7.1 (the judge spec, PROCESS-FLOWS 6x): AutoPlay keeps the judgement table j<n>, this zip carries its build table (tools/p/build: set, judge, v <value> lines).
+# The new path only when ALL hold: the server flag hud_judge=1 (default OFF), read here from its own files as the settings service reads it (flag_get: the test car's
+# flags-override first, then the signed flags list; absent = off). Not from persist.gen5w.hud.judge.on: every preuninstall, an update's too, clears that property and
+# only the new postinstall writes it again, after the LivePatch builds that run this step tools/p/build has its two head
+# lines, and AutoPlay's `hud-ask judges` (>= 1.3.6) answers exit 0 "judges=<ids> build=1" with the build's judge id among them. Then every ask names the judge id in the
+# set's place and carries --build tools/p/build; the reports keep set=$SET (this build's id). Anything else: the set of tools/p/set as before (an older AutoPlay answers
+# judges with exit 1). ONE try with the first guard: the judges question never refuses, it only chooses the path.
+ASKSET=$SET; BUILDF=
+judge_on() {   # 0 when the server flag hud_judge=1: flags-override, then the flags list, the first line that names it decides (lp-settings.sh flag_get's rule)
+    local f l
+    for f in "$R/data/nemesis/jmk-autoplay-hud/flags-override" "$R/data/nemesis/jmk-updates/flags"; do
+        [ -f "$f" ] || continue
+        while IFS= read -r l || [ -n "$l" ]; do case "$l" in hud_judge=1) return 0 ;; hud_judge=0) return 1 ;; esac; done < "$f"
+    done
+    return 1
+}
+judge_path() {
+    local l bset= bj= ids= i
+    judge_on || return 0
+    [ -f "$TOOLS/p/build" ] || { logq "judge: no tools/p/build: set $SET"; return 0; }
+    { read -r l; case "$l" in "set "?*) bset=${l#set } ;; esac; read -r l; case "$l" in "judge j"?*" "?*) bj=${l#judge }; bj=${bj%% *} ;; esac; } < "$TOOLS/p/build"   # "judge j<n> <hash12>": the id; the hash is AutoPlay's join's to check
+    [ "$bset" = "$SET" ] && [ -n "$bj" ] || { logq "judge: the first two lines of tools/p/build are not \"set $SET\" + \"judge j<n> <hash12>\": set $SET"; return 0; }
+    ask_once "$GUARD1" judges
+    last_line
+    [ "$ASK_RC" = 0 ] && case "$LASTLINE" in "judges="*" build=1") true ;; *) false ;; esac || { logq "judge: AutoPlay has no judges answer (exit ${ASK_RC:-none}${LASTLINE:+, $LASTLINE}): set $SET"; return 0; }
+    ids=${LASTLINE#judges=}; ids=${ids% build=1}
+    local IFS=' ,'   # the ids split on commas or spaces (the car has no tr)
+    for i in $ids; do
+        [ "$i" = "$bj" ] && { ASKSET=$bj; BUILDF=$TOOLS/p/build; logq "judge: $bj with tools/p/build (set $SET)"; return 0; }
+    done
+    logq "judge: AutoPlay's judges ($ids) has no $bj: set $SET"
+}
+case "$MODE" in unknown|profile|stale|ports|odex|lib|recipes) judge_path ;; esac
+
 case "$MODE" in
 unknown|profile|stale|ports)
-    ask "$MODE" "$SET"
+    ask "$MODE" "$ASKSET"
     rc=$ASK_RC
     while IFS= read -r l || [ -n "$l" ]; do logq "hud-ask: $l"; done < "$ASKOUT"
     cat "$ASKOUT"
@@ -171,7 +207,7 @@ if [ "$MODE" = lib ] && [ -f "$PORTS" ]; then
     [ -z "$hv" ] || HAVE="--have $hv"
 fi
 [ -z "$HAVE" ] || logq "the dex porter wrote HKMC_GPM in this install: asking with $HAVE"
-ask plan "$SET" "$MODE" "$NAME" "$IN" $HAVE
+ask plan "$ASKSET" "$MODE" "$NAME" "$IN" $HAVE
 rc=$ASK_RC
 A_DELTA=; A_WANT=; A_DEX=; A_APK=; A_RECIPE=; A_DO=; A_PACK=; A_PART=; A_CTX=
 while IFS= read -r l || [ -n "$l" ]; do
@@ -188,6 +224,19 @@ while IFS= read -r l || [ -n "$l" ]; do
         ctx=*) A_CTX=${l#ctx=} ;;   # 0.6.1: hud-ask's "ctx=off" (the server's switch for the context-hunk rule of this pack) runs porter with PORTER_JMK_CTX=0
     esac
 done < "$ASKOUT"
+# port_forget (0.8.0): an odex app whose answer is not port (a pass, the table's build, an answer this version does not know) is not ported in this
+# build, so its .ports line goes: an old line (eng=nport+… above all) must not stay to say "nport's port is mounted" (lp-status nport_off_check would repair at every
+# boot while hud_nport is off). A refusal (rc 1) changes nothing: the install stops and the old outputs stay. port_record rewrites the line when porter_path runs.
+port_forget() {
+    local l t=$PORTS.$$ n=0
+    [ -f "$PORTS" ] || return 0
+    : > "$t" 2>/dev/null || return 0
+    while IFS= read -r l || [ -n "$l" ]; do set -- $l; if [ "$1" = "$NAME" ]; then n=1; else echo "$l" >> "$t"; fi; done < "$PORTS"
+    if [ $n = 0 ]; then rm -f "$t"; return 0; fi
+    mv "$t" "$PORTS" 2>/dev/null && { logq "port record of $NAME removed: not ported in this build (do=${A_DO:-none})"; return 0; }
+    rm -f "$t"; logq "WARNING: the port record of $NAME could not be removed ($PORTS)"
+}
+[ "$MODE" = odex ] && case "$rc:$A_DO" in 1:*|0:port) ;; *) port_forget ;; esac
 case "$rc" in
     10) pass "${A_DO#pass why=}" ;;
     1) refuse "${A_DO#refuse why=}" ;;
@@ -294,8 +343,49 @@ mem_word() {   # this package's own report: " mem=<start>/<min>/<hwm>" when meas
     [ -n "$MEM_START$MEM_MIN$MEM_HWM" ] && echo " mem=${MEM_START:--}/${MEM_MIN:--}/${MEM_HWM:--}"
 }
 lastof() { local l x=; [ -f "$1" ] || { echo; return 0; }; while IFS= read -r l || [ -n "$l" ]; do [ -z "$l" ] || x=$l; done < "$1"; echo "$x"; }
-# the port's record and report (6t; tools/port-report.sh): /data/nemesis/jmk-autoplay-hud.ports keeps one line per app "<App> <rc> <pack> <epoch of the port> <first mounted boot|-> <in md5>
-# <out md5|-> <set>" (the settings service fills the fifth word, lp-status.sh port_mounted); the report goes once per version and key
+# 0.7.1 (one PortCheck VM per app; PROCESS-FLOWS 6t "PortCheck before porter"): each dalvikvm start costs seconds on a slow unit, so the checks before porter (sha256 of porter.jar,
+# deps of <in>, family of a pack with fam/) are asked in ONE start: `PortCheck multi <dir> <verb> <args> -- ...` writes part n's answer line to <dir>/<n>.out and its exit to <dir>/<n>.rc,
+# exactly what that verb alone prints and returns. pc_ask then reads part n as if the verb had run alone, and every check after it is the same text as before.
+# Same guard as each separate call (PC_GUARD = 120 s without cpu time on the car). No usable answer (the VM stopped, an exit or last line other than "porter-check: multi <n> done", a part whose
+# exit or line is not its verb's answer: an older pcheck.jar prints its usage, 2) -> PCM stays empty and pc_ask runs each verb in its own VM as before, said in the log.
+PCM=; PCL=
+PC_GUARD=120; [ -z "$R" ] || PC_GUARD=${JMK_PC_GUARD:-120}   # 120 s without cpu time, as every PortCheck call (dz keeps its literal 120); the Mac tests may shorten it
+pc_multi() {   # pc_multi sha256 <file> -- deps <odex> [-- family <odex> <pack> <App>]  (the parts in this order)
+    local want=1 a i=0 r l v why=
+    PCM=
+    for a in "$@"; do [ "$a" = -- ] && want=$((want + 1)); done
+    rm -rf "$W/pcm" 2>/dev/null
+    if mkdir "$W/pcm" 2>/dev/null; then
+        jvm "$PC_GUARD" "$W/pc.log" "$TOOLS/porter/pcheck.jar" com.jmk.hud.porter.PortCheck multi "$W/pcm" "$@"
+        l=$(lastof "$W/pc.log")
+        if [ -z "$JVM_RC" ]; then why="the VM stopped: $JVM_WHY"
+        elif [ "$JVM_RC" != 0 ] || [ "$l" != "porter-check: multi $want done" ]; then why="exit $JVM_RC: ${l:-no line}"
+        else
+            for v in sha256 deps family; do
+                i=$((i + 1)); [ $i -le $want ] || break
+                r=; { read -r r < "$W/pcm/$i.rc"; } 2>/dev/null; l=$(lastof "$W/pcm/$i.out")
+                case "$v:$r:$l" in
+                    "sha256:0:porter-check: sha256 "?*|"deps:0:porter-check: deps "?*|"family:0:porter-check: family "?*|"family:1:porter-check: FAIL family"*) ;;
+                    *) why="part $i ($v) answered exit ${r:-none}: ${l:-no line}"; break ;;
+                esac
+            done
+        fi
+    else why="no folder for its answers"; fi
+    a=; [ $want -lt 3 ] || a=", family"
+    if [ -z "$why" ]; then PCM=1; logq "PortCheck multi: $want checks (sha256, deps$a) from one VM"; return 0; fi
+    say "PortCheck multi gave no usable answer ($why): the checks run one by one, each in its own VM"
+    return 1
+}
+pc_ask() {   # pc_ask <part> <verb> <args>: PCL = the verb's answer line, JVM_RC = its exit (empty = the VM stopped at the guard): pc_multi's part, else one VM as before
+    local i=$1
+    shift
+    if [ -n "$PCM" ]; then JVM_RC=; { read -r JVM_RC < "$W/pcm/$i.rc"; } 2>/dev/null; PCL=$(lastof "$W/pcm/$i.out"); return 0; fi
+    jvm "$PC_GUARD" "$W/pc.log" "$TOOLS/porter/pcheck.jar" com.jmk.hud.porter.PortCheck "$@"
+    PCL=$(lastof "$W/pc.log")
+}
+# the port's record and report (6t; tools/port-report.sh): /data/nemesis/jmk-autoplay-hud.ports keeps one line per app "<App> <rc> <pack> <epoch of the port> <first mounted boot|n> <in md5>
+# <out md5|-> <set>" (the settings service fills the fifth word, lp-status.sh port_mounted; written "n", not "-", so a 0.7.x that
+# NEMESIS 1.17.4 puts back after a failed update (its port_mounted takes only "-") never reports this line as its own mount); the report goes once per version and key
 PR_ROOT=$R
 if [ -f "$TOOLS/port-report.sh" ]; then . "$TOOLS/port-report.sh"; else port_send() { logq "no tools/port-report.sh: report $2 not sent"; }; port_app() { echo other; }; port_in8() { echo none; }; fi
 PORTS=$R/data/nemesis/jmk-autoplay-hud.ports
@@ -305,14 +395,14 @@ port_record() {   # port_record <rc> <out md5|->
     in=$(md5of "$IN"); [ -n "$in" ] || in=none
     : > "$t" 2>/dev/null || return 0
     [ -f "$PORTS" ] && while IFS= read -r l || [ -n "$l" ]; do set -- $l; [ "$1" = "$NAME" ] || echo "$l" >> "$t"; done < "$PORTS"
-    echo "$NAME $rc $A_PACK $(date +%s 2>/dev/null) - $in $o $SET ${A_PART:--} $MODEW $(prov) $(provk)" >> "$t"   # 0.6.2: + the mode word and the provenance (the mounted report repeats them)
+    echo "$NAME $rc $A_PACK $(date +%s 2>/dev/null) n $in $o $SET ${A_PART:--} $MODEW $(prov) $(provk)" >> "$t"   # 0.6.2: + the mode word and the provenance (the mounted report repeats them)
     mv "$t" "$PORTS" 2>/dev/null || { rm -f "$t"; logq "WARNING: the port record of $NAME could not be written ($PORTS)"; }   # 0.6.4: never silent
 }
 port_report() {   # port_report <rc> <out md5|-> [why]
     local in key d
     in=$(md5of "$IN"); [ -n "$in" ] || in=none
     key=port-$(port_app "$NAME")-$1-$(port_in8 "$in")
-    d="app=$NAME pack=$A_PACK rc=$1 in=$in out=$2 set=$SET mode=$MODEW $(prov) sw=on $(provk)${3:+ why=$3}$(mem_word)"
+    d="app=$NAME pack=$A_PACK rc=$1 in=$in out=$2 set=$SET mode=$MODEW $(prov) sw=on $(provk)${NPORT_WORD:+ $NPORT_WORD}${3:+ why=$3}$(mem_word)"
     port_send "$(pkg_ver)" "$key" "$d"
     logq "report install: $key ($d)"
 }
@@ -342,7 +432,7 @@ portrec() {   # portrec <rc> [why]: AutoPlay's record of the port (its log line,
     # 0.6.4 (AutoPlay >= 1.2.4): a made result names the odex that odexcheck passed; AutoPlay measures the code inside it (code=) for its boot check, since --out is the code
     # BEFORE dexopt and dexopt rewrites it (the boot check compares the mounted odex: "mounted, but not the marked result" on every port before this)
     local res=; [ "$rc" = 0 ] && [ -s "$OUT" ] && res=$OUT
-    if ( refuse() { exit 1; }; ask portrec "$SET" "$NAME" "$rc" $a --engine "$P_ENG" --odex "$IN" --mode "$MODEW $(prov)" ${why:+--why "$why"} ${res:+--result "$res"} ) >/dev/null 2>&1; then logq "portrec $NAME $rc: recorded by Wireless AutoPlay"; else logq "portrec $NAME $rc: no answer from Wireless AutoPlay: this package reports it"; port_report "$rc" "$COUT" "$why"; fi
+    if ( refuse() { exit 1; }; ask portrec "$ASKSET" "$NAME" "$rc" $a --engine "$P_ENG" --odex "$IN" --mode "$MODEW $(prov)${NPORT_WORD:+ $NPORT_WORD}" ${why:+--why "$why"} ${res:+--result "$res"} ) >/dev/null 2>&1; then logq "portrec $NAME $rc: recorded by Wireless AutoPlay"; else logq "portrec $NAME $rc: no answer from Wireless AutoPlay: this package reports it"; port_report "$rc" "$COUT" "$why"; fi
 }
 # odex_check <pack dir>: hud-ask odexcheck of $OUT against the stock $IN (strict; our uses-library classes from $W/unverified.txt); ASK_RC and LASTLINE as ask leaves them
 odex_check() {
@@ -351,38 +441,164 @@ odex_check() {
     while IFS= read -r l || [ -n "$l" ]; do logq "hud-ask: $l"; done < "$ASKOUT"
 }
 # keep_words: every input that decides a port result, on one line. The set id is not one (a new set with the same pack is the same port); an unread word ("-") is never kept or used.
-keep_words() { echo "v$KEEP_V in=$(md5of "$IN") apk=$(md5of "$A_APK") pack=$A_PACK sha=$P_KEY fam=$FAMW ctx=$PJCTX eng=$P_ENG deps=$P_DEPS"; }
-keep_known() { [ "$P_KEY" != - ] && [ "$P_ENG" != - ] && [ "$P_DEPS" != - ] && [ -n "$P_KEY$P_ENG$P_DEPS" ]; }
+# 0.8.0: two slots that never touch each other. KSLOT empty = porter.jar's (keep/<App>.key + .odex, its words as before, byte for byte);
+# KSLOT=nport = nport's (keep/nport/<App>.key + .odex): its eng word is KENG = nport:<nport.sha256 8 hex>:<md5 of each rules file of the pack, in name order>, known before nport
+# runs, and its key's second line adds eng=<P_ENG of that run> (nport+<rules 8>:<binary 8>, for the .ports line and portrec). KTAG / KRUN only change the log words of the slot.
+KSLOT=; KENG=; KTAG=; KRUN="the porter"
+keep_words() { echo "v$KEEP_V in=$(md5of "$IN") apk=$(md5of "$A_APK") pack=$A_PACK sha=$P_KEY fam=$FAMW ctx=$PJCTX eng=${KENG:-$P_ENG} deps=$P_DEPS"; }
+keep_known() { [ "$P_KEY" != - ] && [ "${KENG:-$P_ENG}" != - ] && [ "$P_DEPS" != - ] && [ -n "$P_KEY${KENG:-$P_ENG}$P_DEPS" ]; }
 # keep_try <pack dir>: after portok said yes. 0 = $OUT is the kept result and odexcheck passed it now (COUT and MODEW from the key); 1 = port as before (a kept file that fails goes)
 keep_try() {
-    local k=$KEEP_DIR/$NAME.key o=$KEEP_DIR/$NAME.odex words kw kl x kodex= kcode= kmode=
+    local d=$KEEP_DIR${KSLOT:+/$KSLOT} words kw kl x kodex= kcode= kmode= keng=
+    local k=$d/$NAME.key o=$d/$NAME.odex
     [ -f "$k" ] && [ -f "$o" ] || return 1
-    keep_known || { say "keep: a word of this port could not be read: $NAME is ported again"; return 1; }
+    keep_known || { say "keep$KTAG: a word of this port could not be read: $NAME is ported again"; return 1; }
     words=$(keep_words)
     { IFS= read -r kw; IFS= read -r kl; } < "$k" 2>/dev/null
-    [ "$kw" = "$words" ] || { say "keep: the kept $NAME was made from other inputs: ported again"; logq "keep: kept [$kw] now [$words]"; return 1; }
-    for x in $kl; do case "$x" in odex=*) kodex=${x#odex=} ;; code=*) kcode=${x#code=} ;; mode=*) kmode=${x#mode=} ;; esac; done
-    case "$kodex:$kcode" in *[!0-9a-f:]*|:*|*:) say "keep: the key of the kept $NAME is not whole: ported again"; rm -f "$k" "$o"; return 1 ;; esac
-    [ ${#kodex} = 32 ] && [ ${#kcode} = 32 ] && [ -n "$kmode" ] || { say "keep: the key of the kept $NAME is not whole: ported again"; rm -f "$k" "$o"; return 1; }
-    [ "$(md5of "$o")" = "$kodex" ] || { say "keep: the kept $NAME.odex is not the file that was kept (md5): ported again"; rm -f "$k" "$o"; return 1; }
+    [ "$kw" = "$words" ] || { say "keep$KTAG: the kept $NAME was made from other inputs: ported again"; logq "keep$KTAG: kept [$kw] now [$words]"; return 1; }
+    for x in $kl; do case "$x" in odex=*) kodex=${x#odex=} ;; code=*) kcode=${x#code=} ;; mode=*) kmode=${x#mode=} ;; eng=*) keng=${x#eng=} ;; esac; done
+    case "$kodex:$kcode" in *[!0-9a-f:]*|:*|*:) say "keep$KTAG: the key of the kept $NAME is not whole: ported again"; rm -f "$k" "$o"; return 1 ;; esac
+    [ ${#kodex} = 32 ] && [ ${#kcode} = 32 ] && [ -n "$kmode" ] || { say "keep$KTAG: the key of the kept $NAME is not whole: ported again"; rm -f "$k" "$o"; return 1; }
+    if [ -n "$KSLOT" ]; then   # nport's slot: the engine word of that run must be there and whole (it becomes P_ENG)
+        case "$keng" in nport+?*) ;; *) keng= ;; esac
+        case "$keng" in ''|*[!A-Za-z0-9._:+,\|-]*) say "keep$KTAG: the key of the kept $NAME is not whole: ported again"; rm -f "$k" "$o"; return 1 ;; esac
+    fi
+    [ "$(md5of "$o")" = "$kodex" ] || { say "keep$KTAG: the kept $NAME.odex is not the file that was kept (md5): ported again"; rm -f "$k" "$o"; return 1; }
     rm -f "$OUT"
-    cat "$o" > "$OUT" 2>/dev/null && [ "$(md5of "$OUT")" = "$kodex" ] || { rm -f "$OUT"; say "keep: the kept $NAME.odex could not be copied: ported again"; return 1; }
+    cat "$o" > "$OUT" 2>/dev/null && [ "$(md5of "$OUT")" = "$kodex" ] || { rm -f "$OUT"; say "keep$KTAG: the kept $NAME.odex could not be copied: ported again"; return 1; }
     odex_check "$1"
-    [ "$ASK_RC" = 0 ] || { rm -f "$OUT" "$k" "$o"; say "keep: the kept $NAME.odex fails the on-car check now (${LASTLINE#odex=miss why=}): ported again"; return 1; }
-    COUT=$kcode; MODEW=$kmode
-    say "keep: $NAME uses its result kept from an earlier install (same stock, apk, pack, family, ctx, porter, deps; odex $kodex): the porter is not run"
+    [ "$ASK_RC" = 0 ] || { rm -f "$OUT" "$k" "$o"; say "keep$KTAG: the kept $NAME.odex fails the on-car check now (${LASTLINE#odex=miss why=}): ported again"; return 1; }
+    COUT=$kcode; MODEW=$kmode; [ -z "$KSLOT" ] || P_ENG=$keng
+    say "keep$KTAG: $NAME uses its result kept from an earlier install (same stock, apk, pack, family, ctx, porter, deps; odex $kodex): $KRUN is not run"
     return 0
 }
 # keep_save: after odexcheck passed a made port. The key goes first and comes back last, both written under a temporary name and moved: a write cut by a power loss leaves no key,
 # or a key whose odex md5 the kept file does not match; keep_try then ports again. A failure here never touches the result: only a WARNING.
 keep_save() {
-    keep_known || { logq "keep: $NAME is not kept (a word could not be read)"; return 0; }
-    mkdir -p "$KEEP_DIR" 2>/dev/null; chmod 0700 "$KEEP_DIR" 2>/dev/null
-    rm -f "$KEEP_DIR/$NAME.key"
-    if cat "$OUT" > "$KEEP_DIR/.$NAME.odex.tmp" 2>/dev/null && mv "$KEEP_DIR/.$NAME.odex.tmp" "$KEEP_DIR/$NAME.odex" 2>/dev/null \
-       && { keep_words; echo "odex=$(md5of "$KEEP_DIR/$NAME.odex") code=$COUT mode=$MODEW"; } > "$KEEP_DIR/.$NAME.key.tmp" 2>/dev/null && sync \
-       && mv "$KEEP_DIR/.$NAME.key.tmp" "$KEEP_DIR/$NAME.key" 2>/dev/null; then logq "keep: $NAME kept for a later install"
-    else rm -f "$KEEP_DIR/.$NAME.odex.tmp" "$KEEP_DIR/.$NAME.key.tmp" "$KEEP_DIR/$NAME.key"; say "WARNING: keep: $NAME could not be kept (a later install ports it again)"; fi
+    local d=$KEEP_DIR${KSLOT:+/$KSLOT}
+    keep_known || { logq "keep$KTAG: $NAME is not kept (a word could not be read)"; return 0; }
+    mkdir -p "$d" 2>/dev/null; chmod 0700 "$KEEP_DIR" "$d" 2>/dev/null
+    rm -f "$d/$NAME.key"
+    if cat "$OUT" > "$d/.$NAME.odex.tmp" 2>/dev/null && mv "$d/.$NAME.odex.tmp" "$d/$NAME.odex" 2>/dev/null \
+       && { keep_words; echo "odex=$(md5of "$d/$NAME.odex") code=$COUT mode=$MODEW${KSLOT:+ eng=$P_ENG}"; } > "$d/.$NAME.key.tmp" 2>/dev/null && sync \
+       && mv "$d/.$NAME.key.tmp" "$d/$NAME.key" 2>/dev/null; then logq "keep$KTAG: $NAME kept for a later install"
+    else rm -f "$d/.$NAME.odex.tmp" "$d/.$NAME.key.tmp" "$d/$NAME.key"; say "WARNING: keep$KTAG: $NAME could not be kept (a later install ports it again)"; fi
+}
+# 0.8.0 nport (PROCESS-FLOWS 6t "2c. nport"; design native-dex-porter §10-§11): the native dex porter tools/nport/nport (AGPL source src/nport, sha256 pin tools/nport/nport.sha256,
+# checked here by md5 against tools/nport/nport.md5: the tool shell has only md5) ports <in> with the rule files tools/nport/rules/<pack>/*.jnp (made on the Mac from porter.jar's
+# own result on a held stock; no stock bytes), no VM. ONLY when the server flag hud_nport=1 (default OFF), read from the flags files exactly as judge_on reads hud_judge.
+# OFF: nport_try returns at once, nothing else is read, run or written: the porter path is the one before this, byte for byte (lp/test/hud-step-porter-test.sh "nport OFF gate").
+# ON and no binary / not the pinned build / no rules for the pack / hud-ask ctx=off (the rules carry the porter's ctx-on result): one log line, then porter.jar as before.
+# ON: `nport port <rules dir> <in as <App>.odex> /system/framework <work>/classes.dex <work>/nport.json` (exit 0 = a plain dex 035 + the report; 10 = cannot; 1 = tool error).
+# Its dex takes the porter's own steps after PortCheck dz (porter.jar's .dz is an NDZ1 container of the same kind of dex; nport writes the dex itself): lpatch zipadd, make_odex
+# (the same function, its pass-through turned into a return), odexcheck (strict, the pack's ours.txt); then keep_save / port_record / portrec as a made port with
+# eng=nport+<rules sha256 8 hex>:<binary sha256 8 hex> (keep key, .ports line and portrec --engine: never mixed with porter.jar's results). Any other end (exit != 0, a stall,
+# no dex, zipadd, dexopt or odexcheck failing on its result): "nport: <App> not ported by nport (<why>): porter.jar ports it", its files removed, porter.jar as before -> stock.
+NPORT=$TOOLS/nport/nport
+# the guards (가설: the car is not measured; qemu 12-18: nport's own time at most 1.2 s, the whole qemu run at most 7.1 s):
+# 60 s without cpu time, or 120 s of wall time (was 10 x the first = 600 s): then porter.jar
+NPORT_GUARD=60; [ -z "$R" ] || NPORT_GUARD=${JMK_NPORT_GUARD:-60}
+NPORT_WALL=120; [ -z "$R" ] || NPORT_WALL=${JMK_NPORT_WALL:-120}
+NPORT_SECS=; NPORT_WORD=   # nport_try: nport's seconds, and the report's word nport=<s> (ported) or nport=<s>:<why> (porter.jar after it); none when nport did not run (OFF)
+NPORTED=; BY=
+nport_on() {   # 0 when the server flag hud_nport=1: flags-override, then the flags list, the first line that names it decides (judge_on's rule)
+    local f l
+    for f in "$R/data/nemesis/jmk-autoplay-hud/flags-override" "$R/data/nemesis/jmk-updates/flags"; do
+        [ -f "$f" ] || continue
+        while IFS= read -r l || [ -n "$l" ]; do case "$l" in hud_nport=1) return 0 ;; hud_nport=0) return 1 ;; esac; done < "$f"
+    done
+    return 1
+}
+nport_run() {   # nport_run <args>: NPORT_RC = its exit, empty = stopped at a guard (NPORT_WHY says which: seconds without cpu time, or the fence of wall time)
+    local pid n=0 idle=0 c last=
+    NPORT_RC=; NPORT_WHY=
+    "$NPORT" "$@" > "$W/nport.log" 2>&1 < /dev/null &
+    pid=$!; JPID=$pid
+    while kill -0 "$pid" 2>/dev/null && [ $idle -lt $NPORT_GUARD ] && [ $n -lt $NPORT_WALL ]; do
+        sleep 1; n=$((n + 1))
+        c=$(cpu_of "$pid")
+        if [ -n "$c" ] && [ "$c" != "$last" ]; then idle=0; last=$c; else idle=$((idle + 1)); fi
+    done
+    if kill -0 "$pid" 2>/dev/null; then killtree "$pid"; wait "$pid" 2>/dev/null; JPID=; NPORT_WHY="no cpu time for $idle s"; [ $idle -lt $NPORT_GUARD ] && NPORT_WHY="still running after $n s"
+    else wait "$pid"; NPORT_RC=$?; JPID=; fi
+    [ -n "$NPORT_RC" ]
+}
+nport_drop() {   # nport_drop <why>: nothing of nport's stays; porter.jar runs next
+    rm -rf "$W/n" 2>/dev/null; rm -f "$W/classes.dex" "$W/nport.json" "$W/new.apk" "$OUT" 2>/dev/null
+    NCTX=0; NHEAD=0; COUT=-; MODEW=odex
+    local c=other   # the report of porter.jar's port that follows says how long nport took and why it was dropped: nport=<s>:<why>
+    case "$1" in "no work folder"*) c=nowork ;; *"(no cpu time"*) c=nocpu ;; *"(still running"*) c=wall ;; "exit 0 without"*) c=nodex ;; "exit "[0-9]*) c=exit${1#exit } ;;
+        "its output is not a dex") c=notdex ;; "its code could not be put"*) c=zipadd ;; "dexopt did not"*) c=dexopt ;; "it fails the on-car check") c=odexcheck ;; esac
+    case "$c" in *[!a-z0-9]*) c=other ;; esac
+    NPORT_WORD="nport=${NPORT_SECS:--}:$c"
+    logq "nport: $NAME not ported by nport ($1): porter.jar ports it"
+}
+# nport_ready: once per run (NREADY 0 / 1). 0 when nport may run for this pack: the switch on, hud-ask ctx on, the binary there and nport.md5's build, rules for the pack.
+# A "no" logs its one line once (nport_keep_try and nport_try both ask). Sets NRD (the pack's rules), NS8 (nport.sha256's first 8 hex or -) and NKENG (nport's keep slot's eng word).
+NREADY=; NRD=; NS8=-; NKENG=
+nport_ready() {
+    local want= got l
+    [ -z "$NREADY" ] || return $NREADY
+    NREADY=1
+    nport_on || return 1
+    NRD=$TOOLS/nport/rules/$A_PACK
+    [ "$PJCTX" = 1 ] || { logq "nport: hud-ask ctx=off for $A_PACK (the rules are made with the context-hunk rule on): porter.jar ports $NAME"; return 1; }
+    [ -f "$NPORT" ] || { logq "nport: this package has no tools/nport/nport: porter.jar ports $NAME"; return 1; }
+    set -- "$NRD"/*.jnp
+    [ -f "$1" ] || { logq "nport: no rules for pack $A_PACK (tools/nport/rules/$A_PACK): porter.jar ports $NAME"; return 1; }
+    read -r want < "$TOOLS/nport/nport.md5" 2>/dev/null
+    got=$(md5of "$NPORT")
+    [ -n "$want" ] && [ "$got" = "$want" ] || { logq "nport: tools/nport/nport is not the pinned build (md5 ${got:-unread}, nport.md5 ${want:-missing}): porter.jar ports $NAME"; return 1; }
+    read -r NS8 l < "$TOOLS/nport/nport.sha256" 2>/dev/null; while [ ${#NS8} -gt 8 ]; do NS8=${NS8%?}; done; [ ${#NS8} = 8 ] || NS8=-
+    NKENG=-; got=
+    if [ "$NS8" != - ]; then for l in "$NRD"/*.jnp; do want=$(md5of "$l"); [ ${#want} = 32 ] || { got=; break; }; got=$got${got:+,}$want; done; fi
+    [ -z "$got" ] || NKENG=nport:$NS8:$got
+    NREADY=0
+}
+nport_keep_try() {   # nport_keep_try <pack dir>: 0 = $OUT is nport's kept result, checked now (COUT, MODEW, P_ENG, BY set); 1 = not used (nport_try next)
+    nport_ready || return 1
+    [ "$NKENG" != - ] || return 1
+    KSLOT=nport; KENG=$NKENG; KTAG=" (nport)"; KRUN=nport
+    if keep_try "$1"; then KSLOT=; KENG=; KTAG=; KRUN="the porter"; BY=nport; return 0; fi
+    KSLOT=; KENG=; KTAG=; KRUN="the porter"; return 1
+}
+nport_keep_save() {   # after nport's own port passed: kept in nport's slot only (porter.jar's kept result stays as it is)
+    [ "$NKENG" != - ] || { logq "keep (nport): $NAME is not kept (a word could not be read)"; return 0; }
+    KSLOT=nport; KENG=$NKENG; KTAG=" (nport)"; keep_save; KSLOT=; KENG=; KTAG=
+}
+nport_try() {   # nport_try <pack dir>: 0 = $OUT is nport's port, made and checked (COUT, MODEW, P_ENG, BY set); 1 = not used: the porter path as before
+    local pk=$1 rd l t0 t1 r8= s8 why=
+    nport_ready || return 1
+    rd=$NRD; s8=$NS8
+    chmod 0755 "$NPORT" 2>/dev/null
+    rm -rf "$W/n" 2>/dev/null; rm -f "$W/classes.dex" "$W/nport.json" "$W/new.apk"
+    mkdir -p "$W/n" 2>/dev/null && ln -s "$IN" "$W/n/$NAME.odex" 2>/dev/null || { nport_drop "no work folder for it"; return 1; }   # nport takes the app name from the file name
+    t0=$(date +%s 2>/dev/null)
+    nport_run port "$rd" "$W/n/$NAME.odex" "$R/system/framework" "$W/classes.dex" "$W/nport.json"
+    t1=$(date +%s 2>/dev/null)
+    NPORT_SECS=-; case "$t0$t1" in ''|*[!0-9]*) ;; *) NPORT_SECS=$((t1 - t0)) ;; esac   # the seconds of the line below, also when nport is dropped
+    while IFS= read -r l || [ -n "$l" ]; do logq "nport: $l"; done < "$W/nport.log"
+    if [ -z "$NPORT_RC" ]; then why="it did not finish (${NPORT_WHY:-stopped})"
+    elif [ "$NPORT_RC" != 0 ]; then why="exit $NPORT_RC"
+    elif [ ! -s "$W/classes.dex" ] || [ ! -s "$W/nport.json" ]; then why="exit 0 without its dex or report"
+    else l=$(dd if="$W/classes.dex" bs=1 count=3 2>/dev/null); [ "$l" = dex ] || why="its output is not a dex"; fi
+    [ -z "$why" ] || { nport_drop "$why"; return 1; }
+    NCTX=0; NHEAD=0
+    while IFS= read -r l || [ -n "$l" ]; do case "$l" in *'"ctx": '[0-9]*) l=${l#*'"ctx": '}; NCTX=${l%%[!0-9]*} ;; *'"head": '[0-9]*) l=${l#*'"head": '}; NHEAD=${l%%[!0-9]*} ;; *'"rules": "'[0-9a-f]*) r8=${l#*'"rules": "'}; r8=${r8%%[!0-9a-f]*} ;; esac; done < "$W/nport.json"
+    while [ ${#r8} -gt 8 ]; do r8=${r8%?}; done; [ ${#r8} = 8 ] || r8=-
+    "$LPATCH" zipadd "$A_APK" "$W/classes.dex" "$W/new.apk" >/dev/null 2>&1 && [ -s "$W/new.apk" ] || { nport_drop "its code could not be put into $NAME.apk"; return 1; }
+    COUT=$(md5of "$W/classes.dex")
+    ( say() { logq "nport: $1"; }; ppass() { exit 1; }; make_odex porter ) || { nport_drop "dexopt did not make a whole odex of it"; return 1; }
+    ( say() { logq "nport: $1"; }; refuse() { exit 2; }; odex_check "$pk"; [ "$ASK_RC" = 0 ] || { logq "nport: odexcheck: ${LASTLINE#odex=miss why=}"; exit 1; } ) || { nport_drop "it fails the on-car check"; return 1; }
+    ASK_RC=0; BY=nport
+    P_ENG=nport+$r8:$s8; case "$P_ENG" in *[!A-Za-z0-9._:+,\|-]*) P_ENG=- ;; esac
+    MODEW=odex; [ "$NHEAD$NCTX" = 00 ] || MODEW=odex-h$NHEAD-c$NCTX
+    [ "$FAMW" = base ] || MODEW=$MODEW-f$FAMW
+    rm -rf "$W/n" 2>/dev/null
+    case "$t0$t1" in ''|*[!0-9]*) t0=; t1=- ;; *) t1=$((t1 - t0)) ;; esac
+    say "nport ported $NAME in $t1 s (rules $r8, head-insert $NHEAD, context-hunk $NCTX; no VM)"
+    NPORT_WORD="nport=$NPORT_SECS"
+    return 0
 }
 porter_path() {
     local pk=$TOOLS/porter/packs/$A_PACK pj=$TOOLS/porter/porter.jar pc=$TOOLS/porter/pcheck.jar want l app= t0 t1
@@ -393,7 +609,7 @@ porter_path() {
     refuse() { ppass "$1"; }   # from here every failure, a hud-ask that gives no answer too, is a pass-through
     CIN=$(md5of "$A_DEX"); [ -n "$CIN" ] || CIN=$(md5of "$IN")
     SIG_AT=ask
-    ask portok "$SET" "$NAME" --in "$CIN" --recipe "$A_PACK"
+    ask portok "$ASKSET" "$NAME" --in "$CIN" --recipe "$A_PACK"
     last_line
     while IFS= read -r l || [ -n "$l" ]; do logq "hud-ask: $l"; done < "$ASKOUT"
     # 0.6.7: "running" = another run of this step ports the same app in this boot (AutoPlay's mark): this run writes NO port record and NO portrec, so the other run's
@@ -412,20 +628,22 @@ porter_path() {
     [ -x "$DEXOPT" ] || ppass "dexopt is missing ($DEXOPT)"
     [ -s "$pc" ] || ppass "tools/porter/pcheck.jar is missing"
     read -r want < "$TOOLS/porter/porter.sha256" 2>/dev/null   # the pin is a sha256 (the tool shell has only md5: PortCheck computes it)
-    jvm 120 "$W/pc.log" "$pc" com.jmk.hud.porter.PortCheck sha256 "$pj"
-    l=$(lastof "$W/pc.log"); l=${l#porter-check: sha256 }
+    # 0.7.1: sha256, deps and (a pack with fam/) family from ONE PortCheck VM (pc_multi); no usable answer -> the separate calls as before (pc_ask)
+    if [ -d "$pk/fam" ]; then pc_multi sha256 "$pj" -- deps "$IN" -- family "$IN" "$pk" "$NAME"; else pc_multi sha256 "$pj" -- deps "$IN"; fi
+    pc_ask 1 sha256 "$pj"
+    l=$PCL; l=${l#porter-check: sha256 }
     [ -n "$want" ] && [ "$JVM_RC" = 0 ] && [ "$l" = "$want" ] || ppass "tools/porter/porter.jar is not the pinned build (sha256 ${l:-unread}, porter.sha256 ${want:-missing})"
     l=; read -r _ l t1 < "$TOOLS/porter/porter.id" 2>/dev/null   # "<sha256> nemesis-1.17.3-d154988 patch=3"
     s8=$want; while [ ${#s8} -gt 8 ]; do s8=${s8%?}; done   # the first 8 hex of the pin (no nested quotes: lp-ci's car command scan reads this line cleanly)
     P_ENG=${l:-porter}+p${t1#patch=}:$s8; case "$P_ENG" in *[!A-Za-z0-9._:+,\|-]*) P_ENG=- ;; esac
-    jvm 120 "$W/pc.log" "$pc" com.jmk.hud.porter.PortCheck deps "$IN"
-    l=$(lastof "$W/pc.log"); l=${l#porter-check: deps }
+    pc_ask 2 deps "$IN"
+    l=$PCL; l=${l#porter-check: deps }
     case "$JVM_RC:${#l}:$l" in 0:12:*[!0-9a-f]*) P_DEPS=- ;; 0:12:*) P_DEPS=$l ;; *) P_DEPS=- ;; esac
     # 0.6.2 code families (6t): a pack with fam/<name>/ (V040's renamed Iap2ServerApp) ports with the ONE family whose changed classes this stock has (PortCheck family)
     FAMW=base
     if [ -d "$pk/fam" ]; then
-        jvm 120 "$W/pc.log" "$pc" com.jmk.hud.porter.PortCheck family "$IN" "$pk" "$NAME"
-        l=$(lastof "$W/pc.log")
+        pc_ask 3 family "$IN" "$pk" "$NAME"
+        l=$PCL
         [ "$JVM_RC" = 0 ] || ppass "no code family of pack $A_PACK fits $NAME: ${l#porter-check: }"
         FAMW=${l#porter-check: family }
         case "$FAMW" in base) ;; ''|*/*|.*|*' '*) ppass "PortCheck named no usable family ($l)" ;; *) pk=$pk/fam/$FAMW ;; esac
@@ -441,7 +659,9 @@ porter_path() {
     [ -z "$unv" ] || { IFS=,; for l in $unv; do echo "$l" >> "$W/unverified.txt"; done; IFS=" 	
 "; }
     REUSED=
-    if keep_try "$pk"; then REUSED=1; else
+    # 0.8.0: nport_keep_try and nport_try are nothing at all while hud_nport is off (keep_try is then the first, as before). On: nport's kept result, nport, then porter.jar's
+    # kept result, then porter.jar (the two results are kept apart; neither replaces the other)
+    if nport_keep_try "$pk"; then REUSED=1; NPORTED=1; elif nport_try "$pk"; then NPORTED=1; elif keep_try "$pk"; then REUSED=1; else
         t0=$(date +%s 2>/dev/null)
         MEMF=$PORTS_DIR/porting/$NAME.mem; mkdir -p "${MEMF%/*}" 2>/dev/null || MEMF=   # 0.6.7: the porter's memory (above); no folder = not measured
         jvm "$PORTER_GUARD" "$W/porter.log" "$pj" porter.Main device "$pk" "$NAME" "$IN" "$A_APK" "$W/out.dz" "$W/report.json" "$R/system/framework"
@@ -465,12 +685,12 @@ porter_path() {
         make_odex porter
         # keep-pin-end
     fi
-    [ -n "$REUSED" ] || odex_check "$pk"
+    [ -n "$REUSED$NPORTED" ] || odex_check "$pk"   # nport_try's result passed odexcheck inside it
     [ "$ASK_RC" = 0 ] || { rm -f "$OUT"; ppass "the port of $NAME fails the on-car check: ${LASTLINE#odex=miss why=}"; }
     SIG_AT=done   # 0.6.7: the result is final: a signal from here on changes nothing (one portrec 0)
     chmod 0644 "$OUT" 2>/dev/null
-    say "built $NAME.odex by porter (pack $A_PACK${REUSED:+, the kept result}, odexcheck ok, code $COUT, odex $(md5of "$OUT")) $(prov)"
-    [ -n "$REUSED" ] || keep_save
+    say "built $NAME.odex by ${BY:-porter} (pack $A_PACK${REUSED:+, the kept result}, odexcheck ok, code $COUT, odex $(md5of "$OUT")) $(prov)"
+    if [ -n "$REUSED" ]; then :; elif [ -n "$NPORTED" ]; then nport_keep_save; else keep_save; fi
     port_record 0 "$COUT"; portrec 0
     exit 0
 }
@@ -509,7 +729,7 @@ so_port() {
     say "library port: $NAME (hud-ask: the table has nothing for it)"
     rm -f "$OUT"
     [ $lane = 0 ] || refuse() { rm -f "$OUT"; say "cp lanes: $1"; pass "the lane part stays off"; }   # the lane library never fails the install (6k): no answer is a pass-through
-    ask port "$SET" "$MODE" "$NAME" "$IN" "$OUT" $HAVE --pkg jmk-autoplay-hud --procs "$(procs_of "$NAME")"
+    ask port "$ASKSET" "$MODE" "$NAME" "$IN" "$OUT" $HAVE --pkg jmk-autoplay-hud --procs "$(procs_of "$NAME")"
     rc=$ASK_RC
     while IFS= read -r l || [ -n "$l" ]; do logq "hud-ask: $l"; done < "$ASKOUT"
     last_line

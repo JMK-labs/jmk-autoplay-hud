@@ -361,6 +361,69 @@ public final class CpJunction {
         return new Lane(classifyLane(angles, highlights), isRecommended(status, highlights));
     }
 
+    // ------------------------------------------------------------------------------------------------ 0.7.1 (hud_aape14): lanes from a finished 0xF1 frame
+
+    /**
+     * The cluster's lane arrow image id (0..33) -> its direction class 1..8 (0: not a known id). Ids 1..8 are the plain arrows (the classes themselves); 9..33 are
+     * the slot images of the multi-direction lanes, the inverse of {@code Lanes.SETS} (car-verified 2026-11-05; test/turnsout checks every row against Lanes.SETS).
+     * Kept here because the Android Auto build (HKMC_GPM) ships CpJunction but not Lanes.
+     */
+    static final int[] GLYPH_CLASS = {
+        0, 1, 2, 3, 4, 5, 6, 7, 8,        // 0 none, 1..8 plain
+        1, 5, 6, 7, 8, 7, 8, 1, 4, 3, 2,  // 9 ST, 10 UT, 11 SHL, 12 L, 13 SLL, 14 L, 15 SLL, 16 ST, 17 SHR, 18 R, 19 SLR
+        0, 2, 1, 0, 3, 4, 5, 6, 7, 0, 8,  // 20 -, 21 SLR, 22 ST, 23 -, 24 R, 25 SHR, 26 UT, 27 SHL, 28 L, 29 -, 30 SLL
+        7, 3, 2,                          // 31 L, 32 R, 33 SLR
+    };
+
+    /** the direction class of one lane arrow image id (0: unknown) */
+    static int glyphClass(int id) {
+        return id >= 0 && id < GLYPH_CLASS.length ? GLYPH_CLASS[id] : 0;
+    }
+
+    /**
+     * One lane of a finished 81-byte 0xF1 lane frame: its status byte (2 bits per arrow slot, slot 0 lowest: 0 not drawn, 1 white, 2 blue, 3 grey) and the image ids of its
+     * three slots. The class is {@link #classifyDirClasses} of the drawn slots' directions ({@link #LANE_OTHER} when a drawn slot has an unknown id or none is drawn);
+     * recommended = a drawn slot is blue (the lane the driver must use: the frame's form of iAP2 status 2 with a highlight).
+     */
+    public static Lane laneFromFrame(int status, int id0, int id1, int id2) {
+        int[] ids = { id0 & 0xff, id1 & 0xff, id2 & 0xff };
+        int[] cls = new int[3];
+        boolean rec = false;
+        boolean unknown = false;
+        int n = 0;
+        for (int j = 0; j < 3; j++) {
+            int colour = (status >> (2 * j)) & 3;
+            if (colour == 0) continue;
+            int c = glyphClass(ids[j]);
+            if (c == 0) unknown = true;
+            cls[n++] = c;
+            if (colour == 2) rec = true;
+        }
+        if (unknown || n == 0) return new Lane(LANE_OTHER, rec);
+        int[] used = new int[n];
+        System.arraycopy(cls, 0, used, 0, n);
+        return new Lane(classifyDirClasses(used), rec);
+    }
+
+    /**
+     * The lanes of a finished 0xF1 lane frame (byte 1 = lane count, byte 3 + k = lane k's status, bytes 19 + 3k .. 21 + 3k = its slot ids), or null: no frame, not 0xF1,
+     * shorter than 81 bytes, no lane, or more than {@link #MAX_LANES}.
+     */
+    public static Lane[] lanesFromFrame(byte[] frame) {
+        try {
+            if (frame == null || frame.length < 81 || (frame[0] & 0xff) != 0xf1) return null;
+            int n = frame[1] & 0xff;
+            if (n == 0 || n > MAX_LANES) return null;
+            Lane[] r = new Lane[n];
+            for (int k = 0; k < n; k++) {
+                r[k] = laneFromFrame(frame[3 + k] & 0xff, frame[19 + 3 * k], frame[20 + 3 * k], frame[21 + 3 * k]);
+            }
+            return r;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     /** Returns true if {@code maneuverType} is one of the 8 supported highway/branch maneuver types. */
     public static boolean isSupportedType(int maneuverType) {
         switch (maneuverType) {

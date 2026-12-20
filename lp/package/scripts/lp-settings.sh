@@ -44,7 +44,7 @@ LEAFIA_OTHER_PROPS="persist.leafia.lane.src persist.leafia.lane.hl persist.leafi
 # A missing flag or 1: the property empty (on). This service is the only writer of the two.
 FLAGS=$R/data/nemesis/jmk-updates/flags
 FLAGS_OVERRIDE=$R/data/nemesis/$ID/flags-override
-STEP_PROPS="persist.gen5w.hud.aastep.off persist.gen5w.hud.aastep.n36 persist.gen5w.hud.aablank.off persist.gen5w.hud.aablank.ms persist.gen5w.hud.rulec.off"   # next batch: hud_aablank=0 -> aablank.off=1 (Release keeps the passed turn instead of blanking it: rel=would)
+STEP_PROPS="persist.gen5w.hud.aastep.off persist.gen5w.hud.aastep.n36 persist.gen5w.hud.aablank.off persist.gen5w.hud.aablank.ms persist.gen5w.hud.rulec.off"   # 0.6.7: hud_aablank=0 -> aablank.off=1 (Release keeps the passed turn instead of blanking it: rel=would)
 # 0.6.9: rule C's passed series (Out, h40 oPassed + waitHits fixed) is ON by default; hud_rulec=0 sets rulec.off=1 as remote kill-switch (<=31B KitKat prop name limit).
 flag_get() {   # flag_get <name>: 1 / 0 from the test car's file, else the menu's file, else nothing
     local f l
@@ -54,18 +54,45 @@ flag_get() {   # flag_get <name>: 1 / 0 from the test car's file, else the menu'
     done
     return 0
 }
-# next batch: the blank's wait (Release, why=nostep) from boolean flags (the flags file carries only name=1|0): the first one on wins,
+# 0.7.1: the blank's wait (Release, why=nostep) from boolean flags (the flags file carries only name=1|0): the first one on wins,
 # hud_aablank_wait0 -> 0, hud_aablank_wait500 -> 500, hud_aablank_wait2000 -> 2000, hud_aablank_wait3000 -> 3000; none -> the property empty (Out's own 1000 ms)
-blank_ms() {   # review: decided per file, the test car's own file first (as flag_get), then the menu's; in one file the first preset on wins
-    local f w l
+# flag_first <name:value>...: per file, the test car's own file first (as flag_get): in one file the first name=1 in the order given gives its value. A file
+# that names any of them, =0 or =1, decides (none on there = empty), as in flag_get, where a =0 decides: the test car's hud_ring8=0 is not passed over to the menu's hud_ring8=1.
+flag_first() {
+    local f w l d
     for f in "$FLAGS_OVERRIDE" "$FLAGS"; do
         [ -f "$f" ] || continue
-        for w in 0 500 2000 3000; do
-            while IFS= read -r l || [ -n "$l" ]; do [ "$l" = "hud_aablank_wait$w=1" ] && { echo $w; return 0; }; done < "$f"
+        d=
+        for w in "$@"; do
+            while IFS= read -r l || [ -n "$l" ]; do case "$l" in "${w%:*}=1") echo "${w#*:}"; return 0 ;; "${w%:*}=0") d=1 ;; esac; done < "$f"
         done
+        [ -z "$d" ] || return 0
     done
     return 0
 }
+blank_ms() { flag_first hud_aablank_wait0:0 hud_aablank_wait500:500 hud_aablank_wait2000:2000 hud_aablank_wait3000:3000; }   # review: decided per file (flag_first)
+# 0.7.1 #8 (candidates for one reporting car, judged from the Turn snapshot and a photo): the roundabout near encoding from boolean flags, per file as blank_ms
+# (the test car's own file first): hud_ring8 -> 1 (a: the exit bit), hud_ring8b -> 2 (b: the exit icon), hud_ring8c -> 3 (c: side-street 0xffff); in one file the first on in
+# that order wins; none -> the property empty (off: the near frame as before). TurnsOut.cpNearOut / Turns.ring8.
+ring8_mode() { flag_first hud_ring8:1 hud_ring8b:2 hud_ring8c:3; }
+# 0.8.0 6y.4: the recommended lane's "near", metres, from boolean flags as blank_ms (per file, flag_first, the first on in the
+# order given): between two turns hud_slnear200 / 300 / 400 / 700 / 1000 -> persist.gen5w.hud.slnear (none: StockLanes' 500); when the turn now or the next is an
+# expressway exit or a fork hud_slnearx500 / 700 / 1500 / 2000 -> persist.gen5w.hud.slnearx (none: 1000). A value not 1..5000 counts as the default there.
+slnear_m() { flag_first hud_slnear200:200 hud_slnear300:300 hud_slnear400:400 hud_slnear700:700 hud_slnear1000:1000; }
+slnearx_m() { flag_first hud_slnearx500:500 hud_slnearx700:700 hud_slnearx1500:1500 hud_slnearx2000:2000; }
+# 0.8.1 6y.4: "far", metres from the turn now, beyond which the recommended lane is the turn side's straight lane (가설): in town
+# hud_slfar150 / 200 / 500 / 700 / 1000 -> persist.gen5w.hud.slfar (none: StockLanes' 300); for an expressway exit or a fork hud_slfarx500 / 700 / 1500 / 2000
+# -> persist.gen5w.hud.slfarx (none: 1000). A value not 1..5000 counts as the default there.
+slfar_m() { flag_first hud_slfar150:150 hud_slfar200:200 hud_slfar500:500 hud_slfar700:700 hud_slfar1000:1000; }
+slfarx_m() { flag_first hud_slfarx500:500 hud_slfarx700:700 hud_slfarx1500:1500 hud_slfarx2000:2000; }
+# 0.8.1 6y.4: the stock lane section's own distance against the phone's turn metres, as slfar (가설): the same junction within
+# hud_sldsame20 / 30 / 50 / 60 -> persist.gen5w.hud.sldsame (none: StockLanes' 40), the junction before beyond hud_sldpass50 / 60 / 80 / 100 / 150 -> sldpass
+# (none: 70), the slack at 1 km or more hud_sldkm100 / 200 / 300 -> sldkm (none: 150). hud_sldist=0 -> persist.gen5w.hud.sldist.off=1 (the 0.8.1 rule alone).
+# Several on in one file: the most careful one, by the order below (flag_first): same the smallest, pass the largest, km the largest (fewer straight lanes
+# picked, more room for a distance error; nearer to the switch off). same >= pass (e.g. 60 with 50): StockLanes takes both defaults.
+sldsame_m() { flag_first hud_sldsame20:20 hud_sldsame30:30 hud_sldsame50:50 hud_sldsame60:60; }
+sldpass_m() { flag_first hud_sldpass150:150 hud_sldpass100:100 hud_sldpass80:80 hud_sldpass60:60 hud_sldpass50:50; }
+sldkm_m() { flag_first hud_sldkm300:300 hud_sldkm200:200 hud_sldkm100:100; }
 prop_clear() {   # KitKat setprop "" leaves an empty /data/property/<name> file behind for persist.*: remove it too
     setprop "$1" "" || return 1
     case "$1" in persist.*) rm -f "$R/data/property/$1" 2>/dev/null ;; esac
@@ -75,9 +102,68 @@ prop_clear() {   # KitKat setprop "" leaves an empty /data/property/<name> file 
 # Default-ON kill-switches (=0 sets *.off=1; absent or =1 clears): hud_dipo_fb, hud_dipo_c4, hud_dipo_ur, hud_dipo_au, hud_owner, hud_restore, hud_aastop, hud_wver.
 # Opt-in switches (default OFF; =1 sets *.on=1; absent or =0 clears): hud_f2nul, hud_rfcomm.
 H41_FLAG_PROPS="persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off persist.gen5w.hud.rfcomm.on persist.gen5w.hud.wver.off"
+# 0.7.1: two more default-ON kill-switches (=0 sets *.off=1; absent or =1 clears): hud_grade (#47 the facility near pair, TurnsOut), hud_cpring (types 0 / 3 / 47..50 at a
+# roundabout junction: the roundabout far picture of 0 / 3 (TurnsOut) and the near layout (CpTurn)). Both <= 28 B.
+# 0.7.1 Wave 2: hud_toll (default ON kill-switch: the toll booth picture 178, Facility) and hud_rarea (opt-in, default OFF: the rest-area picture 183, whose exact artwork
+# is not confirmed on a car). Both pictures are also under the user's word switch (turn_word), as the overpass / underpass pictures are.
+# hud_short (opt-in, default OFF until the rule is settled: a road name longer than one HUD line is shortened, Word.shorten).
+# 0.7.1 late: hud_cpd0 (opt-in, default OFF: the previous maneuver's distance is held off a new CarPlay list[0] index, Near).
+# 0.7.1 late: hud_reclr (opt-in, default OFF: a CarPlay route in state 3 / 5 (calculating) gets the far icon 8 and no near layout, TurnsOut).
+# 0.7.1 late: hud_kpdist (opt-in, default OFF: a CarPlay kp-fallback picture without a near layout gives HudList the phone's distance of the update, TurnsOut).
+# hud_v040facts (opt-in, default OFF: LeafiaCpStandard reads the CarPlay maneuver through the stock accessors, CpFields; on the V040 DiPO that turns its CarPlay table rule,
+#   near layouts and cp-turn / cp-desc lines on; on V039 the same values; not seen on a car).
+# hud_aafac (opt-in, default OFF: the facility pictures of Facility on Android Auto too, Word.aaFacilityIcon / TurnsOut.aaFar; not seen on a car).
+# hud_f2ka (opt-in, default OFF: the HUD list frame 0xF2 is sent again at most every 2.5 s while it is shown, HudList; what the HUD does with a repeated frame is not seen on a car).
+# hud_slot3 (opt-in, default OFF: the HUD list frame 0xF2 carries the third picture in byte 4 with count 3, HudList; no stock source writes either, so what a HUD draws is unknown).
+# hud_dist2 (opt-in, default OFF: the HUD distance frame 0x2C carries the next maneuver's metres as point 2, HudList; what a HUD draws there is unknown).
+# 0.7.1 late: hud_relhud (opt-in, default OFF: Release's clear leaves the stock HUD frame record as the stock blank does, so the next same-type frame is not held, Release).
+# 0.7.1 late: hud_rgtrace (default ON kill switch: hud_rgtrace=0 turns the CarPlay route guidance trace off, Resub / RawLanes; the cp-rg log lines only).
+# 0.7.1 late: hud_lfrpl (default ON kill switch: hud_lfrpl=0 -> lfrpl.off=1; Out.aaSeenTurn stops reading Leafia's REPLAY mark, the 100 ms rule only; aastep-sum / aafp counts only).
+# hud_side (opt-in, default OFF: the CarPlay near frame's side-street bits from the junction element angles, TurnsOut.sideOut; the bit layout is a hypothesis, no photo).
+# hud_sstrace (default ON kill switch: hud_sstrace=0 turns off the read-only trace of the stock navigation's own cluster turn frame, NaviTbtTrace; log lines only).
+# hud_aape14 (opt-in, default OFF: the CarPlay PE14 junction picture rule on Android Auto from the lane frames GPM sends, TurnsOut.aaJunction; no AA drive has sent lanes yet).
+T071_FLAG_PROPS="persist.gen5w.hud.grade.off persist.gen5w.hud.cpring.off persist.gen5w.hud.toll.off persist.gen5w.hud.rarea.on persist.gen5w.hud.short.on persist.gen5w.hud.cpd0.on persist.gen5w.hud.reclr.on persist.gen5w.hud.kpdist.on persist.gen5w.hud.aafac.on persist.gen5w.hud.ring8.on persist.gen5w.hud.f2ka.on persist.gen5w.hud.slot3.on persist.gen5w.hud.dist2.on persist.gen5w.hud.relhud.on persist.gen5w.hud.rgtrace.off persist.gen5w.hud.lfrpl.off persist.gen5w.hud.side.on persist.gen5w.hud.sstrace.off persist.gen5w.hud.aape14.on persist.gen5w.hud.v040facts.on persist.gen5w.hud.slnear persist.gen5w.hud.slnearx persist.gen5w.hud.slfar persist.gen5w.hud.slfarx persist.gen5w.hud.sldist.off persist.gen5w.hud.sldsame persist.gen5w.hud.sldpass persist.gen5w.hud.sldkm"
+# 0.7.1: hud_judge (opt-in, default OFF; the judge spec, PROCESS-FLOWS 6x): hud-step takes AutoPlay's judgement table + this zip's tools/p/build instead of the set.
+# No property: hud-step reads the flag from the flags files itself (judge_on), because every preuninstall clears our properties before an update's builds run
+# persist.gen5w.hud.judge.on of the 0.7.1 test builds is in STALE_PROPS (lp-common.sh): cleared, never written.
+# 0.7.1: MAP's HUD switch (agreed with MAP: config key hud_on=0|1, its owner the MAP daemon; server flag hud_toggle, default OFF). Only when hud_toggle=1 AND hud_on=0:
+# persist.gen5w.hud.user.off=1, the one property our output points read ("send no phone guidance to the cluster / HUD"). Anything else (no key, another value, no file,
+# the flag off or absent) clears it = the behaviour of today. This function is its only writer; apply_config (5 s) and the service's 1 s tick both call it.
+# 0.7.1 (PROCESS-FLOWS 6y): MAP's 길안내 우선 (agreed with MAP: config key navi_pri=phone|stock, owner the MAP daemon; server flag navi_pri, default OFF). Only when
+# navi_pri=1 (flag) AND navi_pri=stock (config): persist.gen5w.hud.pri.stock=1, read only by the stock navigation's patch (NaviPri, the one owner of the decision).
+# Anything else clears it = today (the phone's guidance wins). Same one writer, same two callers, cleared by a real uninstall (H41_PROPS).
+# 0.7.1 (PROCESS-FLOWS 6y.2): config key stock_on=0|1 (owner the MAP daemon; server flag hud_stockoff, default OFF). Only when
+# hud_stockoff=1 AND stock_on=0: persist.gen5w.hud.stock.off=1, read only by NaviPri (the stock navigation's guidance is never shown). Anything else clears it = today.
+# 0.8.0 (PROCESS-FLOWS 6y.3): config key slanes_on=0|1 (owner the MAP daemon; server flag hud_slanes, default OFF). Only when
+# hud_slanes=1 AND slanes_on=1: persist.gen5w.hud.slanes.on=1, read only by StockLanes in the Navi pack (the stock lanes, white, while Android Auto guides with no
+# phone lanes). Anything else clears it = today. Same one writer, same two callers, cleared with the others (H41_PROPS).
+# 0.8.0 (PROCESS-FLOWS 6y.4): config key slanes_rec=0|1 (owner the MAP daemon, absent = 0). Only when hud_slanes=1 AND slanes_on=1 AND slanes_rec=1 AND the
+# server's kill switch hud_slrec is not 0: persist.gen5w.hud.slanes.rec=1, read by StockLanes (the blue lane) and SlanesNext in GPM (its two keys). Anything else clears it.
+USER_PROPS="persist.gen5w.hud.user.off persist.gen5w.hud.pri.stock persist.gen5w.hud.stock.off persist.gen5w.hud.slanes.on persist.gen5w.hud.slanes.rec"
+user_props() {   # user_props: user.off from hud_on (only under hud_toggle=1), pri.stock from navi_pri (only under navi_pri=1), stock.off from stock_on (only under hud_stockoff=1), slanes.on from slanes_on (only under hud_slanes=1), slanes.rec from slanes_rec (only under hud_slanes=1, slanes_on=1 and hud_slrec not 0); a change is added to $changed and answered with 0, no change with 1
+    local p want rc=1
+    for p in $USER_PROPS; do
+        want=
+        case "$p" in
+            *.user.off)  [ "$(flag_get hud_toggle)" = 1 ] && [ "$(conf_get hud_on)" = 0 ] && want=1 ;;
+            *.pri.stock) [ "$(flag_get navi_pri)" = 1 ] && [ "$(conf_get navi_pri)" = stock ] && want=1 ;;
+            *.stock.off) [ "$(flag_get hud_stockoff)" = 1 ] && [ "$(conf_get stock_on)" = 0 ] && want=1 ;;
+            *.slanes.on) [ "$(flag_get hud_slanes)" = 1 ] && [ "$(conf_get slanes_on)" = 1 ] && want=1 ;;
+            *.slanes.rec) [ "$(flag_get hud_slanes)" = 1 ] && [ "$(conf_get slanes_on)" = 1 ] && [ "$(conf_get slanes_rec)" = 1 ] && [ "$(flag_get hud_slrec)" != 0 ] && want=1 ;;
+        esac
+        if [ -z "$want" ]; then
+            [ -n "$(getprop "$p")" ] || [ -f "$R/data/property/$p" ] || continue
+            prop_clear "$p" && changed="$changed $p=(cleared)" && rc=0
+        else
+            [ "$(getprop "$p")" = 1 ] && continue
+            setprop "$p" 1 && changed="$changed $p=1" && rc=0
+        fi
+    done
+    return $rc
+}
 step_flags() {   # the properties from the flags (only when they differ); the changed ones are added to $changed
     local p want
-    for p in $STEP_PROPS $H41_FLAG_PROPS; do
+    for p in $STEP_PROPS $H41_FLAG_PROPS $T071_FLAG_PROPS; do
         case "$p" in
             *.rulec.off)   want=$( [ "$(flag_get hud_rulec)" = 0 ] && echo 1 ) ;;
             *.aablank.ms)  want=$(blank_ms) ;;
@@ -94,6 +180,34 @@ step_flags() {   # the properties from the flags (only when they differ); the ch
             *.aastop.off)  want=$( [ "$(flag_get hud_aastop)" = 0 ] && echo 1 ) ;;
             *.rfcomm.on)   want=$( [ "$(flag_get hud_rfcomm)" = 1 ] && echo 1 ) ;;
             *.wver.off)    want=$( [ "$(flag_get hud_wver)" = 0 ] && echo 1 ) ;;
+            *.grade.off)   want=$( [ "$(flag_get hud_grade)" = 0 ] && echo 1 ) ;;
+            *.cpring.off)  want=$( [ "$(flag_get hud_cpring)" = 0 ] && echo 1 ) ;;
+            *.toll.off)    want=$( [ "$(flag_get hud_toll)" = 0 ] && echo 1 ) ;;
+            *.rarea.on)    want=$( [ "$(flag_get hud_rarea)" = 1 ] && echo 1 ) ;;
+            *.short.on)    want=$( [ "$(flag_get hud_short)" = 1 ] && echo 1 ) ;;
+            *.cpd0.on)     want=$( [ "$(flag_get hud_cpd0)" = 1 ] && echo 1 ) ;;
+            *.reclr.on)    want=$( [ "$(flag_get hud_reclr)" = 1 ] && echo 1 ) ;;
+            *.kpdist.on)   want=$( [ "$(flag_get hud_kpdist)" = 1 ] && echo 1 ) ;;
+            *.aafac.on)    want=$( [ "$(flag_get hud_aafac)" = 1 ] && echo 1 ) ;;
+            *.ring8.on)    want=$(ring8_mode) ;;
+            *.f2ka.on)     want=$( [ "$(flag_get hud_f2ka)" = 1 ] && echo 1 ) ;;
+            *.slot3.on)    want=$( [ "$(flag_get hud_slot3)" = 1 ] && echo 1 ) ;;
+            *.dist2.on)    want=$( [ "$(flag_get hud_dist2)" = 1 ] && echo 1 ) ;;
+            *.relhud.on)   want=$( [ "$(flag_get hud_relhud)" = 1 ] && echo 1 ) ;;
+            *.rgtrace.off) want=$( [ "$(flag_get hud_rgtrace)" = 0 ] && echo 1 ) ;;
+            *.lfrpl.off)   want=$( [ "$(flag_get hud_lfrpl)" = 0 ] && echo 1 ) ;;
+            *.side.on)     want=$( [ "$(flag_get hud_side)" = 1 ] && echo 1 ) ;;
+            *.sstrace.off) want=$( [ "$(flag_get hud_sstrace)" = 0 ] && echo 1 ) ;;
+            *.aape14.on)   want=$( [ "$(flag_get hud_aape14)" = 1 ] && echo 1 ) ;;
+            *.v040facts.on)  want=$( [ "$(flag_get hud_v040facts)" = 1 ] && echo 1 ) ;;
+            *.slnear)      want=$(slnear_m) ;;
+            *.slnearx)     want=$(slnearx_m) ;;
+            *.slfar)       want=$(slfar_m) ;;
+            *.slfarx)      want=$(slfarx_m) ;;
+            *.sldist.off)  want=$( [ "$(flag_get hud_sldist)" = 0 ] && echo 1 ) ;;
+            *.sldsame)     want=$(sldsame_m) ;;
+            *.sldpass)     want=$(sldpass_m) ;;
+            *.sldkm)       want=$(sldkm_m) ;;
             *) continue ;;
         esac
         if [ -z "$want" ]; then
@@ -108,7 +222,7 @@ step_flags() {   # the properties from the flags (only when they differ); the ch
 # 0.6.10 (h43): per-feature kill-switches and opt-in switches (all <= 31B KitKat prop name limit).
 # The 10 core switches in H41_FLAG_PROPS are managed by step_flags(); the remaining local switches are not cleared by apply_config;
 # all H41_PROPS (including legacy persist.gen5w.hud.rfcomm.off) are cleared on a real uninstall in leafia_props_clear.
-H41_PROPS="persist.gen5w.hud.distkm.off persist.gen5w.hud.usbe0.off persist.gen5w.hud.nwdpi.off persist.gen5w.hud.aac.off persist.gen5w.hud.rfcomm.off persist.gen5w.hud.callkey.off persist.gen5w.hud.cpturn.off persist.gen5w.hud.cpjunc.off persist.gen5w.hud.junc.off persist.gen5w.hud.cpdist.off $H41_FLAG_PROPS"
+H41_PROPS="persist.gen5w.hud.distkm.off persist.gen5w.hud.usbe0.off persist.gen5w.hud.nwdpi.off persist.gen5w.hud.aac.off persist.gen5w.hud.rfcomm.off persist.gen5w.hud.callkey.off persist.gen5w.hud.cpturn.off persist.gen5w.hud.cpjunc.off persist.gen5w.hud.junc.off persist.gen5w.hud.cpdist.off $H41_FLAG_PROPS $T071_FLAG_PROPS $USER_PROPS"
 LEAFIA_PROPS="persist.leafia.log persist.leafia.lane.log persist.leafia.lane.dist persist.leafia.cp.lanes persist.leafia.cp.keepbt persist.gen5w.hud.ar.dist persist.gen5w.hud.ar.speed persist.gen5w.hud.ar.low.kmh persist.gen5w.hud.ar.low.m persist.gen5w.hud.ar.high.kmh persist.gen5w.hud.ar.high.m persist.gen5w.hud.word.on $LEAFIA_OTHER_PROPS $STEP_PROPS $H41_PROPS"
 conf_get() {
     local l
@@ -123,7 +237,7 @@ CONF_SIG=
 apply_config() {   # apply_config <profile> [force] (the keys are KNOB_KEYS): when the config changed (or force), each knob's switch set to its value (only when it differs)
     local sig= l k want p f changed=
     if [ -f "$CONF" ]; then while IFS= read -r l || [ -n "$l" ]; do sig="$sig|$l"; done < "$CONF"; else sig=none; fi
-    for f in "$FLAGS_OVERRIDE" "$FLAGS"; do [ -f "$f" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in hud_aastep*|hud_aablank*|hud_rulec*|hud_dipo_fb*|hud_dipo_c4*|hud_dipo_ur*|hud_dipo_au*|hud_f2nul*|hud_owner*|hud_restore*|hud_aastop*|hud_rfcomm*|hud_wver*) sig="$sig|$f:$l" ;; esac; done < "$f"; done   # the flags too
+    for f in "$FLAGS_OVERRIDE" "$FLAGS"; do [ -f "$f" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in hud_aastep*|hud_aablank*|hud_rulec*|hud_dipo_fb*|hud_dipo_c4*|hud_dipo_ur*|hud_dipo_au*|hud_f2nul*|hud_owner*|hud_restore*|hud_aastop*|hud_rfcomm*|hud_wver*|hud_grade*|hud_cpring*|hud_toll*|hud_rarea*|hud_short*|hud_toggle*|hud_cpd0*|hud_reclr*|hud_kpdist*|navi_pri*|hud_aafac*|hud_ring8*|hud_f2ka*|hud_slot3*|hud_dist2*|hud_relhud*|hud_rgtrace*|hud_lfrpl*|hud_side*|hud_sstrace*|hud_aape14*|hud_v040facts*|hud_slrec*|hud_slnear*|hud_slfar*|hud_sld*|hud_slanes*|hud_stockoff*) sig="$sig|$f:$l" ;; esac; done < "$f"; done   # the flags too
     [ "$2" = force ] || [ "$sig" != "$CONF_SIG" ] || return 0
     CONF_SIG=$sig
     for k in $(knob_keys "$1"); do
@@ -143,6 +257,7 @@ apply_config() {   # apply_config <profile> [force] (the keys are KNOB_KEYS): wh
         prop_clear "$p" && changed="$changed $p=(cleared)"
     done
     step_flags
+    user_props
     [ -n "$changed" ] && log "settings:$changed"
     return 0
 }

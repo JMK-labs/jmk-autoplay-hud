@@ -115,7 +115,7 @@ store_remove() {   # 0.6.4 (uninstall parity): a real uninstall, after the servi
 # Kept: our current state (STORE status/boot/installed/evt/guide/stopped, .log, .reported, .ports, .wanted, livepatch-*.log; a real uninstall removes STORE, .ports, .wanted: store_remove), the menu's config, the stock copies
 # (backups/<id>, backups/<id>.stock: the restore's evidence) and the lane logs the ported code still writes. Only reached after the install gate let us in, i.e. no legacy
 # output of ours is left in /system (gate_hud_unknown / leftover restore), so the legacy records have nothing left to put back.
-STALE_PROPS="persist.gen5w.hud.aa.buf persist.gen5w.hud.facility.pic"   # written by older settings bridges, read by nothing now
+STALE_PROPS="persist.gen5w.hud.aa.buf persist.gen5w.hud.facility.pic persist.gen5w.hud.judge.on"   # written by older settings bridges (judge.on: 0.7.1 test builds), read by nothing now
 leftovers_clean() {
     local f a n=0 d c
     # the legacy (file-swapping, 0.1.x-0.2.x) records and build folders

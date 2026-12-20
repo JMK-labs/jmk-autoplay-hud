@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""The native dex porter nport in the HUD package (PROCESS-FLOWS 6t "2c. nport"; AGPL-3.0, see LICENSE).
+
+    python3 lp/nport/sync-nport.py [--arm <nport-arm>] [--rules <rules root>] [--no-repro]
+    python3 lp/nport/sync-nport.py --check            # the package's nport files agree with each other and with tools/nport (lp/test/nport-pkg-test.sh)
+
+The crate lives in <top>/tools/nport (shared by the HUD, split and .so porters); the HUD zip must carry the source of every binary it ships, and the source list
+(lp/build_lp_package.py TOP_FILES, counted by the release audit) covers apps/jmk-autoplay-hud/src only. So this script:
+  1. copies the files that build the car's binary (BUILD_FILES: Cargo.toml, Cargo.lock, .cargo/config.toml, Dockerfile, build.sh, LICENSES-crates.txt, src/*) from tools/nport
+     to src/nport (tests, the gate and the interface notes stay in tools/nport: not needed to build, and not public text) and writes their names into TOP_FILES between the
+     "# nport-src-start" / "# nport-src-end" lines;
+  2. rebuilds the ARMv7 binary from src/nport in Docker (src/nport/build.sh: the pinned image, --locked --offline, fixed paths) unless --no-repro, and refuses an --arm binary
+     whose sha256 differs from that rebuild (same source -> same bytes);
+  3. writes lp/package/tools/nport/nport, nport.sha256 (THE pin: "<sha256>  nport"; hud-step's eng= word takes its first 8 hex) and nport.md5 (what hud-step checks on the
+     car: the tool shell has only md5);
+  4. copies the rule files <rules>/<pack>/*.jnp of the packs the package carries (tools/porter/packs) to lp/package/tools/nport/rules/<pack>/ and writes rules/INDEX
+     "<sha256> <bytes> <pack>/<file>" (no build names: those stay in the Mac's own index).
+Defaults: --arm ~/.cache/nport-build/out/nport-arm, --rules ~/.cache/nport-test/port/rules (tools/nport/test/port-gate.py make).
+"""
+import hashlib, os, re, shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+LP = Path(__file__).resolve().parent.parent
+HUD = LP.parent
+TOP = HUD.parent.parent
+CRATE = TOP / 'tools' / 'nport'
+SRC = HUD / 'src' / 'nport'
+PKG_N = LP / 'package' / 'tools' / 'nport'
+PACKS = LP / 'package' / 'tools' / 'porter' / 'packs'
+BUILDER = LP / 'build_lp_package.py'
+ARM = 'armv7-unknown-linux-musleabi'
+
+
+def build_files(root):
+    fixed = ['Cargo.toml', 'Cargo.lock', '.cargo/config.toml', 'Dockerfile', 'build.sh', 'LICENSES-crates.txt']
+    srcs = sorted(p.relative_to(root).as_posix() for p in (root / 'src').rglob('*') if p.is_file())
+    return fixed + srcs
+
+
+def sha256(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def is_arm_exec(b):
+    return b[:4] == b'\x7fELF' and b[4] == 1 and b[16] == 2 and b[18] == 40
+
+
+def top_block(files):
+    lines = ['             # nport-src-start (lp/nport/sync-nport.py writes this block: the source of tools/nport/nport, a copy of <top>/tools/nport)\n']
+    for i in range(0, len(files), 3):
+        lines.append('             ' + ' '.join("'src/nport/%s'," % f for f in files[i:i + 3]) + '\n')
+    lines.append('             # nport-src-end\n')
+    return ''.join(lines)
+
+
+def write_top_files(files):
+    text = BUILDER.read_text()
+    m = re.search(r'^ *# nport-src-start.*?^ *# nport-src-end\n', text, re.M | re.S)
+    if not m:
+        raise SystemExit('%s: no "# nport-src-start" / "# nport-src-end" lines in TOP_FILES' % BUILDER)
+    BUILDER.write_text(text[:m.start()] + top_block(files) + text[m.end():])
+
+
+def listed_nport():
+    text = BUILDER.read_text()
+    m = re.search(r'^ *# nport-src-start.*?^ *# nport-src-end\n', text, re.M | re.S)
+    return re.findall(r"'src/nport/([^']+)'", m.group(0)) if m else None
+
+
+def repro(src):
+    """the ARMv7 binary built from <src> in Docker (src/nport/build.sh's image and flags), its bytes"""
+    base = Path.home() / '.cache' / 'nport-build-hud'   # colima mounts only the home folder; never the crate's own cache (another session's builds)
+    base.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=str(base)) as d:   # a fresh cache and target folder: built from nothing
+        work = Path(d) / 'nport'
+        shutil.copytree(src, work)
+        env = dict(os.environ, NPORT_CACHE=d, NPORT_OUT=d + '/out')
+        r = subprocess.run(['bash', str(work / 'build.sh'), 'cargo', 'build', '--locked', '--offline', '--release', '--target', ARM], env=env, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise SystemExit('the Docker build of src/nport failed: ' + (r.stderr or r.stdout)[-600:])
+        return (Path(d) / 'target' / ARM / 'release' / 'nport').read_bytes()
+
+
+def check():
+    """0 = consistent; prints one line per finding"""
+    bad = []
+    files = build_files(CRATE) if CRATE.is_dir() else None
+    have = listed_nport()
+    if have is None:
+        bad.append('TOP_FILES has no nport-src block')
+    if files is not None:
+        for f in files:
+            a, b = CRATE / f, SRC / f
+            if not b.is_file() or a.read_bytes() != b.read_bytes():
+                bad.append('src/nport/%s is not tools/nport/%s (run lp/nport/sync-nport.py)' % (f, f))
+        extra = sorted(set(build_files(SRC)) - set(files)) if SRC.is_dir() else []
+        bad += ['src/nport/%s is not in tools/nport' % f for f in extra]
+        if have is not None and sorted(have) != sorted(files):
+            bad.append('TOP_FILES nport block %s != the build files %s' % (sorted(have), sorted(files)))
+    binp = PKG_N / 'nport'
+    if binp.exists():
+        b = binp.read_bytes()
+        pin = (PKG_N / 'nport.sha256').read_text().split() if (PKG_N / 'nport.sha256').exists() else ['-']
+        md5 = (PKG_N / 'nport.md5').read_text().split() if (PKG_N / 'nport.md5').exists() else ['-']
+        if not is_arm_exec(b):
+            bad.append('tools/nport/nport is not an ARM executable')
+        if sha256(b) != pin[0]:
+            bad.append('tools/nport/nport sha256 %s != nport.sha256 %s' % (sha256(b), pin[0]))
+        if hashlib.md5(b).hexdigest() != md5[0]:
+            bad.append('tools/nport/nport md5 != nport.md5')
+        idx = PKG_N / 'rules' / 'INDEX'
+        listed = {}
+        for l in (idx.read_text().splitlines() if idx.exists() else []):
+            w = l.split()
+            if len(w) == 3:
+                listed[w[2]] = (w[0], int(w[1]))
+        on_disk = sorted(p.relative_to(PKG_N / 'rules').as_posix() for p in (PKG_N / 'rules').rglob('*.jnp')) if (PKG_N / 'rules').is_dir() else []
+        if sorted(listed) != on_disk:
+            bad.append('rules/INDEX does not name exactly the .jnp files (%d listed, %d there)' % (len(listed), len(on_disk)))
+        for n, (s, sz) in listed.items():
+            p = PKG_N / 'rules' / n
+            if p.exists() and (sha256(p.read_bytes()) != s or p.stat().st_size != sz):
+                bad.append('rules/%s is not its INDEX line' % n)
+    for x in bad:
+        print('FAIL  ' + x)
+    print('nport package: %s' % ('ok' if not bad else '%d finding(s)' % len(bad)))
+    return 1 if bad else 0
+
+
+def main():
+    a = sys.argv[1:]
+    if '-h' in a or '--help' in a or [x for x in a if x.startswith('-') and x not in ('--check', '--arm', '--rules', '--no-repro')]:
+        raise SystemExit(__doc__)
+    if '--check' in a:
+        sys.exit(check())
+    opt = lambda k, d: a[a.index(k) + 1] if k in a else d
+    arm = Path(opt('--arm', str(Path.home() / '.cache' / 'nport-build' / 'out' / 'nport-arm')))
+    rules = Path(opt('--rules', str(Path.home() / '.cache' / 'nport-test' / 'port' / 'rules')))
+    if not CRATE.is_dir():
+        raise SystemExit('no %s (cherry-pick the nport crate first)' % CRATE)
+    files = build_files(CRATE)
+    shutil.rmtree(SRC, ignore_errors=True)
+    for f in files:
+        (SRC / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(CRATE / f, SRC / f)
+    write_top_files(files)
+    print('src/nport: %d files from tools/nport; TOP_FILES block written' % len(files))
+    b = arm.read_bytes()
+    if not is_arm_exec(b):
+        raise SystemExit('%s is not an ARM executable' % arm)
+    if '--no-repro' not in a:
+        r = repro(SRC)
+        if sha256(r) != sha256(b):
+            raise SystemExit('%s (sha256 %s) is not what src/nport builds to (%s): not shipped' % (arm, sha256(b), sha256(r)))
+        print('reproducible: src/nport builds to %s' % sha256(b))
+    PKG_N.mkdir(parents=True, exist_ok=True)
+    (PKG_N / 'nport').write_bytes(b)
+    (PKG_N / 'nport.sha256').write_text('%s  nport\n' % sha256(b))
+    (PKG_N / 'nport.md5').write_text(hashlib.md5(b).hexdigest() + '\n')
+    shutil.rmtree(PKG_N / 'rules', ignore_errors=True)
+    packs = sorted(p.name for p in PACKS.iterdir() if (p / 'jmk.meta').is_file())
+    lines, tot = [], 0
+    for n in packs:
+        for p in sorted((rules / n).glob('*.jnp')) if (rules / n).is_dir() else []:
+            if not re.fullmatch(r'[ab]-[0-9a-f]{12}\.jnp', p.name):
+                raise SystemExit('rule file name %s is not [ab]-<12 hex>.jnp' % p)
+            d = PKG_N / 'rules' / n
+            d.mkdir(parents=True, exist_ok=True)
+            data = p.read_bytes()
+            if data[:4] != b'JNP1':
+                raise SystemExit('%s is not a JNP1 rule file' % p)
+            (d / p.name).write_bytes(data)
+            lines.append('%s %d %s/%s' % (sha256(data), len(data), n, p.name))
+            tot += len(data)
+    (PKG_N / 'rules').mkdir(parents=True, exist_ok=True)
+    (PKG_N / 'rules' / 'INDEX').write_text('\n'.join(lines) + '\n')
+    print('tools/nport/nport %d bytes sha256 %s; %d rule files (%d bytes) for %d packs' % (len(b), sha256(b), len(lines), tot, len(packs)))
+    sys.exit(check())
+
+
+if __name__ == '__main__':
+    main()

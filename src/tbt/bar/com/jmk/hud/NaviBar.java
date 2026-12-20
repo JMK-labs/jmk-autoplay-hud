@@ -373,8 +373,10 @@ public final class NaviBar {
         }
     }
 
-    /** is a phone guiding: Android Auto (GpmManager.isGpmNaviGuidance) or CarPlay (DiPOManager.isDiPOTurnByTurnMode) */
+    /** is a phone guiding: Android Auto (GpmManager.isGpmNaviGuidance) or CarPlay (DiPOManager.isDiPOTurnByTurnMode); never while navi_pri lets
+     *  the stock navigation's guidance be shown (NaviPri.stockWins, PROCESS-FLOWS 6y: then the stock bar stays) */
     static boolean phoneGuiding() {
+        if (NaviPri.stockWins()) return false;
         Context c = BarOut.app();
         if (c == null) return false;
         try {

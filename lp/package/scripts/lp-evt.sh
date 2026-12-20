@@ -8,12 +8,13 @@
 #   EVT cp-desc kind=<underpass|overpass|tunnel|none> [road=<same> app=<token>] type=<0..99> angle=<none|-180..180 in steps of 15> seq=<n> pid=<p>   (0.3.9: the class of the phone's maneuver description, words checked in the app, text never kept; 0.3.10: and of the road name, and the app token; report "cp desc: kinds", lines "kind= road= app= type= angle= n=")
 #   EVT release rel=<would|done> [why=nostep] proj=<cp|aa> m=<0..50> [kmh=<n>] [ms=<n>] [lane=<0|1>] seq=<n> pid=<p>              (0.3.12: the passed-maneuver rule fired: would = switch off, only counted; done = the cluster and HUD were cleared; report "hud release: passed maneuver" with what= proj= n=; 0.3.13: lane=1 lines count the fires that also cleared / would clear a lane picture, CarPlay only)
 #   EVT ar-speed res=<ok|fail> seq=<n> pid=<p>                                              (0.3.4: the speed reader of the near-turn window answered once per process; report "ar window: speed reader", lines "res= n=")
-#   EVT facility pic=<81|82|84|85|87|88|90|91> proj=cp seq=<n> pid=<p>                      (0.3.13: a facility picture (underpass / overpass entry or beside road) went to the cluster; report "hud facility: pictures drawn" with pic= proj= n=)
+#   EVT facility pic=<81|82|84|85|87|88|90|91|178|183> proj=<cp|aa> seq=<n> pid=<p>      (0.3.13; 0.7.1: 178 toll booth, 183 rest area, proj=aa from Android Auto: a facility picture (underpass / overpass entry or beside road) went to the cluster; report "hud facility: pictures drawn" with pic= proj= n=)
 #   EVT vals slot=<a|l|r|s|w|x> got=<0|1> seq=<n> pid=<p>                                    (0.3.17: a value slot of the local JMK service was read at a connection / guidance start: got=1 it was usable; report "hud values: slots read" with slot= got= n=)
 #   EVT aa-end where=<status|release|stop> st=<0..99|-> had=<0|1> seq=<n> pid=<p>           (0.3.4: how an Android Auto guidance ends; report "aa end: events", lines "where= st= had= n=")
 #   EVT aa-conn what=<start|dpi|buf> ...  seq=<n> pid=<p>                                  (0.3.5: the Android Auto connection settings of the HKMC_GPM build; report "aa connection settings":
 #       what=start dpi=<n|-> buf=<0|1>  |  what=dpi val=<n> asked=<n|-> w=<n>  |  what=buf val=<n> asked=<0|1> ch=<n> mode=<n>; lines the same + n=)
 #   EVT cp-resub-first gen=<n> ms=<n> seq=<n> pid=<p>                                        (the first route-guidance message after it; report "cp resub: route guidance", lines "res= n=" and "first= n=")
+#   EVT cp-rg start|first|end ...                                                            (0.7.1 late: the route guidance trace, Resub; not counted, it rides in the ring, carried as "Rg snap:" lines)
 #   EVT text-cmp res=<same|prefix|diff> hl=<n> cl=<n> cap=<0|1> hr=<0|1> cr=<0|1> hb=<0|1> cb=<0|1> [at=<n> sfx=<n> d=<n> dx=<n> ka=<k> kb=<k>] seq=<n> pid=<p>   (0.3.19: the road name of the HUD list frame (h) against the one handed to the cluster (c) in the same step:
 #       same, prefix (the cluster's carries the maneuver word in front) or diff (at = first differing index, sfx = common ending, d = differing places, dx = code distance of the first pair, ka / kb = their kinds); cap = the frame text was cut at 78 bytes; hr / cr = ends in a doubled
 #       block; hb / cb = holds a replacement / control character. Numbers and classes only, never a character; report "hud text compare" with res= cap= rep= bad= n=; the lines themselves ride in the ring and the 제보 files)
@@ -150,11 +151,42 @@ guide_expire() {
 #   <epoch s> <MM-DD HH:MM:SS.mmm> <pid> <message>      only our own messages (the allow-list below: kinds, metres, counts, reason codes; no route text), at most 200 bytes, others are dropped
 # ring.0 is the newer file, ring.1 the older: at 3000 lines ring.0 becomes ring.1 (and at every service start). Both 0644 root. JMK MAP menu 3.0.2 sends them with the 제보.
 RING0=$STORE/ring.0; RING1=$STORE/ring.1; RING_N=0; RING_MAX=3000
+# 0.7.1: the turn snapshot. The 제보 (기록 보내기) carries ring.1 and ring.0, so a long drive pushes the turn lines of an earlier stretch out at the second rotation. At each
+# rotation (and service start) the new ring.0 starts with the last RING_SNAP "Turn: " lines of the file that just became ring.1 (input -> output of a turn, numbers only), as
+# "<epoch> <time> <pid> Turn snap: <the line's own message>" with the line's own time; a snap line counts as a turn line at the next rotation, so the last 20 stay across any
+# number of rotations. The capture report leaves snap lines out (their originals are in the ring). No tail / head on the car: two reads of the file.
+# Next batch: the route guidance trace lines ("EVT cp-rg ", Resub: what came after a restart of the route guidance, and why a CarPlay guidance ended) are carried the same way, the last
+# RG_SNAP of them as "<epoch> <time> <pid> Rg snap: EVT cp-rg ..." (a restart can be minutes before the 기록 보내기); the capture report leaves them out too.
+# 0.7.1: the stock navigation's own trace lines ("Turn: navi ...", hud_sstrace, up to 120 per 5 min) are no turn lines here: they stay in the
+# ring but never take a snapshot slot from the phone's turns.
+RING_SNAP=20
+RG_SNAP=10
+ring_snap() {   # ring_snap <the file that just became the older one>: its last RING_SNAP turn lines and last RG_SNAP trace lines to the start of ring.0
+    local f=$1 l n=0 r=0 i=0 j=0 m
+    [ -f "$f" ] || return 0
+    while IFS= read -r l || [ -n "$l" ]; do case "$l" in *" Turn: navi "*|*" Turn snap: navi "*) ;; *" Turn: "*|*" Turn snap: "*) n=$((n + 1)) ;; *" EVT cp-rg "*|*" Rg snap: "*) r=$((r + 1)) ;; esac; done < "$f"
+    [ $n -gt 0 ] || [ $r -gt 0 ] || return 0
+    while IFS= read -r l || [ -n "$l" ]; do
+        case "$l" in
+            *" Turn: navi "*|*" Turn snap: navi "*) continue ;;
+            *" Turn: "*|*" Turn snap: "*)
+                i=$((i + 1)); [ $i -gt $((n - RING_SNAP)) ] || continue
+                case "$l" in *" Turn snap: "*) m=$l ;; *) m="${l%% Turn: *} Turn snap: ${l#* Turn: }" ;; esac ;;
+            *" EVT cp-rg "*|*" Rg snap: "*)
+                j=$((j + 1)); [ $j -gt $((r - RG_SNAP)) ] || continue
+                case "$l" in *" Rg snap: "*) m=$l ;; *) m="${l%% EVT cp-rg *} Rg snap: EVT cp-rg ${l#* EVT cp-rg }" ;; esac ;;
+            *) continue ;;
+        esac
+        echo "$m" >> "$RING0" 2>/dev/null && RING_N=$((RING_N + 1))
+    done < "$f"
+    return 0
+}
 ring_open() {   # at the service start: the run before is the older file
     mkdir -p "$STORE" 2>/dev/null
     [ -f "$RING0" ] && mv "$RING0" "$RING1" 2>/dev/null
     : > "$RING0" 2>/dev/null && chmod 0644 "$RING0" 2>/dev/null
     RING_N=0
+    ring_snap "$RING1"
 }
 ring_line() {   # ring_line <one logcat line, -v time or -v brief>
     local line=$1 msg pre pid t now
@@ -176,6 +208,7 @@ ring_line() {   # ring_line <one logcat line, -v time or -v brief>
         mv "$RING0" "$RING1" 2>/dev/null
         : > "$RING0" 2>/dev/null && chmod 0644 "$RING0" 2>/dev/null
         RING_N=0
+        ring_snap "$RING1"
     fi
     return 0
 }
@@ -274,6 +307,8 @@ capture_flush() {
             esac
             pid=${r%% *}; msg=${r#* }
             case "$msg" in
+                "Turn snap: "*) continue ;;   # 0.7.1: a copy at the start of a newer ring.0; the original line is in the ring
+                "Rg snap: "*) continue ;;     # 0.7.1 late: the same for the route guidance trace lines
                 "Bar: phone bar"*)   # the phone's bar value: kept when its message changed; the other two lines of a bar change say the same number
                     [ "$msg" = "$lb_ph" ] && continue
                     lb_ph=$msg; bn=${msg#Bar: phone bar }; lbn=${bn%% *}; lbe=$ep ;;
@@ -427,9 +462,9 @@ evt_line() {
             bd=0; [ "$thb" = 1 ] || [ "$tcb" = 1 ] && bd=1
             evt_add "textcmp.$res.$tcap.$rp.$bd" 1
             return 0 ;;
-        facility)   # 0.3.13: the facility pictures drawn, per picture number and phone
-            case "$pic" in 81|82|84|85|87|88|90|91) ;; *) return 0 ;; esac
-            case "$proj" in cp) ;; *) return 0 ;; esac
+        facility)   # 0.3.13: the facility pictures drawn, per picture number and phone (0.7.1: 178 toll booth, 183 rest area, and Android Auto's proj=aa: Word.java sends them)
+            case "$pic" in 81|82|84|85|87|88|90|91|178|183) ;; *) return 0 ;; esac
+            case "$proj" in cp|aa) ;; *) return 0 ;; esac
             evt_add "facility.$pic.$proj" 1
             return 0 ;;
         release)   # 0.3.12: how often the passed-maneuver rule fires (would: switch off, done: switch on), per phone

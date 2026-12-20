@@ -6,6 +6,9 @@ CpTurn, CpJunction, CpNavBridge) onto the already-merged Worker 1/2/4 packs,
 verifies with linkcheck + smali + dex_access_check.py (--fw-all), repacks with
 NEMESIS porter `pack --fp`, updates ours.txt / jmk.meta / jmk/*.ctx / packs/INDEX,
 and verifies `porter device` on stock NEEV V039 and V040 samples.
+
+0.7.1: the HUD switch (PROCESS-FLOWS 6w): PhoneGate + TbtClear are copied into all three packs and
+wire_phone_gate_gpm / wire_phone_gate_dipo add the guards on every phone send our Java does not pass.
 """
 import hashlib
 import os
@@ -103,9 +106,190 @@ def ndz_to_dex(dz_path, dex_path):
     Path(dex_path).write_bytes(dex)
 
 
+# ---------------------------------------------------------------------------------------------- 0.7.1: the HUD switch (PhoneGate, PROCESS-FLOWS 6w)
+# Every send of the phone's guidance that our Java does not pass gets an early way out when com.jmk.hud.PhoneGate says the switch is off. The main send of
+# an update (GPM Out.aaGo, DiPO.bridge TurnsOut.cpFar: Java; DiPO.tbt: the hook below) asks off(), which also clears once; the others ask offNoClear().
+# Each edit expects its lines once (exit otherwise) and is skipped when its label is already there (a pack wired before).
+PG = 'Lcom/jmk/hud/PhoneGate;'
+_REG = re.compile(r'    \.registers (\d+)\n')
+
+
+def _param_regs(sig):
+    """registers the parameters of a .method line take (this included)"""
+    m = re.match(r'\.method ([a-z\- ]*?)[\w$<>]+\((.*?)\)', sig)
+    if not m:
+        raise SystemExit(f'h41_wire: cannot read {sig!r}')
+    n = 0 if ' static ' in f' {m.group(1)} ' else 1
+    for t in re.findall(r'\[*(?:L[^;]+;|[ZBSCIFJD])', m.group(2)):
+        n += 2 if t in ('J', 'D') else 1
+    return n
+
+
+# one PhoneGate guard at a method's head, as pg_head puts it there (_ret, the destination one, the label one), with whatever label the assembler gave it
+_PG_HEAD = re.compile(r'\n*    invoke-static \{[^}\n]*\}, Lcom/jmk/hud/PhoneGate;->\w+\([^)\n]*\)Z\n\n    move-result v0\n\n    if-eqz v0, :(\w+)\n\n'
+                      r'(?:    (?!:)[^\n]*\n\n)*?    :\1\n')
+
+
+def pg_head(text, sig, body, label):
+    """body right after the .registers line of the one method <sig> (needs one local register: v0)"""
+    if text.count(sig + '\n') != 1:
+        raise SystemExit(f'h41_wire: {label}: expected the method once, got {text.count(sig + chr(10))}')
+    i = text.find(sig + '\n')
+    e = text.find('\n.end method', i)
+    m = _REG.search(text, i)
+    if not m or m.start() > e:
+        raise SystemExit(f'h41_wire: {label}: no .registers line')
+    if int(m.group(1)) - _param_regs(sig) < 1:
+        raise SystemExit(f'h41_wire: {label}: no free local register')
+    # (set h46) idempotent. A run starts from the pack the last run made, whose labels the assembler renamed (cond_jmk_pg_* -> cond_a ...),
+    # so a marker label is never there again: before, every run put one more guard at the head (h45 GPM: two in five methods). Every PhoneGate guard already at
+    # the head goes first (any label), then exactly one is put back.
+    rest, n = text[m.end():], 0
+    while True:
+        g = _PG_HEAD.match(rest)
+        if not g:
+            break
+        rest, n = rest[g.end():], n + 1
+    return text[:m.end()] + '\n' + body + rest
+
+
+def pg_body(text, sig):
+    """(start, end) of the one method <sig>"""
+    if text.count(sig + '\n') != 1:
+        raise SystemExit(f'h41_wire: method {sig!r}: expected once, got {text.count(sig + chr(10))}')
+    i = text.find(sig + '\n')
+    return i, text.find('\n.end method', i)
+
+
+def pg_sub(text, pattern, repl, label):
+    """one regex replacement, exactly one match"""
+    n = len(re.findall(pattern, text))
+    if n != 1:
+        raise SystemExit(f'h41_wire: {label}: expected 1 match, got {n}')
+    return re.sub(pattern, repl, text, count=1)
+
+
+def _skip(reg, cond):
+    return (f'    invoke-static {{}}, {PG}->offNoClear()Z\n\n'
+            f'    move-result {reg}\n\n'
+            f'    if-nez {reg}, {cond}\n\n')
+
+
+def _ret(reg, label, ret='return-void'):
+    return (f'    invoke-static {{}}, {PG}->offNoClear()Z\n\n'
+            f'    move-result {reg}\n\n'
+            f'    if-eqz {reg}, :{label}\n\n'
+            f'    {ret}\n\n'
+            f'    :{label}\n')
+
+
+def pg_label_guide(smali_dir, label):
+    """Leafia's remaining-distance label of the phone roles ("aa" / "cp"): off = the label goes off (labelOff), no new value"""
+    gf = Path(smali_dir) / 'com/leafia/kr/LeafiaGuide.smali'
+    gs = gf.read_text(encoding='utf-8')
+    # no marker check (the label never survives the assembler); pg_head is idempotent now
+    gs = pg_head(gs, '.method static label(Lcom/leafia/kr/LeafiaGuide$Label;Ljava/lang/Object;ILjava/lang/String;)V',
+                 f'    invoke-static {{p3}}, {PG}->offFor(Ljava/lang/String;)Z\n\n'
+                 '    move-result v0\n\n'
+                 '    if-eqz v0, :cond_jmk_pg_label\n\n'
+                 '    invoke-static {p0, p1, p3}, Lcom/leafia/kr/LeafiaGuide;->labelOff(Lcom/leafia/kr/LeafiaGuide$Label;Ljava/lang/Object;Ljava/lang/String;)V\n\n'
+                 '    return-void\n\n'
+                 '    :cond_jmk_pg_label\n', label)
+    gf.write_text(gs, encoding='utf-8')
+
+
+def wire_phone_gate_gpm(smali_dir):
+    f = Path(smali_dir) / 'com/google/android/projection/sink/navigation/GpmNaviTBTManager.smali'
+    s = f.read_text(encoding='utf-8')
+    M = 'Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;'
+    if True:   # was "if 'cond_jmk_pg_lanes' not in s" (the label never survives the assembler); pg_head is idempotent now
+        # G2 lanes (ev 0x22): no Leafia lane bookkeeping, no updateLaneInfo; mLaneKey stays (the clear set it to "": the next lane message after "on" sends)
+        s = pg_head(s, '.method private sendLanes(Ljava/lang/String;)V', _ret('v0', 'cond_jmk_pg_lanes'), 'GPM sendLanes PhoneGate')
+        # G3 the destination: not sent, and forgotten (mDestName null) so the first destination message after "on" goes out
+        s = pg_head(s, '.method private sendDestName()V',
+                    f'    invoke-static {{}}, {PG}->offNoClear()Z\n\n'
+                    '    move-result v0\n\n'
+                    '    if-eqz v0, :cond_jmk_pg_dest\n\n'
+                    '    const/4 v0, 0x0\n\n'
+                    f'    iput-object v0, p0, {M}->mDestName:Ljava/lang/String;\n\n'
+                    '    return-void\n\n'
+                    '    :cond_jmk_pg_dest\n', 'GPM sendDestName PhoneGate')
+        # G4 the ahead list (updateTPTurnList)
+        s = pg_head(s, '.method private sendClusterAhead(I)V', _ret('v0', 'cond_jmk_pg_ahead'), 'GPM sendClusterAhead PhoneGate')
+        # G5 trip / remaining (updateTBTSubInfo; its unit tick is scheduled at its end, so the tick stops too and the next onTrip after "on" starts it)
+        s = pg_head(s, '.method public updateTBTSubInfo()V', _ret('v0', 'cond_jmk_pg_sub'), 'GPM updateTBTSubInfo PhoneGate')
+        # G6 the stock destination send of the handler (access$300)
+        s = pg_head(s, '.method private updateTPFlexibleDestinationName(Ljava/lang/String;)V', _ret('v0', 'cond_jmk_pg_fdest'),
+                    'GPM updateTPFlexibleDestinationName PhoneGate')
+        f.write_text(s, encoding='utf-8')
+    # G7 Leafia's rich lanes (LeafiaNavBridge.render -> send by reflection): neither sent nor recorded as sent
+    bf = Path(smali_dir) / 'com/leafia/kr/LeafiaNavBridge.smali'
+    bs = bf.read_text(encoding='utf-8')
+    if 'PhoneGate;->offNoClear' not in bs:
+        i, e = pg_body(bs, '.method static render(Ljava/lang/Object;Lcom/leafia/kr/LeafiaNav$Snapshot;J)Z')
+        body = pg_sub(bs[i:e],
+                      r'(    :cond_\w+\n)(    invoke-static \{v0, v1\}, Lcom/leafia/kr/LeafiaNavBridge;->send\(Ljava/lang/Object;\[B\)V\n\n'
+                      r'    invoke-virtual \{v1\}, Ljava/lang/Object;->clone\(\)Ljava/lang/Object;\n\n'
+                      r'    move-result-object v0\n\n'
+                      r'    check-cast v0, \[B\n\n'
+                      r'    iput-object v0, v6, Lcom/leafia/kr/LeafiaNavBridge\$Output;->sent:\[B\n\n'
+                      r'    (:cond_\w+)\n)',
+                      lambda m: m.group(1) + _skip('v3', m.group(3)) + m.group(2),
+                      'GPM LeafiaNavBridge.render PhoneGate')
+        bf.write_text(bs[:i] + body + bs[e:], encoding='utf-8')
+    # G8 the remaining-distance label
+    pg_label_guide(smali_dir, 'GPM LeafiaGuide.label PhoneGate')
+
+
+U = 'Lcom/daudio/app/dipo/e/u;'
+AK = f'    iget-object v0, p0, {U}->Ak:Lcom/hkmc/cluster/NavigationCluster;\n\n'
+
+
+def wire_phone_gate_dipo(smali_dir, tbt):
+    """DiPO.bridge (tbt=False; the frame is TurnsOut.cpFar's) and DiPO.tbt (tbt=True; the frame gets the off() hook here)"""
+    uf = Path(smali_dir) / 'com/daudio/app/dipo/e/u.smali'
+    us = uf.read_text(encoding='utf-8')
+    if 'PhoneGate;->' in us:
+        return
+    i, e = pg_body(us, '.method private declared-synchronized a(Ljava/lang/Integer;Ljava/lang/Object;)V')
+    body = us[i:e]
+    # D2 the destination (route state 6) and D3 the road name: skipped
+    body = pg_sub(body,
+                  re.escape(AK) + r'    if-eqz v0, (:cond_\w+)\n\n' + re.escape(AK) +
+                  r'    invoke-virtual \{v0, v1\}, Lcom/hkmc/cluster/NavigationCluster;->updateTPFlexibleDestinationName\(',
+                  lambda m: _skip('v0', m.group(1)) + m.group(0), 'DiPO u.a destination PhoneGate')
+    body = pg_sub(body,
+                  re.escape(AK) + r'    invoke-virtual \{v0, v2\}, Lcom/hkmc/cluster/NavigationCluster;->updateTPCrossroadName\(Lcom/hkmc/cluster/NavigationCluster\$CrossroadName;\)V\n\n'
+                  r'    (:cond_\w+)\n',
+                  lambda m: _skip('v0', m.group(1)) + m.group(0), 'DiPO u.a road name PhoneGate')
+    if tbt:
+        # T1 the frame and every send after it (updateTBTInfo, sendHud, sendHudDist, sendTrip, sendAhead): off() drops them and clears once
+        body = pg_sub(body,
+                      r'(    :cond_\w+\n)(' + re.escape(AK) + r'    if-eqz v0, (:cond_\w+)\n\n    if-eqz v1, \3\n)',
+                      lambda m: m.group(1) + f'    invoke-static {{}}, {PG}->off()Z\n\n    move-result v0\n\n    if-nez v0, {m.group(3)}\n\n' + m.group(2),
+                      'DiPO.tbt u.a frame PhoneGate.off')
+    us = us[:i] + body + us[e:]
+    # D4 the lanes: the decode keeps its state (RawLanes / CpNavBridge on the bridge build), the Leafia lane bookkeeping and updateLaneInfo are skipped
+    i, e = pg_body(us, '.method public static applyLanes(Ljava/lang/Object;)V')
+    send = (r'    invoke-virtual \{v0, v2\}, Lcom/hkmc/cluster/NavigationCluster;->updateLaneInfo\(\[B\)V\n' if tbt else
+            r'    invoke-static \{v2, v10, v11, v12, v13\}, Lcom/leafia/kr/LeafiaLane;->cp\(')
+    body = pg_sub(us[i:e], r'(    (:cond_\w+)\n)(' + send + ')',
+                  lambda m: m.group(1) + _ret('v1', 'cond_jmk_pg_lanes') + m.group(3), 'DiPO applyLanes PhoneGate')
+    us = us[:i] + body + us[e:]
+    uf.write_text(us, encoding='utf-8')
+    if not tbt:
+        pg_label_guide(smali_dir, 'DiPO LeafiaGuide.label PhoneGate')
+
+
 def wire_gpm(smali_dir, new_smali_dir):
     copied = copy_smali_classes(new_smali_dir, smali_dir, (
         'MainOwner', 'AaStopCleanup', 'HudF2Nul', 'Out', 'Turns', 'Near', 'CpDist', 'Release', 'AaProto',
+        'TurnsOut', 'Word', 'Facility',   # h44 (HUD 0.7.1): near pair / ring switches, toll / rest area pictures, the long name
+        'HudList',   # h44 (HUD 0.7.1): the 0xF2 keepalive (opt-in hud_f2ka); before 0.7.1 HudList was not copied (its 0.3.21 class came with the older sets)
+        'PhoneGate', 'TbtClear',          # 0.7.1: the HUD switch (6w)
+        'LaneStale',   # 0.7.1 late: LaneStale.u() for Release's clear
+        'CpJunction',  # 0.7.1 (hud_aape14): TurnsOut.aaJunction uses the CarPlay PE14 rule on Android Auto
+        'SlanesNext',  # 0.8.0 6y.4: the turn now and the next for StockLanes' recommended lane (GPM only)
     ))
     print(f'  GPM copied smali: {copied}')
     f = Path(smali_dir) / 'com/google/android/projection/sink/navigation/GpmNaviTBTManager.smali'
@@ -224,6 +408,54 @@ def wire_gpm(smali_dir, new_smali_dir):
             'GPM stop AaStopCleanup',
         )
 
+    # 5b. updateTBTInfo: Release.seenAa(this) in front of Release.seen(cluster): the manager whose own sendHudBlank is the HUD part of Release's clear
+    if 'Release;->seenAa' not in s:
+        s = replace_once(
+            s,
+            '    invoke-static {v0}, Lcom/jmk/hud/Release;->seen(Ljava/lang/Object;)V\n',
+            '    invoke-static {p0}, Lcom/jmk/hud/Release;->seenAa(Ljava/lang/Object;)V\n\n'
+            '    invoke-static {v0}, Lcom/jmk/hud/Release;->seen(Ljava/lang/Object;)V\n',
+            'GPM updateTBTInfo Release.seenAa',
+        )
+
+    # 6a. onStatus(I)V entry (after aaend.py's AaEnd.status): TurnsOut.aaStatus clears the turn picture once at status 3 (rerouting), only with
+    #     persist.gen5w.hud.reclr.on (server flag hud_reclr, opt-in); off: the call returns before touching the manager
+    if 'TurnsOut;->aaStatus' not in s:
+        s = replace_once(
+            s,
+            '    invoke-static {p0, p1}, Lcom/jmk/hud/AaEnd;->status(Ljava/lang/Object;I)V\n',
+            '    invoke-static {p0, p1}, Lcom/jmk/hud/AaEnd;->status(Ljava/lang/Object;I)V\n\n'
+            '    invoke-static {p0, p1}, Lcom/jmk/hud/TurnsOut;->aaStatus(Ljava/lang/Object;I)V\n',
+            'GPM onStatus TurnsOut.aaStatus (hud_reclr)',
+        )
+    #    (HUD 0.8.0 6y.4) right after it: SlanesNext.status(status): anything but ACTIVE (rerouting, inactive) clears the two keys of StockLanes
+    if 'SlanesNext;->status' not in s:
+        s = replace_once(
+            s,
+            '    invoke-static {p0, p1}, Lcom/jmk/hud/TurnsOut;->aaStatus(Ljava/lang/Object;I)V\n',
+            '    invoke-static {p0, p1}, Lcom/jmk/hud/TurnsOut;->aaStatus(Ljava/lang/Object;I)V\n\n'
+            '    invoke-static {p1}, Lcom/jmk/hud/SlanesNext;->status(I)V\n',
+            'GPM onStatus SlanesNext.status',
+        )
+    #    (HUD 0.8.0 6y.4) releaseGuidance entry, right after aaend.py's AaEnd.release: SlanesNext.release() clears the two keys
+    if 'SlanesNext;->release' not in s:
+        s = replace_once(
+            s,
+            '    invoke-static {p0}, Lcom/jmk/hud/AaEnd;->release(Ljava/lang/Object;)V\n',
+            '    invoke-static {p0}, Lcom/jmk/hud/AaEnd;->release(Ljava/lang/Object;)V\n\n'
+            '    invoke-static {}, Lcom/jmk/hud/SlanesNext;->release()V\n',
+            'GPM releaseGuidance SlanesNext.release',
+        )
+    #    (HUD 0.8.0 6y.4) updateTBTInfo, right after LeafiaGuide.aaTbt (the hint's bt = mDisplayType): SlanesNext.cur(this), the turn now (mEvent, mTurnSide, mDisplayType)
+    if 'SlanesNext;->cur' not in s:
+        s = replace_once(
+            s,
+            '    invoke-static {v0, v1, v4, v7}, Lcom/leafia/kr/LeafiaGuide;->aaTbt(Ljava/lang/Object;IFI)V\n',
+            '    invoke-static {v0, v1, v4, v7}, Lcom/leafia/kr/LeafiaGuide;->aaTbt(Ljava/lang/Object;IFI)V\n\n'
+            '    invoke-static {p0}, Lcom/jmk/hud/SlanesNext;->cur(Ljava/lang/Object;)V\n',
+            'GPM updateTBTInfo SlanesNext.cur',
+        )
+
     # 6b. setTurnDisplayType(II)V: hook TurnsOut.aaFar so AA_MERGE (ev=10) LEFT/RIGHT updates far/HUD icon (matching aaNear)
     m_st = '.method private setTurnDisplayType(II)V'
     st_i = s.find(m_st)
@@ -242,6 +474,210 @@ def wire_gpm(smali_dir, new_smali_dir):
                 'GPM setTurnDisplayType TurnsOut.aaFar',
             )
             s = s[:st_i] + st_body2 + s[st_e:]
+
+    # 7. (HUD 0.7.1) the third picture of the HUD list frame (opt-in hud_slot3; HudList.frame gives the frame back as it is when the switch is off)
+    #    sendClusterAhead: where the stock sets mHudNext from ahead entry 0, HudList.aa3 gets the picture of ahead entry 1 (0 when the phone gave none)
+    if 'HudList;->aa3' not in s:
+        s = replace_once(
+            s,
+            '    iput v2, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mHudNext:I\n\n'
+            '    const/4 v2, 0x1\n\n'
+            '    iput v2, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mHudFresh:I\n\n'
+            '    :cond_113\n',
+            '    iput v2, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mHudNext:I\n\n'
+            '    const/4 v2, 0x1\n\n'
+            '    iput v2, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mHudFresh:I\n\n'
+            '    const/4 v1, 0x1\n\n'
+            '    const/4 v5, 0x0\n\n'
+            '    aget v2, v6, v1\n\n'
+            '    if-eqz v2, :cond_jmk_s3\n\n'
+            '    iget-object v2, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mAheadEv:[I\n\n'
+            '    aget v2, v2, v1\n\n'
+            '    iget-object v5, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mAheadSide:[I\n\n'
+            '    aget v5, v5, v1\n\n'
+            '    invoke-direct {p0, v2, v5}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->aheadType(II)I\n\n'
+            '    move-result v5\n\n'
+            '    :cond_jmk_s3\n'
+            '    invoke-static {v5}, Lcom/jmk/hud/HudList;->aa3(I)V\n\n'
+            '    :cond_113\n',
+            'GPM sendClusterAhead HudList.aa3',
+        )
+    #    sendHudList: the frame passes HudList.frame right before HudF2Nul.padFrame
+    if 'HudList;->frame' not in s:
+        s = replace_once(
+            s,
+            '    invoke-static {v3}, Lcom/jmk/hud/Out;->hudSent(Ljava/lang/String;)V\n\n'
+            '    invoke-static {v7}, Lcom/jmk/hud/HudF2Nul;->padFrame([B)[B\n',
+            '    invoke-static {v3}, Lcom/jmk/hud/Out;->hudSent(Ljava/lang/String;)V\n\n'
+            '    invoke-static {v7}, Lcom/jmk/hud/HudList;->frame([B)[B\n\n'
+            '    move-result-object v7\n\n'
+            '    invoke-static {v7}, Lcom/jmk/hud/HudF2Nul;->padFrame([B)[B\n',
+            'GPM sendHudList HudList.frame',
+        )
+
+    # 8. (HUD 0.7.1) the next maneuver's distance as point 2 of the HUD distance frame 0x2C (opt-in hud_dist2; d2u / d2f / d2i give 0 0 0, the frame as it is, when off)
+    #    sendClusterAhead: ahead entry 0's metres (the entry mHudNext comes from) -> HudList.aaNext, next to HudList.aa3
+    if 'HudList;->aaNext' not in s:
+        s = replace_once(
+            s,
+            '    :cond_jmk_s3\n'
+            '    invoke-static {v5}, Lcom/jmk/hud/HudList;->aa3(I)V\n',
+            '    :cond_jmk_s3\n'
+            '    invoke-static {v5}, Lcom/jmk/hud/HudList;->aa3(I)V\n\n'
+            '    const/4 v1, 0x0\n\n'
+            '    iget-object v2, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mAheadMeters:[I\n\n'
+            '    aget v2, v2, v1\n\n'
+            '    invoke-static {v2}, Lcom/jmk/hud/HudList;->aaNext(I)V\n',
+            'GPM sendClusterAhead HudList.aaNext',
+        )
+    #    (HUD 0.8.0 6y.4) right after it: SlanesNext.ahead(this) reads ahead entry 0 (mAheadEv / mAheadSide / mAheadMeters [0]) by name and writes it
+    #    for StockLanes in the Navi pack (nothing unless persist.gen5w.hud.slanes.rec is 1). Registers untouched.
+    if 'SlanesNext;->ahead' not in s:
+        s = replace_once(
+            s,
+            '    invoke-static {v2}, Lcom/jmk/hud/HudList;->aaNext(I)V\n',
+            '    invoke-static {v2}, Lcom/jmk/hud/HudList;->aaNext(I)V\n\n'
+            '    invoke-static {p0}, Lcom/jmk/hud/SlanesNext;->ahead(Ljava/lang/Object;)V\n',
+            'GPM sendClusterAhead SlanesNext.ahead',
+        )
+    #    and where the stock tests ahead entry 0 (v2 = its ok flag, right after :cond_104): SlanesNext.list(ok0); no entry 0 = no next turn: our next value is cleared,
+    #    nothing written, so a next turn of an earlier list is never taken for this one
+    if 'SlanesNext;->list' not in s:
+        s = replace_once(
+            s,
+            '    :cond_104\n'
+            '    const/4 v1, 0x0\n\n'
+            '    aget v2, v6, v1\n\n'
+            '    if-eqz v2, :cond_137\n',
+            '    :cond_104\n'
+            '    const/4 v1, 0x0\n\n'
+            '    aget v2, v6, v1\n\n'
+            '    invoke-static {v2}, Lcom/jmk/hud/SlanesNext;->list(I)V\n\n'
+            '    if-eqz v2, :cond_137\n',
+            'GPM sendClusterAhead SlanesNext.list',
+        )
+    #    the two other ways a list has no next turn: sendClusterAhead's early return when no entry is ok (v2 = the count of ok
+    #    entries) and onAheadEnd with a count of 0 or less (it never calls sendClusterAhead): SlanesNext.list(count) clears our next value there too. Registers untouched.
+    if 'SlanesNext;->list(I)V\n\n    if-nez v2, :cond_19' not in s:
+        s = replace_once(
+            s,
+            '    :cond_16\n'
+            '    if-nez v2, :cond_19\n\n'
+            '    return-void\n',
+            '    :cond_16\n'
+            '    invoke-static {v2}, Lcom/jmk/hud/SlanesNext;->list(I)V\n\n'
+            '    if-nez v2, :cond_19\n\n'
+            '    return-void\n',
+            'GPM sendClusterAhead SlanesNext.list (no ok entry)',
+        )
+    if 'SlanesNext;->list(I)V\n\n    if-lez p1, :cond_9' not in s:
+        s = replace_once(
+            s,
+            '.method public onAheadEnd(I)V\n'
+            '    .registers 4\n\n'
+            '    if-lez p1, :cond_9\n',
+            '.method public onAheadEnd(I)V\n'
+            '    .registers 4\n\n'
+            '    invoke-static {p1}, Lcom/jmk/hud/SlanesNext;->list(I)V\n\n'
+            '    if-lez p1, :cond_9\n',
+            'GPM onAheadEnd SlanesNext.list',
+        )
+    #    sendHudDist: point 2 (v4 v5 v6, the stock 0 0 0) from HudList for point 1's unit v1
+    if 'HudList;->d2u' not in s:
+        s = replace_once(
+            s,
+            '    aget v3, v10, v6\n\n'
+            '    const/4 v5, 0x0\n\n'
+            '    const/4 v6, 0x0\n\n'
+            '    const/4 v7, 0x0\n',
+            '    aget v3, v10, v6\n\n'
+            '    invoke-static {v1}, Lcom/jmk/hud/HudList;->d2u(I)I\n\n'
+            '    move-result v4\n\n'
+            '    invoke-static {}, Lcom/jmk/hud/HudList;->d2f()I\n\n'
+            '    move-result v5\n\n'
+            '    invoke-static {}, Lcom/jmk/hud/HudList;->d2i()I\n\n'
+            '    move-result v6\n\n'
+            '    const/4 v7, 0x0\n',
+            'GPM sendHudDist HudList.d2u',
+        )
+
+    # 9. (HUD 0.7.1) the 0xF2 keepalive without a phone update (opt-in hud_f2ka): onUnitTick, the stock cluster handler's message 8 (every 250 ms while mTripMeters >= 0;
+    #    the thread of updateTBTInfo / sendHudList) asks HudList.kaTick(mHudType); a frame back (switch on, a frame shown, 2500 ms since it went out) goes through
+    #    HudF2Nul.padFrame to the manager's own mClusterService, then HudList.kaSent. A throw is caught here; the tick goes on as the stock one (scheduleUnitTick).
+    if 'HudList;->kaTick' not in s:
+        s = replace_once(
+            s,
+            '.method public onUnitTick()V\n'
+            '    .registers 2\n\n'
+            '    iget v0, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mTripMeters:I\n\n'
+            '    if-ltz v0, :cond_a\n\n'
+            '    invoke-virtual {p0}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->updateTBTSubInfo()V\n\n'
+            '    invoke-direct {p0}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->scheduleUnitTick()V\n\n'
+            '    :cond_a\n',
+            '.method public onUnitTick()V\n'
+            '    .registers 3\n\n'
+            '    iget v0, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mTripMeters:I\n\n'
+            '    if-ltz v0, :cond_a\n\n'
+            '    invoke-virtual {p0}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->updateTBTSubInfo()V\n\n'
+            '    iget v0, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mHudType:I\n\n'
+            '    invoke-static {v0}, Lcom/jmk/hud/HudList;->kaTick(I)[B\n\n'
+            '    move-result-object v0\n\n'
+            '    if-eqz v0, :cond_jmk_ka\n\n'
+            '    :try_start_jmk_ka\n'
+            '    invoke-static {v0}, Lcom/jmk/hud/HudF2Nul;->padFrame([B)[B\n\n'
+            '    move-result-object v0\n\n'
+            '    iget-object v1, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mClusterService:Lcom/hkmc/cluster/NavigationCluster;\n\n'
+            '    if-eqz v1, :cond_jmk_ka\n\n'
+            '    invoke-virtual {v1, v0}, Lcom/hkmc/cluster/NavigationCluster;->updateTPTurnListNew([B)V\n\n'
+            '    invoke-static {}, Lcom/jmk/hud/HudList;->kaSent()V\n'
+            '    :try_end_jmk_ka\n'
+            '    .catch Ljava/lang/Throwable; {:try_start_jmk_ka .. :try_end_jmk_ka} :catch_jmk_ka\n\n'
+            '    goto :cond_jmk_ka\n\n'
+            '    :catch_jmk_ka\n'
+            '    move-exception v0\n\n'
+            '    :cond_jmk_ka\n'
+            '    invoke-direct {p0}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->scheduleUnitTick()V\n\n'
+            '    :cond_a\n',
+            'GPM onUnitTick HudList.kaTick',
+        )
+
+    # 10. (HUD 0.7.1, opt-in hud_aape14) the CarPlay PE14 junction picture rule on Android Auto (PROCESS-FLOWS 6v item 17). Three calls, all static, no stock line changed:
+    #     a. sendLanes, right before its updateLaneInfo (the frame that goes out, after LeafiaLane.aa / aaGate): TurnsOut.aaLanes(frame) keeps its lanes (switch off: none);
+    #     b. updateTBTInfo, after AaStopCleanup.onGuidanceActive (the turn frame went out): TurnsOut.aaJunction(cluster) -> CpJunction.evaluate -> updateCluDataNew_14;
+    #     c. clearHudExtras (sendHudBlank's clear), after its blank 0xF1: TurnsOut.aaJunctionClear(cluster) clears our picture if one is shown.
+    #     Each expects its anchor once inside its method; skipped when the call is already there.
+    if 'TurnsOut;->aaLanes([B)V' not in s:
+        a, e = pg_body(s, '.method private sendLanes(Ljava/lang/String;)V')
+        body = replace_once(
+            s[a:e],
+            '    invoke-virtual {v0, v2}, Lcom/hkmc/cluster/NavigationCluster;->updateLaneInfo([B)V\n',
+            '    invoke-static {v2}, Lcom/jmk/hud/TurnsOut;->aaLanes([B)V\n\n'
+            '    invoke-virtual {v0, v2}, Lcom/hkmc/cluster/NavigationCluster;->updateLaneInfo([B)V\n',
+            'GPM sendLanes TurnsOut.aaLanes',
+        )
+        s = s[:a] + body + s[e:]
+    if 'TurnsOut;->aaJunction(Ljava/lang/Object;)V' not in s:
+        a, e = pg_body(s, '.method private updateTBTInfo()V')
+        body = replace_once(
+            s[a:e],
+            '    invoke-static {p0}, Lcom/jmk/hud/AaStopCleanup;->onGuidanceActive(Ljava/lang/Object;)V\n',
+            '    invoke-static {p0}, Lcom/jmk/hud/AaStopCleanup;->onGuidanceActive(Ljava/lang/Object;)V\n\n'
+            '    invoke-static {v0}, Lcom/jmk/hud/TurnsOut;->aaJunction(Ljava/lang/Object;)V\n',
+            'GPM updateTBTInfo TurnsOut.aaJunction',
+        )
+        s = s[:a] + body + s[e:]
+    if 'TurnsOut;->aaJunctionClear(Ljava/lang/Object;)V' not in s:
+        a, e = pg_body(s, '.method private clearHudExtras()V')   # the body ends at its last return-void (pg_body stops before '\n.end method')
+        body = replace_once(
+            s[a:e],
+            '    invoke-virtual {v0, v1}, Lcom/hkmc/cluster/NavigationCluster;->updateLaneInfo([B)V\n\n'
+            '    return-void',
+            '    invoke-virtual {v0, v1}, Lcom/hkmc/cluster/NavigationCluster;->updateLaneInfo([B)V\n\n'
+            '    invoke-static {v0}, Lcom/jmk/hud/TurnsOut;->aaJunctionClear(Ljava/lang/Object;)V\n\n'
+            '    return-void',
+            'GPM clearHudExtras TurnsOut.aaJunctionClear',
+        )
+        s = s[:a] + body + s[e:]
 
     f.write_text(s, encoding='utf-8')
 
@@ -336,11 +772,19 @@ def wire_gpm(smali_dir, new_smali_dir):
                 ts = ts[:in_i] + in_body2 + ts[in_e:]
         tf.write_text(ts, encoding='utf-8')
 
+    wire_phone_gate_gpm(smali_dir)   # 0.7.1: the HUD switch (6w)
+
 
 def wire_dipo(smali_dir, new_smali_dir):
     copied = copy_smali_classes(new_smali_dir, smali_dir, (
         'CpTurn', 'CpJunction', 'CpNavBridge', 'HudF2Nul', 'MainOwner',
         'Out', 'Turns', 'Near', 'CpDist', 'RawLanes', 'Evt', 'Release',
+        'TurnsOut', 'Word', 'Facility',   # h44 (HUD 0.7.1): as wire_gpm
+        'LaneStale',   # 0.7.1 late: as wire_gpm
+        'Resub',   # h44: the route guidance trace (log only; RawLanes and Evt call it)
+        'HudList',   # h44 (HUD 0.7.1): as wire_gpm
+        'PhoneGate', 'TbtClear',          # 0.7.1: the HUD switch (6w)
+        'CpFields',   # h44: LeafiaCpStandard.field through the stock accessors (opt-in hud_v040facts; the V040 DiPO's renamed fields)
     ))
     print(f'  DiPO copied smali: {copied}')
 
@@ -377,6 +821,48 @@ def wire_dipo(smali_dir, new_smali_dir):
             '    move-result-object v2\n\n'
             '    invoke-static {v2, p0}, Lcom/jmk/hud/TurnsOut;->cpNear([I[I)[I',
             'LeafiaCpStandard.format cpNear',
+        )
+        lf.write_text(ls, encoding='utf-8')
+    # 1b. (h44, HUD 0.7.1 #8) LeafiaCpStandard.format, last step: the finished near frame through TurnsOut.cpNearOut (opt-in hud_ring8*; off: the same array back)
+    ls = lf.read_text(encoding='utf-8')
+    if 'TurnsOut;->cpNearOut' not in ls:
+        ls = replace_once(
+            ls,
+            '    invoke-static {v3, p2, p3, p1, p0}, Lcom/leafia/kr/LeafiaStandard;->stock(IIIII)[I\n\n'
+            '    move-result-object p0\n',
+            '    invoke-static {v3, p2, p3, p1, p0}, Lcom/leafia/kr/LeafiaStandard;->stock(IIIII)[I\n\n'
+            '    move-result-object p0\n\n'
+            '    invoke-static {p0}, Lcom/jmk/hud/TurnsOut;->cpNearOut([I)[I\n\n'
+            '    move-result-object p0\n',
+            'LeafiaCpStandard.format cpNearOut',
+        )
+        lf.write_text(ls, encoding='utf-8')
+
+    # 1c. (h44, HUD 0.7.1) LeafiaCpStandard.field: the stock names through CpFields first (opt-in hud_v040facts; null -> its own reflection as before)
+    ls = lf.read_text(encoding='utf-8')
+    if 'CpFields;->get' not in ls:
+        ls = replace_once(
+            ls,
+            '.method private static field(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;\n'
+            '    .registers 3\n'
+            '    .annotation system Ldalvik/annotation/Throws;\n'
+            '        value = {\n'
+            '            Ljava/lang/Exception;\n'
+            '        }\n'
+            '    .end annotation\n',
+            '.method private static field(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;\n'
+            '    .registers 3\n'
+            '    .annotation system Ldalvik/annotation/Throws;\n'
+            '        value = {\n'
+            '            Ljava/lang/Exception;\n'
+            '        }\n'
+            '    .end annotation\n\n'
+            '    invoke-static {p0, p1}, Lcom/jmk/hud/CpFields;->get(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;\n\n'
+            '    move-result-object v0\n\n'
+            '    if-eqz v0, :jmk_cpfields_stock\n\n'
+            '    return-object v0\n\n'
+            '    :jmk_cpfields_stock\n',
+            'LeafiaCpStandard.field CpFields',
         )
         lf.write_text(ls, encoding='utf-8')
 
@@ -536,6 +1022,106 @@ def wire_dipo(smali_dir, new_smali_dir):
             '    return-object v0\n'
             '.end method\n'
         )
+    # 2i. (HUD 0.7.1) the third picture of the HUD list frame (opt-in hud_slot3; HudList.frame gives the frame back as it is when the switch is off)
+    #     sendHud: HudList.cp3Begin first; inside the stock next-picture block (list[1] with DistanceBetweenManeuver > 0), list[2] by the same rule -> HudList.cp3;
+    #     HudList.frame right before HudF2Nul.padFrame
+    if 'HudList;->cp3Begin' not in us:
+        us = replace_once(
+            us,
+            '.method private sendHud(ILjava/lang/Integer;Lcom/daudio/app/dipo/e/c;)V\n'
+            '    .registers 16\n\n',
+            '.method private sendHud(ILjava/lang/Integer;Lcom/daudio/app/dipo/e/c;)V\n'
+            '    .registers 16\n\n'
+            '    invoke-static {}, Lcom/jmk/hud/HudList;->cp3Begin()V\n\n',
+            'DiPO e/u sendHud HudList.cp3Begin',
+        )
+        us = replace_once(
+            us,
+            '    invoke-static {v7, v8, v9, v10}, Lcom/daudio/app/dipo/e/u;->aheadIcon(IIII)I\n\n'
+            '    move-result v0\n\n'
+            '    :cond_72\n'
+            '    :goto_72\n'
+            '    invoke-static {v1}, Lcom/jmk/hud/Out;->hudText(Ljava/lang/String;)Ljava/lang/String;\n',
+            '    invoke-static {v7, v8, v9, v10}, Lcom/daudio/app/dipo/e/u;->aheadIcon(IIII)I\n\n'
+            '    move-result v0\n\n'
+            '    const/4 v4, 0x2\n\n'
+            '    array-length v5, v3\n\n'
+            '    if-ge v4, v5, :cond_jmk_s3\n\n'
+            '    aget v5, v3, v4\n\n'
+            '    invoke-static {v5}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;\n\n'
+            '    move-result-object v5\n\n'
+            '    invoke-virtual {v2, v5}, Ljava/util/LinkedHashMap;->get(Ljava/lang/Object;)Ljava/lang/Object;\n\n'
+            '    move-result-object v6\n\n'
+            '    if-eqz v6, :cond_jmk_s3\n\n'
+            '    check-cast v6, Lcom/daudio/app/dipo/e/v;\n\n'
+            '    invoke-static {v6}, Lcom/daudio/app/dipo/e/v;->jmk$f(Lcom/daudio/app/dipo/e/v;)I\n\n'
+            '    move-result v5\n\n'
+            '    if-lez v5, :cond_jmk_s3\n\n'
+            '    invoke-static {v6}, Lcom/daudio/app/dipo/e/v;->a(Lcom/daudio/app/dipo/e/v;)I\n\n'
+            '    move-result v7\n\n'
+            '    invoke-static {v6}, Lcom/daudio/app/dipo/e/v;->b(Lcom/daudio/app/dipo/e/v;)I\n\n'
+            '    move-result v8\n\n'
+            '    invoke-static {v6}, Lcom/daudio/app/dipo/e/v;->c(Lcom/daudio/app/dipo/e/v;)I\n\n'
+            '    move-result v9\n\n'
+            '    invoke-static {v6}, Lcom/daudio/app/dipo/e/v;->d(Lcom/daudio/app/dipo/e/v;)I\n\n'
+            '    move-result v10\n\n'
+            '    invoke-static {v7, v8, v9, v10}, Lcom/daudio/app/dipo/e/u;->aheadIcon(IIII)I\n\n'
+            '    move-result v5\n\n'
+            '    invoke-static {v5}, Lcom/jmk/hud/HudList;->cp3(I)V\n\n'
+            '    :cond_jmk_s3\n'
+            '    :cond_72\n'
+            '    :goto_72\n'
+            '    invoke-static {v1}, Lcom/jmk/hud/Out;->hudText(Ljava/lang/String;)Ljava/lang/String;\n',
+            'DiPO e/u sendHud HudList.cp3',
+        )
+    if 'HudList;->frame' not in us:
+        us = replace_once(
+            us,
+            '    invoke-static {v1}, Lcom/jmk/hud/Out;->hudSent(Ljava/lang/String;)V\n\n'
+            '    invoke-static {v7}, Lcom/jmk/hud/HudF2Nul;->padFrame([B)[B\n',
+            '    invoke-static {v1}, Lcom/jmk/hud/Out;->hudSent(Ljava/lang/String;)V\n\n'
+            '    invoke-static {v7}, Lcom/jmk/hud/HudList;->frame([B)[B\n\n'
+            '    move-result-object v7\n\n'
+            '    invoke-static {v7}, Lcom/jmk/hud/HudF2Nul;->padFrame([B)[B\n',
+            'DiPO e/u sendHud HudList.frame',
+        )
+    # 2j. (HUD 0.7.1) the next maneuver's distance as point 2 of the 0x2C frame (opt-in hud_dist2; as wire_gpm step 8):
+    #     sendHud: in the stock next block, list[1]'s DistanceBetweenManeuver (v5, > 0) -> HudList.cpNext (cp3Begin clears it each update);
+    #     sendHudDist: point 2 (v4 v5 v6, the stock 0 0 0) from HudList for point 1's unit v1
+    if 'HudList;->cpNext' not in us:
+        us = replace_once(
+            us,
+            '    if-lez v5, :cond_72\n\n'
+            '    invoke-static {v6}, Lcom/daudio/app/dipo/e/v;->a(Lcom/daudio/app/dipo/e/v;)I\n',
+            '    if-lez v5, :cond_72\n\n'
+            '    invoke-static {v5}, Lcom/jmk/hud/HudList;->cpNext(I)V\n\n'
+            '    invoke-static {v6}, Lcom/daudio/app/dipo/e/v;->a(Lcom/daudio/app/dipo/e/v;)I\n',
+            'DiPO e/u sendHud HudList.cpNext',
+        )
+    if 'HudList;->d2u' not in us:
+        us = replace_once(
+            us,
+            '    :cond_36\n'
+            '    move v1, p2\n\n'
+            '    move v2, v7\n\n'
+            '    move v3, v6\n\n'
+            '    const/4 v4, 0x0\n\n'
+            '    const/4 v5, 0x0\n\n'
+            '    const/4 v6, 0x0\n\n'
+            '    const/4 v7, 0x0\n',
+            '    :cond_36\n'
+            '    move v1, p2\n\n'
+            '    move v2, v7\n\n'
+            '    move v3, v6\n\n'
+            '    invoke-static {v1}, Lcom/jmk/hud/HudList;->d2u(I)I\n\n'
+            '    move-result v4\n\n'
+            '    invoke-static {}, Lcom/jmk/hud/HudList;->d2f()I\n\n'
+            '    move-result v5\n\n'
+            '    invoke-static {}, Lcom/jmk/hud/HudList;->d2i()I\n\n'
+            '    move-result v6\n\n'
+            '    const/4 v7, 0x0\n',
+            'DiPO e/u sendHudDist HudList.d2u',
+        )
     uf.write_text(us, encoding='utf-8')
 
     # 3. e/c.smali: ad() -> CpNavBridge.onRouteReset() + direct jmkAr accessor (jmkBd already exists)
@@ -554,6 +1140,15 @@ def wire_dipo(smali_dir, new_smali_dir):
             '\n\n.method public static jmkAr(Lcom/daudio/app/dipo/e/c;)I\n'
             '    .registers 2\n\n'
             '    iget v0, p0, Lcom/daudio/app/dipo/e/c;->aR:I\n\n'
+            '    return v0\n'
+            '.end method\n'
+        )
+    # 3c. (h44, HUD 0.7.1) direct accessor jmkBa (the route distance LeafiaCpStandard compares, its "ba"; porter-remappable on V040: ba -> bb)
+    if '.method public static jmkBa(' not in cs:
+        cs = cs.rstrip() + (
+            '\n\n.method public static jmkBa(Lcom/daudio/app/dipo/e/c;)I\n'
+            '    .registers 2\n\n'
+            '    iget v0, p0, Lcom/daudio/app/dipo/e/c;->ba:I\n\n'
             '    return v0\n'
             '.end method\n'
         )
@@ -583,6 +1178,16 @@ def wire_dipo(smali_dir, new_smali_dir):
             '    const/4 v1, 0x4\n\n'
             '    iget v2, p0, Lcom/daudio/app/dipo/e/v;->DV:I\n\n'
             '    aput v2, v0, v1\n\n'
+            '    return-object v0\n'
+            '.end method\n'
+        )
+    # 3c. (h44, HUD 0.7.1 hud_side) e/v.smali: direct bytecode accessor jmkAngles -> the JunctionElementAngle items DT (int[], null when none; porter-remappable as jmkFields).
+    #     Read only by CpNavBridge.sideAngles with persist.gen5w.hud.side.on set; no stock method changes.
+    if '.method public static jmkAngles(' not in vs:
+        vs = vs.rstrip() + (
+            '\n\n.method public static jmkAngles(Lcom/daudio/app/dipo/e/v;)[I\n'
+            '    .registers 2\n\n'
+            '    iget-object v0, p0, Lcom/daudio/app/dipo/e/v;->DT:[I\n\n'
             '    return-object v0\n'
             '.end method\n'
         )
@@ -621,10 +1226,13 @@ def wire_dipo(smali_dir, new_smali_dir):
             )
             bf.write_text(bs, encoding='utf-8')
 
+    wire_phone_gate_dipo(smali_dir, tbt=False)   # 0.7.1: the HUD switch (6w)
+
 
 def wire_dipo_tbt(smali_dir, new_smali_dir):
-    copied = copy_smali_classes(new_smali_dir, smali_dir, ('Evt',))
+    copied = copy_smali_classes(new_smali_dir, smali_dir, ('Evt', 'PhoneGate', 'TbtClear'))   # 0.7.1: PhoneGate / TbtClear for the HUD switch (6w)
     print(f'  DiPO.tbt copied smali: {copied}')
+    wire_phone_gate_dipo(smali_dir, tbt=True)
 
 
 def repack_one(pack_name, app_name, wire_fn, new_smali_dir):
@@ -752,6 +1360,12 @@ def update_index():
     print((PACKS / 'INDEX').read_text(encoding='utf-8').strip())
 
 
+def sync_hook_modules():
+    # the pack deltas changed: regenerate their hook modules (tools/jmk-autoplay-hud/porter/modules, PROCESS-FLOWS 6t "Hook modules"),
+    # then hud-flow-checks.sh / hook_modules.py check say whether each droppable module still drops alone
+    subprocess.check_call(['python3', '-I', str(ROOT / 'tools/jmk-autoplay-hud/porter/hook_modules.py'), 'sync', '--all'])
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix='h41-newsmali-') as ntd:
         java_files = [
@@ -762,13 +1376,23 @@ def main():
             HUD / 'src/tbt/bar/com/jmk/hud/Near.java',
             HUD / 'src/tbt/bar/com/jmk/hud/CpDist.java',
             HUD / 'src/tbt/bar/com/jmk/hud/Release.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/LaneStale.java',
             HUD / 'src/tbt/com/jmk/hud/RawLanes.java',
             HUD / 'src/tbt/com/jmk/hud/Evt.java',
+            HUD / 'src/tbt/com/jmk/hud/Resub.java',
             HUD / 'src/tbt/turns/com/jmk/hud/Turns.java',
+            HUD / 'src/tbt/turns/com/jmk/hud/TurnsOut.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/Word.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/Facility.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/HudList.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/SlanesNext.java',
             HUD / 'src/tbt/turns/com/jmk/hud/HudF2Nul.java',
             HUD / 'src/tbt/turns/com/jmk/hud/CpTurn.java',
             HUD / 'src/tbt/turns/com/jmk/hud/CpJunction.java',
             HUD / 'src/tbt/turns/com/jmk/hud/CpNavBridge.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/PhoneGate.java',   # 0.7.1: the HUD switch (6w)
+            HUD / 'src/tbt/com/jmk/hud/TbtClear.java',
+            HUD / 'src/tbt/turns/com/jmk/hud/CpFields.java',
         ]
         compile_java_to_smali(java_files, ntd)
         which = set(sys.argv[1:]) or {'HKMC_GPM', 'HKMC_DiPO.bridge', 'HKMC_DiPO.tbt'}
@@ -779,6 +1403,7 @@ def main():
         if 'HKMC_DiPO.tbt' in which:
             repack_one('HKMC_DiPO.tbt', 'HKMC_DiPO', wire_dipo_tbt, ntd)
         update_index()
+        sync_hook_modules()
 
 
 if __name__ == '__main__':

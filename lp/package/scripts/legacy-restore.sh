@@ -317,7 +317,7 @@ accept_stock() {
             cm=$(dex_md5 "$c") || return 1; lm=$(live_code "${f%.odex}") || return 1
             lt_pair app "${f%.odex}" "$cm" "$lm" && return 0
             # without a table pair, an ARCHIVE copy (indexed for this firmware above: the server's copy the menu placed) is taken
-            # when the live odex is one of ours by its code and the copy is not (a legacy result of another profile left on this car, e.g. a kra output on a CVEV)
+            # when the live odex is one of ours by its code and the copy is not (a legacy result of another profile left on this car)
             # (the line goes to the log only: derive_stock's output is captured)
             case "$c" in "$ARCHIVE"/*) ours_code "${f%.odex}" "$lm" && ! ours_code "${f%.odex}" "$cm" && { echo "$(date) legacy-restore: copy $c taken for $f: the live code $lm is ours, the copy's code $cm is not, indexed for this firmware" >> "$LOG" 2>/dev/null; return 0; } ;; esac
             return 1 ;;

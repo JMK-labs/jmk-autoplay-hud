@@ -23,9 +23,16 @@ fi
 if [ -f "$STORE/canary.pid" ]; then read -r cp < "$STORE/canary.pid"; case "$cp" in ''|*[!0-9]*) ;; *) killtree "$cp"; log "canary stopped (pid $cp)" ;; esac; rm -f "$STORE/canary.pid"; fi; rm -f "$STORE/canary.end"
 . ./scripts/lp-evt.sh
 evt_reader_stop
+# "installed" goes BEFORE the switches are cleared, so a second service left running (started by hand) leaves its loop and cannot set them again
+# (svc/hud.sh looks at it before each 1 s tick and leaves at once; lp-service-test "F5 …")
+rm -f "$STORE/installed"
 leafia_props_clear
+# navi_pri (PROCESS-FLOWS 6y): the navigation patch's published value (NaviPri) and its temporary file, AFTER the switches are cleared (the mounted
+# patch could write it again while pri.stock was still 1), on an update too (audit #3: an older version taken back by an update has no code that knows the name;
+# while the patch stays mounted it reads the cleared switch, so the readers see "phone" either way)
+for f in "$R/data/data/com.mnsoft.navi/files/jmk-navi-pri" "$R/data/data/com.mnsoft.navi/files/jmk-navi-pri.tmp"; do [ -f "$f" ] && rm -f "$f" && log "removed $f"; done
 # an update: the day counters stay (the new service sends them); only the reader goes. A real uninstall: all of STORE (0.6.4, store_remove; the stopped list only if still needed)
-rm -f "$STORE/installed" "$STATUS" "$STATUS.tmp" "$BOOT_FILE"
+rm -f "$STATUS" "$STATUS.tmp" "$BOOT_FILE"
 if [ -n "$REAL" ]; then store_remove; else rmdir "$STORE" 2>/dev/null; fi
 # 0.6.4: what the next boot shows depends on the kind of removal (NEMESIS livepatch.c: the table changes only at a commit). A real uninstall commits: stock at the next boot.
 # An update keeps our table rows until the NEW version commits: an update cut before that (a reboot while porting) boots with these patches mounted and no package folder.

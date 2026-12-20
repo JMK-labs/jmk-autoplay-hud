@@ -71,6 +71,11 @@ public final class LaneStale {
         }
     }
 
+    /** 0.7.1 late (Release's clear): the DiPO update instance last seen, null if none */
+    static synchronized Object u() {
+        return uRef == null ? null : uRef.get();
+    }
+
     /** RawLanes.decode: a lane picture of maneuver index idx goes to the cluster */
     static synchronized void sent(int idx) {
         shown = true;

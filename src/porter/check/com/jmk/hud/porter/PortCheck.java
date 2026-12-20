@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -35,43 +36,105 @@ import java.util.zip.Inflater;
  *   PortCheck deps <odex>                   (HUD 0.6.2, the port report's provenance) "porter-check: deps <12 hex>": AutoPlay's deps= rule (HudAsk.more, 1b33d549): the first 12 hex
  *       of the sha256 of "vm <word>\n" + "<boot odex name> <20-byte signature hex>\n" per entry (no time stamp, no crc): the framework set the car optimised against; the Mac
  *       (tools/jmk-autoplay-hud/porter/gen-table.py) computes the same from an uploaded odex
+ *   PortCheck multi <dir> <verb> <args> [-- <verb> <args>]...   (HUD 0.7.1) the verbs above in ONE VM start: part n's answer line to <dir>/<n>.out, its exit code to <dir>/<n>.rc
+ *       (exactly what the verb alone prints and returns), then "porter-check: multi <n> done" (exit 0); hud-step asks sha256, deps and family this way before porter
  *   Prints one line "porter-check: ok …" (exit 0) or "porter-check: FAIL <why>" (exit 1); exit 2 = usage / unreadable input.
  */
 public final class PortCheck {
     private PortCheck() {}
 
     public static void main(String[] a) {
+        if (a.length >= 1 && a[0].equals("multi")) {
+            int rc = multi(a);
+            System.exit(rc);
+        }
+        System.exit(run(a, System.out));
+    }
+
+    /** one verb: its one answer line to out, its exit code returned (the codes main has always given: 0 / 1 / 2) */
+    static int run(String[] a, PrintStream out) {
         try {
             if (a.length == 3 && a[0].equals("dz")) {
                 dz(new File(a[1]), new File(a[2]));
-                System.out.println("porter-check: dz ok " + new File(a[2]).length() + " bytes");
-                System.exit(0);
+                out.println("porter-check: dz ok " + new File(a[2]).length() + " bytes");
+                return 0;
             } else if (a.length == 2 && a[0].equals("sha256")) {
                 java.security.MessageDigest d = java.security.MessageDigest.getInstance("SHA-256");
                 d.update(read(new File(a[1])));
                 StringBuilder h = new StringBuilder();
                 for (byte x : d.digest())
                     h.append(String.format("%02x", x & 255));
-                System.out.println("porter-check: sha256 " + h);
-                System.exit(0);
+                out.println("porter-check: sha256 " + h);
+                return 0;
             } else if (a.length == 5 && a[0].equals("verify")) {
                 String r = verify(read(new File(a[1])), read(new File(a[2])), new File(a[3]), a[4]);
-                System.out.println("porter-check: " + r);
-                System.exit(r.startsWith("ok") ? 0 : 1);
+                out.println("porter-check: " + r);
+                return r.startsWith("ok") ? 0 : 1;
             } else if (a.length == 2 && a[0].equals("deps")) {
-                System.out.println("porter-check: deps " + depsHash(read(new File(a[1]))));
-                System.exit(0);
+                out.println("porter-check: deps " + depsHash(read(new File(a[1]))));
+                return 0;
             } else if (a.length == 4 && a[0].equals("family")) {
                 String r = family(read(new File(a[1])), new File(a[2]), a[3]);
-                System.out.println("porter-check: " + r);
-                System.exit(r.startsWith("family ") ? 0 : 1);
+                out.println("porter-check: " + r);
+                return r.startsWith("family ") ? 0 : 1;
             }
-            System.out.println("porter-check: usage: sha256 <file> | dz <in.dz> <out.dex> | verify <stock odex> <ported odex> <pack dir> <App> | family <stock odex> <pack dir> <App> | deps <odex>");
-            System.exit(2);
+            out.println("porter-check: usage: sha256 <file> | dz <in.dz> <out.dex> | verify <stock odex> <ported odex> <pack dir> <App> | family <stock odex> <pack dir> <App> | deps <odex>");
+            return 2;
         } catch (Throwable t) {
-            System.out.println("porter-check: FAIL cannot read the input: " + t);
-            System.exit(2);
+            out.println("porter-check: FAIL cannot read the input: " + t);
+            return 2;
         }
+    }
+
+    /**
+     * multi <dir> <verb> <args> [-- <verb> <args>]... (HUD 0.7.1: one dalvikvm start for the checks hud-step asks before porter): part n (from 1) runs as the verb alone
+     * would, its one answer line goes to <dir>/<n>.out and its exit code (decimal) to <dir>/<n>.rc, written in that order; then "porter-check: multi <parts> done" (exit 0).
+     * A part's code is written last, so a part with no .rc did not finish. No part, an empty one, a nested multi or a folder that cannot be written: exit 2.
+     */
+    static int multi(String[] a) {
+        List<List<String>> parts = new ArrayList<List<String>>();
+        List<String> cur = new ArrayList<String>();
+        for (int i = 2; i < a.length; i++) {
+            if (a[i].equals("--")) {
+                parts.add(cur);
+                cur = new ArrayList<String>();
+            } else
+                cur.add(a[i]);
+        }
+        parts.add(cur);
+        File dir = a.length >= 2 ? new File(a[1]) : null;
+        boolean bad = dir == null || !dir.isDirectory() || a.length < 3;
+        for (List<String> p : parts)
+            if (p.isEmpty() || p.get(0).equals("multi"))
+                bad = true;
+        if (bad) {
+            System.out.println("porter-check: usage: multi <existing dir> <verb> <args> [-- <verb> <args>]... (no empty part, no nested multi)");
+            return 2;
+        }
+        int n = 0;
+        for (List<String> p : parts) {
+            n++;
+            try {
+                PrintStream o = new PrintStream(new FileOutputStream(new File(dir, n + ".out")), true, "UTF-8");
+                int rc;
+                try {
+                    rc = run(p.toArray(new String[p.size()]), o);
+                } finally {
+                    o.close();
+                }
+                FileOutputStream r = new FileOutputStream(new File(dir, n + ".rc"));
+                try {
+                    r.write((rc + "\n").getBytes("UTF-8"));
+                } finally {
+                    r.close();
+                }
+            } catch (Throwable t) {
+                System.out.println("porter-check: FAIL multi part " + n + " could not be written: " + t);
+                return 2;
+            }
+        }
+        System.out.println("porter-check: multi " + n + " done");
+        return 0;
     }
 
     static byte[] read(File f) throws IOException {

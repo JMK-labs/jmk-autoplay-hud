@@ -229,6 +229,90 @@ public final class RawLanes {
 
     private RawLanes() { }
 
+    // 0.7.1 late: the route guidance trace is Resub's, which ships in the droppable cp-wireless module of the bridge pack (hook_modules spec): RawLanes (core) reaches it
+    // by name, as Evt does, so that module still drops alone. Looked up once; no Resub in a build -> nothing. Never throws.
+    private static volatile java.lang.reflect.Method rgRouteM, rgManM;
+    private static volatile boolean rgLooked;
+    /**
+     * 0.7.1 late: the trace's kill switch (server flag hud_rgtrace, default ON: hud_rgtrace=0 sets it): "1" / "true" = no trace at all: these two calls and Resub's
+     * trace entries return at once. Read through SystemProperties at most every RG_PROP_MS; no reading = on (the trace).
+     */
+    static final String P_RGTRACE_OFF = "persist.gen5w.hud.rgtrace.off";
+    static final long RG_PROP_MS = 3000L;
+    private static final Object RG_LOCK = new Object();
+    private static long rgAt = Long.MIN_VALUE;
+    private static boolean rgOffV;
+    /** tests: the property's value (null: SystemProperties) */
+    static String rgPropTest;
+
+    /** the trace is switched off (persist.gen5w.hud.rgtrace.off is "1" / "true") */
+    static boolean rgOff() {
+        try {
+            synchronized (RG_LOCK) {
+                long t = System.nanoTime() / 1000000L;
+                if (rgAt != Long.MIN_VALUE && t - rgAt >= 0 && t - rgAt < RG_PROP_MS) return rgOffV;
+                String v = rgPropTest;
+                if (v == null) {
+                    try {
+                        Object r = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class).invoke(null, P_RGTRACE_OFF, "");
+                        v = r == null ? "" : String.valueOf(r);
+                    } catch (Throwable x) {
+                        v = "";
+                    }
+                }
+                v = v.trim();
+                rgOffV = "1".equals(v) || "true".equalsIgnoreCase(v);
+                rgAt = t;
+                return rgOffV;
+            }
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** tests: read the switch again at the next call */
+    static void rgForget() {
+        synchronized (RG_LOCK) { rgAt = Long.MIN_VALUE; }
+    }
+
+    private static void rgLook() {
+        if (rgLooked) return;
+        try {
+            Class<?> k = Class.forName("com.jmk.hud.Resub");
+            java.lang.reflect.Method r = k.getDeclaredMethod("traceRoute", int.class, int.class);
+            r.setAccessible(true);
+            java.lang.reflect.Method m = k.getDeclaredMethod("traceManeuver");
+            m.setAccessible(true);
+            rgRouteM = r;
+            rgManM = m;
+        } catch (Throwable t) {
+            // no Resub in this build
+        }
+        rgLooked = true;
+    }
+
+    static void rgRoute(int state, int curIdx) {
+        try {
+            if (rgOff()) return;
+            rgLook();
+            java.lang.reflect.Method m = rgRouteM;
+            if (m != null) m.invoke(null, state, curIdx);
+        } catch (Throwable t) {
+            // log only, never worth a failure
+        }
+    }
+
+    static void rgManeuver() {
+        try {
+            if (rgOff()) return;
+            rgLook();
+            java.lang.reflect.Method m = rgManM;
+            if (m != null) m.invoke(null);
+        } catch (Throwable t) {
+            // log only, never worth a failure
+        }
+    }
+
     /**
      * 0.3.8 hook (put in front of the DiPO route guidance update, kind 1, and maneuver update, kind 2, analyzers); 0.3.9: only the route guidance update (0x5201, kind 1) counts.
      * It carries the phone's lane state of the CURRENT route: item 16 = LaneGuidanceIndex (the maneuver the lanes belong to), item 17 = the lane guidance count, item 18 = lane guidance
@@ -241,6 +325,7 @@ public final class RawLanes {
     public static void cur(Object msg, int kind) {
         try {
             if (kind == 2) {   // 0.3.20 / 0.6.9: the maneuver message (0x5202) feeds Idx and CpDist (item 1 idx, item 3 type, item 5 segment distance)
+                rgManeuver();   // 0.7.1 late: the route guidance trace (log only; Resub, by name)
                 Idx.man(msg);
                 if (msg instanceof Iap2NotiMsg) {
                     Iap2NotiMsg.Iap2ObjGroup g2 = ((Iap2NotiMsg) msg).getItemGroup();
@@ -293,6 +378,7 @@ public final class RawLanes {
                     if (v >= 0) laneShown = v;
                 }
             }
+            rgRoute(state, curIdx);   // 0.7.1 late: the route guidance trace (log only; Resub, by name)
             if (hasDistField) notifyDistRoute(state, totalRem, directDist, curIdx);
             if (state != Integer.MIN_VALUE && state != 1) {
                 // Neon High + Carbon review fix: drop pending slots, cached lanes, Trig.curLane, Near.CP, and CpTurn.committed

@@ -42,7 +42,10 @@ public final class CpNavBridge {
     private static volatile boolean mJmkCTried;
     private static volatile Method mJmkFields;
     private static volatile boolean mJmkFieldsTried;
+    private static volatile Method mJmkAngles;
+    private static volatile boolean mJmkAnglesTried;
     private static volatile Method mCpDistCurrent;
+    private static volatile Method mNearHeld;
     private static volatile Method mCpDistResolve;
     private static volatile Method mCpDistReset;
     private static volatile boolean mCpDistTried;
@@ -125,6 +128,44 @@ public final class CpNavBridge {
             return (v instanceof int[] && ((int[]) v).length >= 5) ? (int[]) v : null;
         } catch (Throwable ignored) {
             return null;
+        }
+    }
+
+    /**
+     * 0.7.1 (hud_side): the maneuver's JunctionElementAngle items (iAP2 0x5202 item 10, kept by the stock e/v as its int[] DT and never read by it) through the direct
+     * bytecode accessor e/v.jmkAngles (h41_wire wire_dipo 3c, porter-remappable as jmkFields); a copy, or null (no items, no accessor, a failure).
+     */
+    private static int[] readAngles(Object man) {
+        if (man == null) return null;
+        if (!mJmkAnglesTried) {
+            mJmkAnglesTried = true;
+            try {
+                Class<?> cls = man.getClass();
+                mJmkAngles = cls.getMethod("jmkAngles", cls);
+            } catch (Throwable ignored) {
+            }
+        }
+        Method m = mJmkAngles;
+        if (m == null) return null;
+        try {
+            Object v = m.invoke(null, man);
+            return (v instanceof int[] && ((int[]) v).length > 0) ? ((int[]) v).clone() : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** 0.7.1 (hud_side): TurnsOut.cpAngles on every format call, the angles of this update's maneuver with the switch on, else null (the maneuver not read) */
+    private static void sideAngles(CpTurn.Facts f) {
+        int[] a = null;
+        try {
+            if (f != null && TurnsOut.sideOn()) a = readAngles(f.maneuver);
+        } catch (Throwable ignored) {
+            a = null;
+        }
+        try {
+            TurnsOut.cpAngles(a);
+        } catch (Throwable ignored) {
         }
     }
 
@@ -268,6 +309,23 @@ public final class CpNavBridge {
             mCpDistReset = cls.getMethod("reset");
         } catch (Throwable ignored) {
         }
+        try {
+            mNearHeld = Class.forName("com.jmk.hud.Near").getMethod("cpd0Held");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 0.7.1 late (hud_cpd0): the index whose distance Near holds at a list[0] change (-1: none, or no Near in this build) */
+    private static int readHeldIdx() {
+        ensureCpDistMethods();
+        Method m = mNearHeld;
+        if (m == null) return -1;
+        try {
+            Object v = m.invoke(null);
+            return (v instanceof Number) ? ((Number) v).intValue() : -1;
+        } catch (Throwable ignored) {
+            return -1;
+        }
     }
 
     private static int readCpDistMeters(int curIdx, int curType) {
@@ -381,6 +439,7 @@ public final class CpNavBridge {
     public static int[] cpNear(Object u, Object id, Object c, int[] legacyNear) {
         try {
             CpTurn.Facts f = extractFacts(u, id, c);
+            sideAngles(f);   // 0.7.1 (hud_side): this update's junction element angles for TurnsOut.cpNearOut (null with the switch off)
             int[] res = CpTurn.near(u, f, legacyNear, f != null);
             synchronized (LOCK) {
                 lastNearToken = res;
@@ -499,6 +558,7 @@ public final class CpNavBridge {
             int linkedLaneIndex = curFields[4];
             int meters = readExactMeters(c);
             if (meters < 0) meters = readCpDistMeters(curIdx, curType);
+            if (meters >= 0 && readHeldIdx() == curIdx) meters = -1;   // 0.7.1 late (hud_cpd0): the previous maneuver's distance, held off this index as in Near
             int window = readNearWindow();
 
             CpJunction.Lane[] lanes;

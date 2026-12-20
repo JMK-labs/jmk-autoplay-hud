@@ -28,6 +28,10 @@ public final class Evt {
         } catch (Throwable t) {
             err("evt", t);   // 0.3.8: never worth a failure, but counted (the capture trigger hook-error)
         }
+        if (count && (proj == null || "cp".equals(proj))) {   // 0.7.1 late: the route guidance trace (Resub, bridge builds only; by name), log only
+            callStr("com.jmk.hud.Resub", "traceEnd", ok(why) ? why : "other");
+            if ("restart".equals(why)) callStr("com.jmk.hud.Resub", "trace", "resub");
+        }
         guideEnd();   // 0.3.6: the guidance ended, so does the MAP menu's tile
         callNoArg("com.jmk.hud.Idx", "reset");           // 0.3.20 / 0.6.9: reflective so HKMC_DiPO.tbt (no Idx/RawLanes) links cleanly
         callNoArg("com.jmk.hud.RawLanes", "holdReset");  // 0.3.22 / 0.6.9
@@ -155,6 +159,7 @@ public final class Evt {
     public static void restart(Object owner) {
         try {
             Log.i(TAG, "Route: source restart start");
+            callStr("com.jmk.hud.Resub", "trace", "source-change");   // 0.7.1 late: the route guidance trace (log only)
             owner.getClass().getMethod("leafiaRestartRouteGuidance").invoke(owner);
             Log.i(TAG, "Route: source restart done");
         } catch (Throwable t) {
@@ -182,6 +187,17 @@ public final class Evt {
             java.lang.reflect.Method m = Class.forName(cls).getDeclaredMethod(method);
             m.setAccessible(true);
             m.invoke(null);
+        } catch (Throwable t) {
+            // class absent in this build (e.g. HKMC_DiPO.tbt), or never worth a failure
+        }
+    }
+
+    /** 0.7.1 late: invokes a static method (String) by class / method name, as callNoArg (a class absent in this build: nothing) */
+    static void callStr(String cls, String method, String arg) {
+        try {
+            java.lang.reflect.Method m = Class.forName(cls).getDeclaredMethod(method, String.class);
+            m.setAccessible(true);
+            m.invoke(null, arg);
         } catch (Throwable t) {
             // class absent in this build (e.g. HKMC_DiPO.tbt), or never worth a failure
         }

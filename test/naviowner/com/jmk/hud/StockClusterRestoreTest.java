@@ -200,6 +200,42 @@ public final class StockClusterRestoreTest {
         int outOff = eng8.executeRestore(300L, false, false, true, sOff);
         check("off-switch returns DISABLED and emits nothing", outOff == StockClusterRestore.OUTCOME_DISABLED && sOff.order.isEmpty());
 
+        // 6y.2 review M-a 재현: a route hidden by stock.off ends; the restore on that falling edge must not show the hidden route's frames
+        for (int k = 0; k < 2; k++) {
+            boolean fixed = k == 1;
+            StockClusterRestore.Engine m = new StockClusterRestore.Engine();
+            m.recordData(false, StockClusterRestore.TYPE_TBT_INFO, new int[] { 8, 0, 6, 0, 0, 0, 15, 0 }, null, null, 500L);   // idle before the route
+            m.recordData(true, StockClusterRestore.TYPE_DEST_NAME, new int[] { 1 }, new String[] { "Hidden dest" }, null, 1000L);
+            m.recordMsg(true, StockClusterRestore.MSG_REMAIN_DIS, new int[] { 12, 3, 4, 5 });
+            m.recordMsg(true, StockClusterRestore.MSG_SUB_INFO_2C, new int[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+            m.recordData(true, StockClusterRestore.TYPE_TBT_SUB_INFO, new int[] { 1, 2, 3, 4, 5, 6, 7, 8, 9 }, null, null, 1500L);
+            m.recordParserTurnList(true, new byte[] { (byte) 0xF2, 7 });
+            m.recordData(true, StockClusterRestore.TYPE_TBT_INFO, new int[] { 1, 300, 0, 0, 0, 0, 0, 0 }, null, null, 2000L);
+            if (fixed) m.forgetRoute();   // NaviPri.hidden's falling edge (route ended) runs before the stock's next frame is recorded
+            boolean e = m.recordData(false, StockClusterRestore.TYPE_CROSSROAD, null, new String[] { "road" }, null, 3000L);
+            FakeSink s = new FakeSink();
+            int o = m.executeRestore(3150L, false, false, false, s);
+            boolean leak = s.order.contains("data:" + StockClusterRestore.TYPE_DEST_NAME) || s.order.contains("msg:17e6") || s.order.contains("msg:17ea")
+                || s.order.contains("data:" + StockClusterRestore.TYPE_TBT_SUB_INFO) || s.order.contains("parser:F2")
+                || (s.lastTbt != null && s.lastTbt[0] != StockClusterRestore.DISPLAY_IDLE);
+            if (!fixed) {
+                check("review M-a 재현 (no forgetRoute = before the fix): the edge restore replays the hidden route " + s.order, e && leak);
+            } else {
+                check("review M-a fixed: forgetRoute, the edge restore sends no hidden route frame " + s.order, e && !leak);
+                check("  it still restores: the road name and the idle compass with the heading seen before the route (out " + o + ")",
+                    s.lastCrossroad != null && "road".equals(s.lastCrossroad[0]) && s.lastTbt != null && s.lastTbt[0] == StockClusterRestore.DISPLAY_IDLE
+                    && s.lastTbt[2] == 6 && o == StockClusterRestore.OUTCOME_RESTORED_SYNTH);
+            }
+        }
+        // forgetRoute keeps a cached idle frame (no route's) and changes nothing else
+        StockClusterRestore.Engine g = new StockClusterRestore.Engine();
+        g.recordData(true, StockClusterRestore.TYPE_TBT_INFO, new int[] { 8, 0, 9, 0, 0, 0, 15, 0 }, null, null, 100L);
+        g.forgetRoute();
+        g.recordData(false, StockClusterRestore.TYPE_CROSSROAD, null, new String[] { "r" }, null, 200L);
+        FakeSink gs = new FakeSink();
+        int go = g.executeRestore(300L, false, false, false, gs);
+        check("forgetRoute keeps an idle 0x08 frame (cached, heading 9)", go == StockClusterRestore.OUTCOME_RESTORED_CACHED && gs.lastTbt != null && gs.lastTbt[2] == 9);
+
         System.out.println("stockrestore: " + ok + " ok, " + bad + " bad");
         if (bad != 0) System.exit(1);
     }

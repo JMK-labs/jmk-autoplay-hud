@@ -1,0 +1,646 @@
+#!/system/bin/sh
+# jmk-autoplay-hud (LivePatch build; AGPL-3.0, see LICENSE and NOTICE.md): one LivePatch exec step for one file. The judgement (which firmware, which file, what to build) is Wireless
+# AutoPlay's (<AutoPlay>/bin/hud-ask); this tool asks, then does what the answer lists with the patch files next to it (tools/p/<name>) and the recipes (tools/recipes).
+#   hud-step odex   <App>   <in: the app's .odex> <out>    the app's rebuilt code put in the stock apk, optimised
+#   hud-step lib    <lib>   <in: the library>     <out>    the library's patch
+#   hud-step recipes <lib>  <in: the library>     <out>    the CarPlay library recipes
+#   hud-step unknown                                         (preinstall) prints what hud-ask answers: "unknown=none" (0) or "app=<App> code=<8 hex>" (11)
+#   hud-step profile                                         (the settings service) "profile=<p> parts=.. apps=.. libs=.. knobs=.. via=.." (0) or "profile=none" (10)
+#   hud-step stale                                           (the settings service, at boot) "stale=none" (0) or "stale=<names>" (12)
+#   hud-step ports                                           (the settings service, at boot; 0.6.0) "ports=ok" (0) or "ports=off:<names>" (13: a mounted library port whose server switch says off)
+# NEMESIS runs it as `cd <staged pkg>/tools && hud-step <args> <in> <out>`: data is found from $0, not from the cwd. tools/p/set names the table of AutoPlay's that matches these patch files.
+# Exit 0 = <out> written; 10 = pass through (hud-ask said so; the log line says why); 1 = refused (the last line printed is the reason NEMESIS shows).
+# The porter path (PROCESS-FLOWS 6t): hud-ask's plan ends do=port (exit 0) when the stock code is in no table line and hud-ask (with the server's signed switch) allows a port.
+#   odex: pack=<pack> apk=<stock apk>: `hud-ask portok` first (the server's switch, this car's canary record); the shipped NEMESIS porter (tools/porter/porter.jar, sha256 pin
+#         tools/porter/porter.sha256, computed by PortCheck) ports tools/porter/packs/<pack> onto <in> with the car's dalvikvm, PortCheck unpacks its .dz, dexopt, then `hud-ask odexcheck`
+#         (0.6.2: a pack with code families fam/<name>/ ports with the ONE family `PortCheck family` names for <in>; none or two fit = 10)
+#         (strict, --ours the pack's class list) judges the odex; `hud-ask portrec` records the result (AutoPlay's report and canary); ANY failure is exit 10 with the
+#         reason (the app stays stock), nothing written. One report per port result (0 / 10) through the MAP outbox.
+#   lib / recipes: the .so port is Wireless AutoPlay's (so-port, §5k): `hud-ask port <set> <mode> <name> <in> <out> --work W --tools T [--have <parts>]` writes <out> with the recipes of
+#         tools/recipes2 and its exit is this step's (0 do=written / 10 / 1; no answer: the retry rule, then 1; the lane library: 10). --have <parts> (lib mode, plan and port): the parts
+#         hud-ask named (its plan line part=) for the apps this install's dex porter wrote (/data/nemesis/jmk-autoplay-hud.ports): those parts exist although no profile fits.
+# Exit 10 is cached by NEMESIS like a result (key = stock md5 + this tool's md5 + package version), so it is ONLY ever the answer hud-ask gives after reading the unit's files. No AutoPlay
+# folder, no dex, no writable cache, a VM that dies, a hang (20 s, then one more try with 60 s), an unknown set or an answer that cannot be read is exit 1 with a reason, nothing cached.
+# The head unit's tool shell has no printf, awk, sed, head, tail, cut, tr, find or basename: only builtins, read, case, grep, cmp, md5, cp, dd, ps, kill, sleep.
+case "$0" in /*) ;; *) echo "hud-step: \$0 is not an absolute path ($0)"; exit 1 ;; esac
+TOOLS=${0%/*}
+R=${JMK_HUD_TEST_ROOT:-}                       # a sandbox root for the Mac tests only; empty on the car
+[ -n "$R" ] || export PATH=/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin
+LPATCH=$TOOLS/lpatch
+DEXOPT=$R/system/bin/dexopt
+DALVIKVM=$R/system/bin/dalvikvm
+if [ -n "$R" ]; then LPATCH=${JMK_LPATCH:-$LPATCH}; DEXOPT=${JMK_DEXOPT:-$DEXOPT}; DALVIKVM=${JMK_DALVIKVM:-$DALVIKVM}; [ -z "$JMK_LR_SHIMS" ] || . "$JMK_LR_SHIMS"; fi
+PORTER_GUARD=900; [ -z "$R" ] || PORTER_GUARD=${JMK_PORTER_GUARD:-900}   # seconds the port of one app may take (qemu: GPM ~ see 6t; the car: not measured)
+RECIPES=$TOOLS/recipes
+LOGF=$R/data/nemesis/livepatch-jmk-autoplay-hud.log
+# what dexopt builds against when the exec environment has no BOOTCLASSPATH (NEMESIS's BOOT_CP_DEFAULT is this same order)
+DEXOPT_BCP=/system/framework/core.jar:/system/framework/conscrypt.jar:/system/framework/okhttp.jar:/system/framework/core-junit.jar:/system/framework/bouncycastle.jar:/system/framework/ext.jar:/system/framework/framework.jar:/system/framework/framework2.jar:/system/framework/telephony-common.jar:/system/framework/voip-common.jar:/system/framework/mms-common.jar:/system/framework/android.policy.jar:/system/framework/services.jar:/system/framework/apache-xml.jar:/system/framework/webviewchromium.jar:/system/framework/automotive.jar
+GUARD1=20; GUARD2=60    # seconds hud-ask may take: the first try, then the one retry (a slow unit at install time must not look like "no answer")
+[ -z "$R" ] || { GUARD1=${JMK_HUD_ASK_GUARD1:-20}; GUARD2=${JMK_HUD_ASK_GUARD2:-60}; }
+
+MODE=$1; NAME=$2; IN=$3; OUT=$4
+logq() { mkdir -p "${LOGF%/*}" 2>/dev/null; echo "$(date) hud-step $MODE $NAME: $1" >> "$LOGF" 2>/dev/null; true; }
+say() { echo "$1"; logq "$1"; }
+pass() { say "pass-through: $1"; cleanup; exit 10; }
+refuse() { say "$1"; cleanup; exit 1; }
+W=$R/data/local/tmp/jmk-hud-step.$$
+cleanup() { rm -rf "$W" 2>/dev/null; }
+trap cleanup 0
+# 0.6.7 (the review before the lock): ONE handler for TERM / INT / HUP from the start; SIG_AT says where a signal lands:
+#   ""   nothing of a port begun: refused (exit 1, nothing cached), never the 0 that mksh gives an "exit" from a signal trap while an EXIT trap is set (0 = "built")
+#   ask  portok asked (AutoPlay may hold a mark for this --work): the asking hud-ask goes, portrec 10 only (no .ports line), pass (10)
+#   port after portok=yes: port_signal (the porter VM goes, port record 10 + portrec 10, pass)
+#   done the result is final (made, or a pass on its way): the signal is ignored, the step ends as it would
+# A second signal meets a handler that does nothing (not trap '': an ignored signal is inherited by every child, and the guards stop a hung child with a plain kill).
+SIG_AT=; ASKPID=
+on_signal() {
+    trap ':' TERM INT HUP
+    case "$SIG_AT" in
+        done) return 0 ;;
+        ask|port) port_signal "$1" ;;
+    esac
+    trap - 0
+    [ -z "$ASKPID" ] || killtree "$ASKPID"
+    say "hud-step: stopped by signal $1: nothing built"; cleanup; exit 1
+}
+trap 'on_signal TERM' TERM; trap 'on_signal INT' INT; trap 'on_signal HUP' HUP
+mkdir -p "$W" 2>/dev/null || { echo "hud-step: cannot make $W"; exit 1; }
+case "$MODE" in
+    odex|lib|recipes) [ -f "$IN" ] && [ -n "$OUT" ] || { echo "hud-step: usage: hud-step odex|lib|recipes <name> <in> <out>   |   hud-step unknown|profile|stale"; exit 1; } ;;
+    unknown|profile|stale|ports|canary) ;;
+    *) echo "hud-step: unknown mode $MODE"; exit 1 ;;
+esac
+chmod 0755 "$LPATCH" 2>/dev/null
+
+md5of() { set -- $(md5 "$1" 2>/dev/null); echo "$1"; }
+
+# ---------------------------------------------------------------- the one question
+SET=
+[ -f "$TOOLS/p/set" ] && read -r SET < "$TOOLS/p/set"
+[ -n "$SET" ] || refuse "this package has no tools/p/set (the table id hud-ask needs)"
+HUDASK=
+for d in "$R/data/nemesis/apps/jmk-autoplay" "$R/data/nemesis/packages/jmk-autoplay"; do
+    [ -f "$d/bin/hud-ask" ] && { HUDASK=$d/bin/hud-ask; break; }
+done
+[ -n "$HUDASK" ] || refuse "Wireless AutoPlay (jmk-autoplay) is not installed: install or update it first (no answer from hud-ask)"
+# 0.6.3: the port records and the canary passes live in this add-on's own folder; AutoPlay >= 1.2.0 (depends) takes --ports-dir
+PORTS_DIR=$R/data/nemesis/jmk-autoplay-hud/ports
+OUTBOX_DIR=$R/data/nemesis/jmk-autoplay-hud/outbox   # hud-ask's reports of our ports (results, first mount, canary) go to our outbox (AutoPlay 1.2.0 --outbox)
+# 0.6.4 keep (PROCESS-FLOWS 6t): this car's own port results, one per app, kept for a later install. Survives an update (this folder is not the package's), goes
+# with a real uninstall (store_remove takes the whole folder). KEEP_V: raise it when the steps after the porter change (dz unpack, zipadd, dexopt): the test pins their text.
+KEEP_DIR=$R/data/nemesis/jmk-autoplay-hud/keep; KEEP_V=1
+mkdir -p "$PORTS_DIR" "$OUTBOX_DIR" 2>/dev/null; chmod 0700 "$PORTS_DIR" 2>/dev/null; chmod 0755 "$OUTBOX_DIR" 2>/dev/null
+if [ "$MODE" = canary ]; then   # the settings service's boot step: AutoPlay's canary watch over THIS add-on's records, as a long-lived child the service starts and stops
+    cleanup; trap - 0
+    exec sh "$HUDASK" canary --ports-dir "$PORTS_DIR" --outbox "$OUTBOX_DIR" --pkg jmk-autoplay-hud < /dev/null
+fi
+ASKTOOLS=$TOOLS   # the folder hud-ask finds lpatch, p/ and recipes/ in; the Mac tests' host lpatch replaces the ARM one through a folder of links
+if [ -n "$R" ] && [ -n "$JMK_LPATCH" ]; then mkdir -p "$W/t" && ln -s "$TOOLS/p" "$W/t/p" && ln -s "$TOOLS/recipes" "$W/t/recipes" && ln -s "$TOOLS/recipes2" "$W/t/recipes2" && ln -s "$TOOLS/porter" "$W/t/porter" && ln -s "$LPATCH" "$W/t/lpatch" && ASKTOOLS=$W/t; fi
+ASKOUT=$W/ask.out; ASKERR=$W/ask.err; ASK_RC=
+killtree() {   # killtree <pid>: the pid and its own children (toolbox ps: USER PID PPID ...)
+    local u p pp rest
+    ps 2>/dev/null | while read -r u p pp rest; do [ "$pp" = "$1" ] && kill "$p" 2>/dev/null; done
+    kill "$1" 2>/dev/null
+}
+ask_once() {   # ask_once <guard seconds> <args>: hud-ask's answer in $ASKOUT, its exit code in ASK_RC (empty = it did not finish in time)
+    local g=$1 pid n=0
+    shift
+    rm -f "$ASKOUT" "$ASKERR"; ASK_RC=
+    sh "$HUDASK" "$@" > "$ASKOUT" 2> "$ASKERR" < /dev/null &
+    pid=$!; ASKPID=$pid
+    while kill -0 "$pid" 2>/dev/null && [ $n -lt $g ]; do sleep 1; n=$((n + 1)); done
+    if kill -0 "$pid" 2>/dev/null; then killtree "$pid"; wait "$pid" 2>/dev/null; ASKPID=; return 1; fi
+    wait "$pid"; ASK_RC=$?; ASKPID=
+}
+LASTLINE=
+last_line() { local l; LASTLINE=; [ -f "$ASKOUT" ] || return 0; while IFS= read -r l || [ -n "$l" ]; do [ -z "$l" ] || LASTLINE=$l; done < "$ASKOUT"; }
+answered() {   # answered <verb>: did the last ask_once give a usable answer (exit code and last line agree)?
+    [ -n "$ASK_RC" ] || return 1
+    last_line
+    case "$1:$ASK_RC" in
+        plan:0) case "$LASTLINE" in do=?*) return 0 ;; esac; return 1 ;;   # 0.6.0: any do= word with exit 0 is an answer (an unknown one is a logged pass below)
+        plan:10) case "$LASTLINE" in do=pass*) return 0 ;; esac; return 1 ;;
+        plan:1) case "$LASTLINE" in do=refuse*) return 0 ;; esac; return 1 ;;
+        unknown:0) [ "$LASTLINE" = unknown=none ] && return 0 ;;
+        unknown:11) case "$LASTLINE" in app=*" code="*) return 0 ;; esac; return 1 ;;
+        profile:0) case "$LASTLINE" in profile=*) return 0 ;; esac; return 1 ;;
+        profile:10) case "$LASTLINE" in profile=none*) return 0 ;; esac; return 1 ;;
+        stale:0) [ "$LASTLINE" = stale=none ] && return 0 ;;
+        stale:12) case "$LASTLINE" in stale=?*) return 0 ;; esac; return 1 ;;
+        ports:0) [ "$LASTLINE" = ports=ok ] && return 0 ;;
+        ports:13) case "$LASTLINE" in ports=off:?*) return 0 ;; esac; return 1 ;;
+        port:0) [ "$LASTLINE" = do=written ] && return 0 ;;
+        portok:0) [ "$LASTLINE" = portok=yes ] && return 0 ;;
+        portok:10) case "$LASTLINE" in portok=no*) return 0 ;; esac; return 1 ;;
+        odexcheck:0) [ "$LASTLINE" = odex=ok ] && return 0 ;;
+        odexcheck:10) case "$LASTLINE" in odex=miss*) return 0 ;; esac; return 1 ;;
+        portrec:0) [ "$LASTLINE" = portrec=ok ] && return 0 ;;
+        port:10) case "$LASTLINE" in do=pass*) return 0 ;; esac; return 1 ;;
+        *:1) case "$LASTLINE" in do=refuse*) return 0 ;; esac; return 1 ;;
+    esac
+    return 1
+}
+ask() {   # ask <verb> <args>: hud-ask once with the 20 s guard, once more with the 60 s guard when it gave no answer; still none: refuse (exit 1, never 10)
+    local verb=$1 t=0 g
+    for g in $GUARD1 $GUARD2; do
+        t=$((t + 1))
+        case "$verb" in odexcheck) ask_once "$g" "$@" ;; *) ask_once "$g" "$@" --work "$W" --tools "$ASKTOOLS" --ports-dir "$PORTS_DIR" --outbox "$OUTBOX_DIR" ${BUILDF:+--build} ${BUILDF:+"$BUILDF"} ;; esac   # 0.6.3: the port records are this add-on's (AutoPlay >= 1.2.0)   # odexcheck takes exactly its two files and its options
+        if answered "$verb"; then logq "hud-ask $verb set=$ASKSET: exit $ASK_RC (try $t)"; return 0; fi
+        last_line
+        logq "hud-ask $verb set=$ASKSET gave no answer (try $t, guard $g s, exit ${ASK_RC:-none}${LASTLINE:+, last line: $LASTLINE})"
+    done
+    if [ -n "$ASK_RC" ]; then refuse "no answer from hud-ask (Wireless AutoPlay ${LASTLINE:+says: $LASTLINE; }exit $ASK_RC, twice): nothing is built or cached"; fi
+    refuse "no answer from hud-ask (Wireless AutoPlay did not finish in $GUARD1 s, nor in $GUARD2 s on the second try): nothing is built or cached"
+}
+
+# 0.7.1 (the judge spec, PROCESS-FLOWS 6x): AutoPlay keeps the judgement table j<n>, this zip carries its build table (tools/p/build: set, judge, v <value> lines).
+# The new path only when ALL hold: the server flag hud_judge=1 (default OFF), read here from its own files as the settings service reads it (flag_get: the test car's
+# flags-override first, then the signed flags list; absent = off). Not from persist.gen5w.hud.judge.on: every preuninstall, an update's too, clears that property and
+# only the new postinstall writes it again, after the LivePatch builds that run this step (review 12-16 #1). tools/p/build has its two head
+# lines, and AutoPlay's `hud-ask judges` (>= 1.3.6) answers exit 0 "judges=<ids> build=1" with the build's judge id among them. Then every ask names the judge id in the
+# set's place and carries --build tools/p/build; the reports keep set=$SET (this build's id). Anything else: the set of tools/p/set as before (an older AutoPlay answers
+# judges with exit 1). ONE try with the first guard: the judges question never refuses, it only chooses the path.
+ASKSET=$SET; BUILDF=
+judge_on() {   # 0 when the server flag hud_judge=1: flags-override, then the flags list, the first line that names it decides (lp-settings.sh flag_get's rule)
+    local f l
+    for f in "$R/data/nemesis/jmk-autoplay-hud/flags-override" "$R/data/nemesis/jmk-updates/flags"; do
+        [ -f "$f" ] || continue
+        while IFS= read -r l || [ -n "$l" ]; do case "$l" in hud_judge=1) return 0 ;; hud_judge=0) return 1 ;; esac; done < "$f"
+    done
+    return 1
+}
+judge_path() {
+    local l bset= bj= ids= i
+    judge_on || return 0
+    [ -f "$TOOLS/p/build" ] || { logq "judge: no tools/p/build: set $SET"; return 0; }
+    { read -r l; case "$l" in "set "?*) bset=${l#set } ;; esac; read -r l; case "$l" in "judge j"?*" "?*) bj=${l#judge }; bj=${bj%% *} ;; esac; } < "$TOOLS/p/build"   # "judge j<n> <hash12>": the id; the hash is AutoPlay's join's to check
+    [ "$bset" = "$SET" ] && [ -n "$bj" ] || { logq "judge: the first two lines of tools/p/build are not \"set $SET\" + \"judge j<n> <hash12>\": set $SET"; return 0; }
+    ask_once "$GUARD1" judges
+    last_line
+    [ "$ASK_RC" = 0 ] && case "$LASTLINE" in "judges="*" build=1") true ;; *) false ;; esac || { logq "judge: AutoPlay has no judges answer (exit ${ASK_RC:-none}${LASTLINE:+, $LASTLINE}): set $SET"; return 0; }
+    ids=${LASTLINE#judges=}; ids=${ids% build=1}
+    local IFS=' ,'   # the ids split on commas or spaces (the car has no tr)
+    for i in $ids; do
+        [ "$i" = "$bj" ] && { ASKSET=$bj; BUILDF=$TOOLS/p/build; logq "judge: $bj with tools/p/build (set $SET)"; return 0; }
+    done
+    logq "judge: AutoPlay's judges ($ids) has no $bj: set $SET"
+}
+case "$MODE" in unknown|profile|stale|ports|odex|lib|recipes) judge_path ;; esac
+
+case "$MODE" in
+unknown|profile|stale|ports)
+    ask "$MODE" "$ASKSET"
+    rc=$ASK_RC
+    while IFS= read -r l || [ -n "$l" ]; do logq "hud-ask: $l"; done < "$ASKOUT"
+    cat "$ASKOUT"
+    cleanup; exit "$rc" ;;
+esac
+
+# ---------------------------------------------------------------- odex | lib | recipes: ask for the plan, do what it lists
+PORTS=$R/data/nemesis/jmk-autoplay-hud.ports
+HAVE=   # 0.6.0: the parts this install's dex porter wrote (the app steps run first; each ports line with rc 0 keeps the part hud-ask named): the library plan and port get --have <parts>
+if [ "$MODE" = lib ] && [ -f "$PORTS" ]; then
+    hv=
+    while IFS= read -r l || [ -n "$l" ]; do set -- $l; [ "$2" = 0 ] && [ -n "$9" ] && [ "$9" != - ] && case ",$hv," in *",$9,"*) ;; *) hv=${hv:+$hv,}$9 ;; esac; done < "$PORTS"
+    [ -z "$hv" ] || HAVE="--have $hv"
+fi
+[ -z "$HAVE" ] || logq "the dex porter wrote HKMC_GPM in this install: asking with $HAVE"
+ask plan "$ASKSET" "$MODE" "$NAME" "$IN" $HAVE
+rc=$ASK_RC
+A_DELTA=; A_WANT=; A_DEX=; A_APK=; A_RECIPE=; A_DO=; A_PACK=; A_PART=; A_CTX=
+while IFS= read -r l || [ -n "$l" ]; do
+    logq "hud-ask: $l"
+    case "$l" in
+        delta=*) A_DELTA=${l#delta=} ;;
+        want=*) A_WANT=${l#want=} ;;
+        dex=*) A_DEX=${l#dex=} ;;
+        apk=*) A_APK=${l#apk=} ;;
+        recipe=*) A_RECIPE=${l#recipe=} ;;
+        do=*) A_DO=${l#do=} ;;
+        pack=*) A_PACK=${l#pack=} ;;
+        part=*) A_PART=${l#part=} ;;
+        ctx=*) A_CTX=${l#ctx=} ;;   # 0.6.1: hud-ask's "ctx=off" (the server's switch for the context-hunk rule of this pack) runs porter with PORTER_JMK_CTX=0
+    esac
+done < "$ASKOUT"
+case "$rc" in
+    10) pass "${A_DO#pass why=}" ;;
+    1) refuse "${A_DO#refuse why=}" ;;
+esac
+# 0.6.0: an answer this version does not know (a newer AutoPlay) is a pass-through that names it, never a refusal: the install goes on with this file stock
+case "$A_DO" in build|port) ;; *) pass "hud-ask answered do=$A_DO, which this HUD version does not know: $NAME stays stock" ;; esac
+
+chain() {   # chain <in> <out>: the delta pieces of A_DELTA applied in order (tools/p/<piece>, each checked by lpatch against its own source and target md5)
+    local c=$1 out=$2 rest=$A_DELTA p t n=0
+    while [ -n "$rest" ]; do
+        case "$rest" in *+*) p=${rest%%+*}; rest=${rest#*+} ;; *) p=$rest; rest= ;; esac
+        n=$((n + 1))
+        if [ -n "$rest" ]; then t=$W/chain.$n; else t=$out; fi
+        [ -f "$TOOLS/p/$p" ] || { say "missing patch $p"; return 1; }
+        "$LPATCH" delta "$TOOLS/p/$p" "$c" "$t" >/dev/null 2>&1 && [ -s "$t" ] || { say "patch piece $n ($p) did not apply"; [ "$c" = "$1" ] || rm -f "$c"; return 1; }
+        [ "$c" = "$1" ] || rm -f "$c"
+        c=$t
+    done
+    say "chain $n ok $NAME"
+}
+lp_state() {   # lp_state <recipe id> <file>: PATCHABLE | APPLIED | ... | ERROR
+    local o w st=ERROR
+    o=$("$LPATCH" check "$RECIPES/$1.recipe" "$2" 2>&1)
+    set -f; for w in $o; do case "$w" in status=*) st=${w#status=} ;; esac; done; set +f
+    echo "$st"
+}
+
+# fsize <file>: its size in bytes (the number just before the date in `ls -l`: toolbox prints "mode owner group size date time name", a host prints a month name; empty when it cannot be told)
+fsize() {
+    local w prev=
+    set -f
+    for w in $(ls -ld "$1" 2>/dev/null); do
+        case "$w" in
+            [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) set +f; echo "$prev"; return 0 ;;
+        esac
+        prev=$w
+    done
+    set +f
+    return 1
+}
+
+# ---------------------------------------------------------------- the porter path (6t): odex, chosen by hud-ask (do=port pack=<pack>); every failure is a pass-through (10)
+cpu_of() {   # cpu_of <pid>: utime + stime of /proc/<pid>/stat (clock ticks), empty when it cannot be read (fields 14 and 15; the name in brackets may hold spaces)
+    local l
+    { read -r l < "$R/proc/$1/stat"; } 2>/dev/null || return 0
+    set -- ${l##*") "}
+    case "${12}${13}" in ''|*[!0-9]*) return 0 ;; esac
+    echo $(( ${12} + ${13} ))
+}
+jvm() {   # jvm <guard s> <log file> <jar> <class> <args>: the car's dalvikvm in a private ANDROID_DATA (its dalvik-cache), as NEMESIS starts its own porter (livepatch.c porter_start); JVM_RC = exit, empty = killed at the guard
+    # 0.6.4 (DWPT CVEV V040, 12-09: PortCheck dz killed at 120 s on a slow unit): the guard counts the seconds in which the VM used NO cpu time, not the seconds since it started;
+    # a VM that works on, however slowly, is left to finish. A second fence (20 x the guard of wall time) stops one that spins without end. No /proc reading: wall time, as before.
+    local g=$1 lg=$2 jar=$3 pid n=0 idle=0 c last=
+    shift 3
+    JVM_RC=
+    mkdir -p "$W/ad/dalvik-cache" 2>/dev/null
+    ANDROID_DATA=$W/ad ANDROID_ROOT=/system BOOTCLASSPATH=${BOOTCLASSPATH:-$DEXOPT_BCP} PORTER_JMK_CTX=$PJCTX "$DALVIKVM" -Xmx512m -XX:HeapMinFree=16m -XX:HeapMaxFree=128m -cp "$jar" "$@" > "$lg" 2>&1 < /dev/null &
+    pid=$!; JPID=$pid
+    [ -z "$MEMF" ] || { mem_free; MEM_START=$MF; MEM_MIN=$MF; MEM_HWM=; mem_write 0; }
+    while kill -0 "$pid" 2>/dev/null && [ $idle -lt $g ] && [ $n -lt $((g * 20)) ]; do
+        sleep 1; n=$((n + 1))
+        c=$(cpu_of "$pid")
+        if [ -n "$c" ] && [ "$c" != "$last" ]; then idle=0; last=$c; else idle=$((idle + 1)); fi
+        [ -z "$MEMF" ] || mem_step "$pid" "$n"
+    done
+    if kill -0 "$pid" 2>/dev/null; then killtree "$pid"; wait "$pid" 2>/dev/null; JPID=; [ -z "$MEMF" ] || mem_write "$n"; JVM_WHY="no cpu time for $idle s (after $n s)"; [ $idle -lt $g ] && JVM_WHY="still running after $n s"; return 1; fi
+    [ $n -le $g ] || logq "jvm: $* took $n s (guard: $g s without cpu time)"
+    wait "$pid"; JVM_RC=$?; JPID=
+    [ -z "$MEMF" ] || mem_write "$n"
+}
+# 0.6.7 (a NEEV V040 car 12-10: the head unit restarted twice while porter ran on PhoneProjection, no trace of why; PROCESS-FLOWS 6t "interrupted ports"): the porter VM's memory,
+# measured only while porter.Main runs (MEMF set): MemFree when it starts and its lowest, the VM's peak resident size (VmHWM). Every 10 s and at the end one line goes to
+# <ports-dir>/porting/<App>.mem "start=<kB> min=<kB> hwm=<kB> secs=<s>" (a word not read: "-"); portrec removes it, so a file left after a boot is a port that never ended.
+# AutoPlay only reads it (its interrupted report). No subshell per second: the readers set MF / HW.
+MEMF=; MEM_START=; MEM_MIN=; MEM_HWM=; JPID=
+mem_free() {   # MF = MemFree of /proc/meminfo in kB, empty when it cannot be read
+    local k v u
+    MF=
+    [ -r "$R/proc/meminfo" ] || return 0
+    while read -r k v u; do [ "$k" = MemFree: ] && break; done < "$R/proc/meminfo"
+    [ "$k" = MemFree: ] || return 0
+    case "$v" in ""|*[!0-9]*) ;; *) MF=$v ;; esac
+}
+hwm_of() {   # HW = VmHWM of /proc/<pid>/status in kB, empty when it cannot be read
+    local k v u
+    HW=
+    [ -r "$R/proc/$1/status" ] || return 0
+    while read -r k v u; do [ "$k" = VmHWM: ] && break; done < "$R/proc/$1/status"
+    [ "$k" = VmHWM: ] || return 0
+    case "$v" in ""|*[!0-9]*) ;; *) HW=$v ;; esac
+}
+mem_step() {   # mem_step <pid> <seconds>: the lowest MemFree and the highest VmHWM so far; the file every 10 s
+    mem_free; [ -z "$MF" ] || { [ -n "$MEM_MIN" ] && [ "$MF" -ge "$MEM_MIN" ]; } || MEM_MIN=$MF
+    hwm_of "$1"; [ -z "$HW" ] || { [ -n "$MEM_HWM" ] && [ "$HW" -le "$MEM_HWM" ]; } || MEM_HWM=$HW
+    [ $(($2 % 10)) != 0 ] || mem_write "$2"
+}
+mem_write() {   # mem_write <seconds>: the one line, written under a temporary name and moved (a write stopped half way leaves the last whole line)
+    { echo "start=${MEM_START:--} min=${MEM_MIN:--} hwm=${MEM_HWM:--} secs=$1" > "$MEMF.tmp" && mv "$MEMF.tmp" "$MEMF"; } 2>/dev/null || rm -f "$MEMF.tmp" 2>/dev/null
+}
+mem_args() {   # portrec's words for a measured port (AutoPlay >= the floor reads them); none when nothing was measured
+    echo "${MEM_START:+--memfree-start $MEM_START} ${MEM_MIN:+--memfree-min $MEM_MIN} ${MEM_HWM:+--rss $MEM_HWM}"
+}
+mem_word() {   # this package's own report: " mem=<start>/<min>/<hwm>" when measured
+    [ -n "$MEM_START$MEM_MIN$MEM_HWM" ] && echo " mem=${MEM_START:--}/${MEM_MIN:--}/${MEM_HWM:--}"
+}
+lastof() { local l x=; [ -f "$1" ] || { echo; return 0; }; while IFS= read -r l || [ -n "$l" ]; do [ -z "$l" ] || x=$l; done < "$1"; echo "$x"; }
+# 0.7.1 (one PortCheck VM per app; PROCESS-FLOWS 6t "PortCheck before porter"): each dalvikvm start costs seconds on a slow unit, so the checks before porter (sha256 of porter.jar,
+# deps of <in>, family of a pack with fam/) are asked in ONE start: `PortCheck multi <dir> <verb> <args> -- ...` writes part n's answer line to <dir>/<n>.out and its exit to <dir>/<n>.rc,
+# exactly what that verb alone prints and returns. pc_ask then reads part n as if the verb had run alone, and every check after it is the same text as before.
+# Same guard as each separate call (PC_GUARD = 120 s without cpu time on the car). No usable answer (the VM stopped, an exit or last line other than "porter-check: multi <n> done", a part whose
+# exit or line is not its verb's answer: an older pcheck.jar prints its usage, 2) -> PCM stays empty and pc_ask runs each verb in its own VM as before, said in the log.
+PCM=; PCL=
+PC_GUARD=120; [ -z "$R" ] || PC_GUARD=${JMK_PC_GUARD:-120}   # 120 s without cpu time, as every PortCheck call (dz keeps its literal 120); the Mac tests may shorten it
+pc_multi() {   # pc_multi sha256 <file> -- deps <odex> [-- family <odex> <pack> <App>]  (the parts in this order)
+    local want=1 a i=0 r l v why=
+    PCM=
+    for a in "$@"; do [ "$a" = -- ] && want=$((want + 1)); done
+    rm -rf "$W/pcm" 2>/dev/null
+    if mkdir "$W/pcm" 2>/dev/null; then
+        jvm "$PC_GUARD" "$W/pc.log" "$TOOLS/porter/pcheck.jar" com.jmk.hud.porter.PortCheck multi "$W/pcm" "$@"
+        l=$(lastof "$W/pc.log")
+        if [ -z "$JVM_RC" ]; then why="the VM stopped: $JVM_WHY"
+        elif [ "$JVM_RC" != 0 ] || [ "$l" != "porter-check: multi $want done" ]; then why="exit $JVM_RC: ${l:-no line}"
+        else
+            for v in sha256 deps family; do
+                i=$((i + 1)); [ $i -le $want ] || break
+                r=; { read -r r < "$W/pcm/$i.rc"; } 2>/dev/null; l=$(lastof "$W/pcm/$i.out")
+                case "$v:$r:$l" in
+                    "sha256:0:porter-check: sha256 "?*|"deps:0:porter-check: deps "?*|"family:0:porter-check: family "?*|"family:1:porter-check: FAIL family"*) ;;
+                    *) why="part $i ($v) answered exit ${r:-none}: ${l:-no line}"; break ;;
+                esac
+            done
+        fi
+    else why="no folder for its answers"; fi
+    a=; [ $want -lt 3 ] || a=", family"
+    if [ -z "$why" ]; then PCM=1; logq "PortCheck multi: $want checks (sha256, deps$a) from one VM"; return 0; fi
+    say "PortCheck multi gave no usable answer ($why): the checks run one by one, each in its own VM"
+    return 1
+}
+pc_ask() {   # pc_ask <part> <verb> <args>: PCL = the verb's answer line, JVM_RC = its exit (empty = the VM stopped at the guard): pc_multi's part, else one VM as before
+    local i=$1
+    shift
+    if [ -n "$PCM" ]; then JVM_RC=; { read -r JVM_RC < "$W/pcm/$i.rc"; } 2>/dev/null; PCL=$(lastof "$W/pcm/$i.out"); return 0; fi
+    jvm "$PC_GUARD" "$W/pc.log" "$TOOLS/porter/pcheck.jar" com.jmk.hud.porter.PortCheck "$@"
+    PCL=$(lastof "$W/pc.log")
+}
+# the port's record and report (6t; tools/port-report.sh): /data/nemesis/jmk-autoplay-hud.ports keeps one line per app "<App> <rc> <pack> <epoch of the port> <first mounted boot|-> <in md5>
+# <out md5|-> <set>" (the settings service fills the fifth word, lp-status.sh port_mounted); the report goes once per version and key
+PR_ROOT=$R
+if [ -f "$TOOLS/port-report.sh" ]; then . "$TOOLS/port-report.sh"; else port_send() { logq "no tools/port-report.sh: report $2 not sent"; }; port_app() { echo other; }; port_in8() { echo none; }; fi
+PORTS=$R/data/nemesis/jmk-autoplay-hud.ports
+pkg_ver() { local l; [ -f "$TOOLS/../NEMESIS.data" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in package-version=*) echo "${l#package-version=}"; return 0 ;; esac; done < "$TOOLS/../NEMESIS.data"; echo unknown; }
+port_record() {   # port_record <rc> <out md5|->
+    local rc=$1 o=$2 l t=$PORTS.$$ in
+    in=$(md5of "$IN"); [ -n "$in" ] || in=none
+    : > "$t" 2>/dev/null || return 0
+    [ -f "$PORTS" ] && while IFS= read -r l || [ -n "$l" ]; do set -- $l; [ "$1" = "$NAME" ] || echo "$l" >> "$t"; done < "$PORTS"
+    echo "$NAME $rc $A_PACK $(date +%s 2>/dev/null) - $in $o $SET ${A_PART:--} $MODEW $(prov) $(provk)" >> "$t"   # 0.6.2: + the mode word and the provenance (the mounted report repeats them)
+    mv "$t" "$PORTS" 2>/dev/null || { rm -f "$t"; logq "WARNING: the port record of $NAME could not be written ($PORTS)"; }   # 0.6.4: never silent
+}
+port_report() {   # port_report <rc> <out md5|-> [why]
+    local in key d
+    in=$(md5of "$IN"); [ -n "$in" ] || in=none
+    key=port-$(port_app "$NAME")-$1-$(port_in8 "$in")
+    d="app=$NAME pack=$A_PACK rc=$1 in=$in out=$2 set=$SET mode=$MODEW $(prov) sw=on $(provk)${3:+ why=$3}$(mem_word)"
+    port_send "$(pkg_ver)" "$key" "$d"
+    logq "report install: $key ($d)"
+}
+ppass() { SIG_AT=done; port_record 10 -; portrec 10 "$1"; pass "$1"; }   # 0.6.7: a pass on its way is not stopped again by a signal (one portrec per run)
+port_signal() {   # 0.6.7: a signal while portok is asked (ask) or after portok=yes (port): the asking hud-ask and the porter VM (with their children) go, then a pass (10)
+    local at=$SIG_AT
+    SIG_AT=done; trap - 0   # mksh: with an EXIT trap set, "exit 10" from a signal trap ends with the EXIT trap's status (0 = "built" to NEMESIS); pass runs cleanup itself
+    [ -z "$ASKPID" ] || { killtree "$ASKPID"; wait "$ASKPID" 2>/dev/null; ASKPID=; }
+    [ -z "$JPID" ] || { killtree "$JPID"; wait "$JPID" 2>/dev/null; JPID=; }
+    MEMF=
+    [ "$at" = port ] || { portrec 10 "stopped by signal $1"; pass "stopped by signal $1"; }   # ask: portrec ends a mark of this --work; no .ports line (the answer was not read)
+    ppass "stopped by signal $1"
+}
+# AutoPlay's own door for the port (5k, AutoPlay >= 1.1.0): portok before, odexcheck after dexopt, portrec after the result. In the porter path a hud-ask that gives no answer is a
+# pass (10) like every other failure here, never the refusal of the plan question.
+CIN=; COUT=-; MODEW=odex; NCTX=0; NHEAD=0
+# 0.6.2 provenance (stage 2: the Mac makes the same port again from these words; PROCESS-FLOWS 6t / 5k). AutoPlay >= 1b33d549 adds key= fw= eng= deps= to its record from portrec's
+# --engine <porter id> and --odex <stock odex>; this step adds fam=<code family> ctx=<on|off> after the mode word (--mode, AutoPlay prints it as given). This package's own report
+# (no portrec answer) carries the same words: key=<the pack's sha256, packs/INDEX> fw=<ro.build.product> eng=<porter id> deps=<PortCheck deps: 12 hex, AutoPlay's rule>
+P_FW=-; P_ENG=-; P_DEPS=-; P_KEY=-; FAMW=-; PJCTX=1
+prov() { local c=on; [ "$PJCTX" = 0 ] && c=off; echo "fam=$FAMW ctx=$c"; }
+provk() { echo "key=$P_KEY fw=$P_FW eng=$P_ENG deps=$P_DEPS"; }
+portrec() {   # portrec <rc> [why]: AutoPlay's record of the port (its log line, report, mark, canary); none answered -> this package's own report
+    local rc=$1 why=$2 a
+    rm -f "$PORTS_DIR/porting/$NAME.mem" 2>/dev/null   # 0.6.7: the port ended (made or passed): no "never ended" file stays
+    a="--kind app --path /system/app/$NAME.odex --pkg jmk-autoplay-hud --procs $(procs_of "$NAME") --in ${CIN:-none} --out $COUT --recipe $A_PACK $(mem_args)"
+    # 0.6.4 (AutoPlay >= 1.2.4): a made result names the odex that odexcheck passed; AutoPlay measures the code inside it (code=) for its boot check, since --out is the code
+    # BEFORE dexopt and dexopt rewrites it (the boot check compares the mounted odex: "mounted, but not the marked result" on every port before this)
+    local res=; [ "$rc" = 0 ] && [ -s "$OUT" ] && res=$OUT
+    if ( refuse() { exit 1; }; ask portrec "$ASKSET" "$NAME" "$rc" $a --engine "$P_ENG" --odex "$IN" --mode "$MODEW $(prov)" ${why:+--why "$why"} ${res:+--result "$res"} ) >/dev/null 2>&1; then logq "portrec $NAME $rc: recorded by Wireless AutoPlay"; else logq "portrec $NAME $rc: no answer from Wireless AutoPlay: this package reports it"; port_report "$rc" "$COUT" "$why"; fi
+}
+# odex_check <pack dir>: hud-ask odexcheck of $OUT against the stock $IN (strict; our uses-library classes from $W/unverified.txt); ASK_RC and LASTLINE as ask leaves them
+odex_check() {
+    if [ -s "$W/unverified.txt" ]; then ask odexcheck "$IN" "$OUT" --ours "$1/ours.txt" --ours-unverified "$W/unverified.txt"; else ask odexcheck "$IN" "$OUT" --ours "$1/ours.txt"; fi
+    last_line
+    while IFS= read -r l || [ -n "$l" ]; do logq "hud-ask: $l"; done < "$ASKOUT"
+}
+# keep_words: every input that decides a port result, on one line. The set id is not one (a new set with the same pack is the same port); an unread word ("-") is never kept or used.
+keep_words() { echo "v$KEEP_V in=$(md5of "$IN") apk=$(md5of "$A_APK") pack=$A_PACK sha=$P_KEY fam=$FAMW ctx=$PJCTX eng=$P_ENG deps=$P_DEPS"; }
+keep_known() { [ "$P_KEY" != - ] && [ "$P_ENG" != - ] && [ "$P_DEPS" != - ] && [ -n "$P_KEY$P_ENG$P_DEPS" ]; }
+# keep_try <pack dir>: after portok said yes. 0 = $OUT is the kept result and odexcheck passed it now (COUT and MODEW from the key); 1 = port as before (a kept file that fails goes)
+keep_try() {
+    local k=$KEEP_DIR/$NAME.key o=$KEEP_DIR/$NAME.odex words kw kl x kodex= kcode= kmode=
+    [ -f "$k" ] && [ -f "$o" ] || return 1
+    keep_known || { say "keep: a word of this port could not be read: $NAME is ported again"; return 1; }
+    words=$(keep_words)
+    { IFS= read -r kw; IFS= read -r kl; } < "$k" 2>/dev/null
+    [ "$kw" = "$words" ] || { say "keep: the kept $NAME was made from other inputs: ported again"; logq "keep: kept [$kw] now [$words]"; return 1; }
+    for x in $kl; do case "$x" in odex=*) kodex=${x#odex=} ;; code=*) kcode=${x#code=} ;; mode=*) kmode=${x#mode=} ;; esac; done
+    case "$kodex:$kcode" in *[!0-9a-f:]*|:*|*:) say "keep: the key of the kept $NAME is not whole: ported again"; rm -f "$k" "$o"; return 1 ;; esac
+    [ ${#kodex} = 32 ] && [ ${#kcode} = 32 ] && [ -n "$kmode" ] || { say "keep: the key of the kept $NAME is not whole: ported again"; rm -f "$k" "$o"; return 1; }
+    [ "$(md5of "$o")" = "$kodex" ] || { say "keep: the kept $NAME.odex is not the file that was kept (md5): ported again"; rm -f "$k" "$o"; return 1; }
+    rm -f "$OUT"
+    cat "$o" > "$OUT" 2>/dev/null && [ "$(md5of "$OUT")" = "$kodex" ] || { rm -f "$OUT"; say "keep: the kept $NAME.odex could not be copied: ported again"; return 1; }
+    odex_check "$1"
+    [ "$ASK_RC" = 0 ] || { rm -f "$OUT" "$k" "$o"; say "keep: the kept $NAME.odex fails the on-car check now (${LASTLINE#odex=miss why=}): ported again"; return 1; }
+    COUT=$kcode; MODEW=$kmode
+    say "keep: $NAME uses its result kept from an earlier install (same stock, apk, pack, family, ctx, porter, deps; odex $kodex): the porter is not run"
+    return 0
+}
+# keep_save: after odexcheck passed a made port. The key goes first and comes back last, both written under a temporary name and moved: a write cut by a power loss leaves no key,
+# or a key whose odex md5 the kept file does not match; keep_try then ports again. A failure here never touches the result: only a WARNING.
+keep_save() {
+    keep_known || { logq "keep: $NAME is not kept (a word could not be read)"; return 0; }
+    mkdir -p "$KEEP_DIR" 2>/dev/null; chmod 0700 "$KEEP_DIR" 2>/dev/null
+    rm -f "$KEEP_DIR/$NAME.key"
+    if cat "$OUT" > "$KEEP_DIR/.$NAME.odex.tmp" 2>/dev/null && mv "$KEEP_DIR/.$NAME.odex.tmp" "$KEEP_DIR/$NAME.odex" 2>/dev/null \
+       && { keep_words; echo "odex=$(md5of "$KEEP_DIR/$NAME.odex") code=$COUT mode=$MODEW"; } > "$KEEP_DIR/.$NAME.key.tmp" 2>/dev/null && sync \
+       && mv "$KEEP_DIR/.$NAME.key.tmp" "$KEEP_DIR/$NAME.key" 2>/dev/null; then logq "keep: $NAME kept for a later install"
+    else rm -f "$KEEP_DIR/.$NAME.odex.tmp" "$KEEP_DIR/.$NAME.key.tmp" "$KEEP_DIR/$NAME.key"; say "WARNING: keep: $NAME could not be kept (a later install ports it again)"; fi
+}
+porter_path() {
+    local pk=$TOOLS/porter/packs/$A_PACK pj=$TOOLS/porter/porter.jar pc=$TOOLS/porter/pcheck.jar want l app= t0 t1
+    say "porter path: $NAME with pack $A_PACK (hud-ask: the stock code is in no table line)"
+    P_FW=$(getprop ro.build.product 2>/dev/null); case "$P_FW" in ''|*[!A-Za-z0-9._:+,\|-]*) P_FW=- ;; esac; [ ${#P_FW} -le 64 ] || P_FW=-
+    while IFS= read -r l || [ -n "$l" ]; do set -- $l; [ "$1" = "$A_PACK" ] && P_KEY=$2; done < "$TOOLS/porter/packs/INDEX" 2>/dev/null; case "$P_KEY" in *[!0-9a-f]*) P_KEY=- ;; esac   # the server's fw token: A-Za-z0-9_.:+,|- and at most 64
+    PJCTX=1; [ "$A_CTX" != off ] || PJCTX=0
+    refuse() { ppass "$1"; }   # from here every failure, a hud-ask that gives no answer too, is a pass-through
+    CIN=$(md5of "$A_DEX"); [ -n "$CIN" ] || CIN=$(md5of "$IN")
+    SIG_AT=ask
+    ask portok "$ASKSET" "$NAME" --in "$CIN" --recipe "$A_PACK"
+    last_line
+    while IFS= read -r l || [ -n "$l" ]; do logq "hud-ask: $l"; done < "$ASKOUT"
+    # 0.6.7: "running" = another run of this step ports the same app in this boot (AutoPlay's mark): this run writes NO port record and NO portrec, so the other run's
+    # mark and the .ports line it is judged by stay as they are (a record here would read as "finished" after a cut of the other run)
+    case "$ASK_RC:$LASTLINE" in "10:portok=no why=running"*) SIG_AT=done; pass "hud-ask says another run ports $NAME now (${LASTLINE#portok=no why=}): nothing recorded" ;; esac
+    [ "$ASK_RC" = 0 ] || ppass "hud-ask says no port of $NAME now (${LASTLINE#portok=no why=})"
+    # 0.6.7: after portok=yes AutoPlay holds a mark of this port until portrec; a stop by a signal ends it as a pass too (on_signal -> port_signal: the porter VM goes with it).
+    # Only SIGKILL or a power cut leaves the mark: AutoPlay's next portok tells those apart by the boot and by this package's .ports line (PROCESS-FLOWS 6t "interrupted ports")
+    SIG_AT=port
+    case "$A_PACK" in ''|*/*|.*) ppass "hud-ask named no usable pack ($A_PACK)" ;; esac
+    [ -f "$pk/jmk.meta" ] && [ -f "$pk/delta/$NAME.delta" ] && [ -f "$pk/fp/$NAME.zip" ] || ppass "this package carries no pack $A_PACK for $NAME"
+    while IFS= read -r l || [ -n "$l" ]; do case "$l" in app=*) app=${l#app=} ;; esac; done < "$pk/jmk.meta"
+    [ "$app" = "$NAME" ] || ppass "pack $A_PACK is for $app, not $NAME"
+    [ -s "$A_APK" ] || ppass "hud-ask gave no stock apk for $NAME"
+    [ -x "$DALVIKVM" ] || ppass "dalvikvm is missing ($DALVIKVM)"
+    [ -x "$DEXOPT" ] || ppass "dexopt is missing ($DEXOPT)"
+    [ -s "$pc" ] || ppass "tools/porter/pcheck.jar is missing"
+    read -r want < "$TOOLS/porter/porter.sha256" 2>/dev/null   # the pin is a sha256 (the tool shell has only md5: PortCheck computes it)
+    # 0.7.1: sha256, deps and (a pack with fam/) family from ONE PortCheck VM (pc_multi); no usable answer -> the separate calls as before (pc_ask)
+    if [ -d "$pk/fam" ]; then pc_multi sha256 "$pj" -- deps "$IN" -- family "$IN" "$pk" "$NAME"; else pc_multi sha256 "$pj" -- deps "$IN"; fi
+    pc_ask 1 sha256 "$pj"
+    l=$PCL; l=${l#porter-check: sha256 }
+    [ -n "$want" ] && [ "$JVM_RC" = 0 ] && [ "$l" = "$want" ] || ppass "tools/porter/porter.jar is not the pinned build (sha256 ${l:-unread}, porter.sha256 ${want:-missing})"
+    l=; read -r _ l t1 < "$TOOLS/porter/porter.id" 2>/dev/null   # "<sha256> nemesis-1.17.3-d154988 patch=3"
+    s8=$want; while [ ${#s8} -gt 8 ]; do s8=${s8%?}; done   # the first 8 hex of the pin (no nested quotes: lp-ci's car command scan reads this line cleanly)
+    P_ENG=${l:-porter}+p${t1#patch=}:$s8; case "$P_ENG" in *[!A-Za-z0-9._:+,\|-]*) P_ENG=- ;; esac
+    pc_ask 2 deps "$IN"
+    l=$PCL; l=${l#porter-check: deps }
+    case "$JVM_RC:${#l}:$l" in 0:12:*[!0-9a-f]*) P_DEPS=- ;; 0:12:*) P_DEPS=$l ;; *) P_DEPS=- ;; esac
+    # 0.6.2 code families (6t): a pack with fam/<name>/ (V040's renamed Iap2ServerApp) ports with the ONE family whose changed classes this stock has (PortCheck family)
+    FAMW=base
+    if [ -d "$pk/fam" ]; then
+        pc_ask 3 family "$IN" "$pk" "$NAME"
+        l=$PCL
+        [ "$JVM_RC" = 0 ] || ppass "no code family of pack $A_PACK fits $NAME: ${l#porter-check: }"
+        FAMW=${l#porter-check: family }
+        case "$FAMW" in base) ;; ''|*/*|.*|*' '*) ppass "PortCheck named no usable family ($l)" ;; *) pk=$pk/fam/$FAMW ;; esac
+        [ -f "$pk/jmk.meta" ] && [ -f "$pk/delta/$NAME.delta" ] && [ -f "$pk/fp/$NAME.zip" ] || ppass "pack $A_PACK has no family $FAMW for $NAME"
+        say "porter path: $NAME takes the code family $FAMW of pack $A_PACK"
+    fi
+    PJCTX=1; [ "$A_CTX" != off ] || { PJCTX=0; say "the context-hunk rule is switched off for $A_PACK (hud-ask ctx=off)"; }
+    [ -f "$pk/ours.txt" ] || { rm -f "$OUT"; ppass "pack $A_PACK has no ours.txt (the class list odexcheck needs)"; }
+    # the classes of ours that dexopt cannot preverify (they use a uses-library such as com.tcc.iap2 or com.broadcom.bt, which is not on the boot class path): jmk.meta unverified=, written for
+    # odexcheck --ours-unverified; stock classes stay strict (no --allow)
+    : > "$W/unverified.txt"; unv=
+    while IFS= read -r l || [ -n "$l" ]; do case "$l" in unverified=*) unv=${l#unverified=} ;; esac; done < "$pk/jmk.meta"
+    [ -z "$unv" ] || { IFS=,; for l in $unv; do echo "$l" >> "$W/unverified.txt"; done; IFS=" 	
+"; }
+    REUSED=
+    if keep_try "$pk"; then REUSED=1; else
+        t0=$(date +%s 2>/dev/null)
+        MEMF=$PORTS_DIR/porting/$NAME.mem; mkdir -p "${MEMF%/*}" 2>/dev/null || MEMF=   # 0.6.7: the porter's memory (above); no folder = not measured
+        jvm "$PORTER_GUARD" "$W/porter.log" "$pj" porter.Main device "$pk" "$NAME" "$IN" "$A_APK" "$W/out.dz" "$W/report.json" "$R/system/framework"
+        MEMF=; [ -z "$MEM_START$MEM_MIN$MEM_HWM" ] || logq "porter memory for $NAME: MemFree ${MEM_START:--} kB at the start, ${MEM_MIN:--} kB at the lowest; the VM's peak ${MEM_HWM:--} kB"
+        t1=$(date +%s 2>/dev/null)
+        while IFS= read -r l || [ -n "$l" ]; do logq "porter: $l"; done < "$W/porter.log"
+        [ -n "$JVM_RC" ] || ppass "porter did not finish within $PORTER_GUARD s for $NAME ($JVM_WHY)"
+        [ "$JVM_RC" = 0 ] && [ -s "$W/out.dz" ] || ppass "porter refused $NAME (exit $JVM_RC): $(lastof "$W/porter.log")"
+        case "$t0$t1" in ''|*[!0-9]*) say "porter ported $NAME" ;; *) say "porter ported $NAME in $((t1 - t0)) s" ;; esac
+        NCTX=0; NHEAD=0
+        while IFS= read -r l || [ -n "$l" ]; do case "$l" in *'"ctx": '[0-9]*) l=${l#*'"ctx": '}; NCTX=${l%%[!0-9]*} ;; *'"head": '[0-9]*) l=${l#*'"head": '}; NHEAD=${l%%[!0-9]*} ;; esac; done < "$W/report.json"
+        say "porter rules used for $NAME: head-insert $NHEAD, context-hunk $NCTX"
+        MODEW=odex; [ "$NHEAD$NCTX" = 00 ] || MODEW=odex-h$NHEAD-c$NCTX   # the record says when the patch 2 / 3 rules placed methods (the switch can then be aimed at those)
+        [ "$FAMW" = base ] || MODEW=$MODEW-f$FAMW                         # and which code family ported (0.6.2)
+        # keep-pin-start (the steps after the porter: a change here, or in make_odex, raises KEEP_V)
+        jvm 120 "$W/pc.log" "$pc" com.jmk.hud.porter.PortCheck dz "$W/out.dz" "$W/classes.dex"
+        [ -n "$JVM_RC" ] || ppass "the port of $NAME could not be unpacked: PortCheck dz stopped ($JVM_WHY)"
+        [ "$JVM_RC" = 0 ] && [ -s "$W/classes.dex" ] || ppass "the port of $NAME could not be unpacked: $(lastof "$W/pc.log")"
+        "$LPATCH" zipadd "$A_APK" "$W/classes.dex" "$W/new.apk" >/dev/null 2>&1 && [ -s "$W/new.apk" ] || ppass "could not put the ported code into $NAME.apk"
+        COUT=$(md5of "$W/classes.dex")
+        make_odex porter
+        # keep-pin-end
+    fi
+    [ -n "$REUSED" ] || odex_check "$pk"
+    [ "$ASK_RC" = 0 ] || { rm -f "$OUT"; ppass "the port of $NAME fails the on-car check: ${LASTLINE#odex=miss why=}"; }
+    SIG_AT=done   # 0.6.7: the result is final: a signal from here on changes nothing (one portrec 0)
+    chmod 0644 "$OUT" 2>/dev/null
+    say "built $NAME.odex by porter (pack $A_PACK${REUSED:+, the kept result}, odexcheck ok, code $COUT, odex $(md5of "$OUT")) $(prov)"
+    [ -n "$REUSED" ] || keep_save
+    port_record 0 "$COUT"; portrec 0
+    exit 0
+}
+
+# make_odex <how>: $W/new.apk -> $OUT with dexopt; an odex that is truncated (a full disk) must never be cached and mounted over a stock app: the exit code, the odex magic and a size that holds
+# at least the code it was made from are judged; any failure leaves this target stock (exit 10, nothing written, a log line that says why)
+make_odex() {
+    local pass=pass
+    [ "$1" = porter ] && pass=ppass
+    rm -f "$OUT"
+    BOOTCLASSPATH=${BOOTCLASSPATH:-$DEXOPT_BCP} "$DEXOPT" --preopt "$W/new.apk" "$OUT" "m=y,u=n" > "$W/dexopt.log" 2>&1; drc=$?
+    if [ $drc -ne 0 ]; then rm -f "$OUT"; say "dexopt failed for $NAME (exit $drc): this target stays stock"; say "dexopt said: $(lastof "$W/dexopt.log")"; $pass "dexopt did not finish for $NAME"; fi
+    [ -s "$OUT" ] || { rm -f "$OUT"; say "dexopt gave no odex for $NAME: this target stays stock"; $pass "dexopt gave no odex for $NAME"; }
+    magic=$(dd if="$OUT" bs=1 count=3 2>/dev/null)
+    [ "$magic" = dey ] || { rm -f "$OUT"; say "the odex of $NAME has no odex header: this target stays stock"; $pass "the odex of $NAME is not an odex"; }
+    osz=$(fsize "$OUT"); dsz=$(fsize "$W/classes.dex")
+    case "$osz$dsz" in ''|*[!0-9]*) ;; *) [ "$osz" -ge $((dsz + 40)) ] || { rm -f "$OUT"; say "the odex of $NAME is truncated ($osz bytes, its code alone is $dsz): this target stays stock"; $pass "the odex of $NAME is truncated"; } ;; esac
+}
+
+# the processes that run a target (AutoPlay's canary watches them; the same packages as the stop= list of targets): app or library name -> comma list
+procs_of() {
+    case "$1" in
+        HKMC_GPM|libautoreceiver_infobank.so) echo com.google.android.projection.sink ;;
+        HKMC_DiPO|libCarPlayAudio.so|libCarPlayCore.so) echo com.daudio.app.dipo ;;
+        libiap2session.so) echo com.daudio.app.dipo,com.tcc.iap2server ;;
+        Iap2ServerApp) echo com.tcc.iap2server ;;
+        HKMC_Navi_ExSL) echo com.mnsoft.navi ;;
+        PhoneProjection) echo com.daudio.app.phoneprojection ;;
+        *) echo none ;;
+    esac
+}
+# the library port (5k): hud-ask port writes <out> itself; this step ends with its answer
+so_port() {
+    local lane=0
+    case "$NAME" in libiap2session.so) lane=1 ;; esac
+    say "library port: $NAME (hud-ask: the table has nothing for it)"
+    rm -f "$OUT"
+    [ $lane = 0 ] || refuse() { rm -f "$OUT"; say "cp lanes: $1"; pass "the lane part stays off"; }   # the lane library never fails the install (6k): no answer is a pass-through
+    ask port "$ASKSET" "$MODE" "$NAME" "$IN" "$OUT" $HAVE --pkg jmk-autoplay-hud --procs "$(procs_of "$NAME")"
+    rc=$ASK_RC
+    while IFS= read -r l || [ -n "$l" ]; do logq "hud-ask: $l"; done < "$ASKOUT"
+    last_line
+    case "$rc" in
+        0) [ -s "$OUT" ] || { [ $lane = 1 ] && pass "the lane part stays off (no output)"; refuse "hud-ask said written but $NAME has no output"; }
+           say "built $NAME by the library port ($(md5of "$OUT"))"; cleanup; exit 0 ;;
+        10) rm -f "$OUT"; pass "${LASTLINE#do=pass why=}" ;;
+        *) rm -f "$OUT"; [ $lane = 1 ] && pass "the lane part stays off (${LASTLINE#do=refuse why=})"; refuse "${LASTLINE#do=refuse why=}" ;;
+    esac
+}
+if [ "$A_DO" = port ]; then
+    case "$MODE" in
+        odex) porter_path ;;
+        *) so_port ;;
+    esac
+fi
+
+case "$MODE" in
+odex)
+    [ -n "$A_DELTA" ] && [ -n "$A_WANT" ] && [ -s "$A_DEX" ] && [ -s "$A_APK" ] || refuse "hud-ask's plan for $NAME is incomplete (delta/want/dex/apk): nothing is built"
+    chain "$A_DEX" "$W/classes.dex" || refuse "the patch did not apply to $NAME's code"
+    got=$(md5of "$W/classes.dex")
+    [ "$got" = "$A_WANT" ] || refuse "$NAME rebuilt to $got, not the planned $A_WANT"
+    "$LPATCH" zipadd "$A_APK" "$W/classes.dex" "$W/new.apk" >/dev/null 2>&1 && [ -s "$W/new.apk" ] || refuse "could not put the code into $NAME.apk"
+    [ -x "$DEXOPT" ] || refuse "dexopt is missing ($DEXOPT)"
+    rm -f "$OUT"
+    BOOTCLASSPATH=${BOOTCLASSPATH:-$DEXOPT_BCP} "$DEXOPT" --preopt "$W/new.apk" "$OUT" "m=y,u=n" > "$W/dexopt.log" 2>&1; drc=$?
+    # an odex that is truncated (a full disk) must never be cached and mounted over a stock app: the exit code, the odex magic and a size that holds at least the code it was made from are judged;
+    # any failure leaves this target stock (exit 10, nothing written, a log line that says why)
+    if [ $drc -ne 0 ]; then rm -f "$OUT"; say "dexopt failed for $NAME (exit $drc): this target stays stock"; say "dexopt said: $(lastof "$W/dexopt.log")"; pass "dexopt did not finish for $NAME"; fi
+    [ -s "$OUT" ] || { rm -f "$OUT"; say "dexopt gave no odex for $NAME: this target stays stock"; pass "dexopt gave no odex for $NAME"; }
+    magic=$(dd if="$OUT" bs=1 count=3 2>/dev/null)
+    [ "$magic" = dey ] || { rm -f "$OUT"; say "the odex of $NAME has no odex header: this target stays stock"; pass "the odex of $NAME is not an odex"; }
+    osz=$(fsize "$OUT"); dsz=$(fsize "$W/classes.dex")
+    case "$osz$dsz" in ''|*[!0-9]*) ;; *) [ "$osz" -ge $((dsz + 40)) ] || { rm -f "$OUT"; say "the odex of $NAME is truncated ($osz bytes, its code alone is $dsz): this target stays stock"; pass "the odex of $NAME is truncated"; } ;; esac
+    chmod 0644 "$OUT" 2>/dev/null
+    say "built $NAME.odex (code $A_WANT, odex $(md5of "$OUT"))"
+    exit 0 ;;
+lib)
+    [ -n "$A_DELTA" ] && [ -n "$A_WANT" ] || refuse "hud-ask's plan for $NAME is incomplete (delta/want): nothing is built"
+    rm -f "$OUT"
+    chain "$IN" "$OUT" || { rm -f "$OUT"; refuse "the patch did not apply to $NAME"; }
+    got=$(md5of "$OUT")
+    [ "$got" = "$A_WANT" ] || { rm -f "$OUT"; refuse "$NAME rebuilt to $got, not the planned $A_WANT"; }
+    say "built $NAME ($got)"
+    exit 0 ;;
+recipes)
+    id=$A_RECIPE
+    [ -n "$id" ] && [ -f "$RECIPES/$id.recipe" ] || refuse "hud-ask's plan for $NAME names a recipe this package does not carry ($id)"
+    # the lane recipe is the one part nothing else depends on: whatever goes wrong with it, the answer is a pass-through (10, nothing written, a line that says lanes are off), never a refusal
+    bad() { if [ "$id" = carplay-lanes-iap2 ]; then say "$1"; say "cp lanes: not usable, lanes off"; pass "the lane part stays off"; else refuse "$1"; fi; }
+    rm -f "$OUT"
+    "$LPATCH" apply "$RECIPES/$id.recipe" "$IN" "$OUT" >/dev/null 2>&1 && [ -s "$OUT" ] && [ "$(lp_state "$id" "$OUT")" = APPLIED ] || { rm -f "$OUT"; bad "recipe $id did not apply to $NAME"; }
+    got=$(md5of "$OUT")
+    if [ -n "$A_WANT" ] && [ "$A_WANT" != none ] && [ "$got" != "$A_WANT" ]; then rm -f "$OUT"; bad "recipe $id gave $got, not the $A_WANT it must give"; fi
+    say "built $NAME with recipe $id ($got)"
+    exit 0 ;;
+esac

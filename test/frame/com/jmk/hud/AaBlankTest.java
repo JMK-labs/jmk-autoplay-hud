@@ -206,6 +206,32 @@ public final class AaBlankTest {
         Release.tick();
         eq("0.6.9 t=2 blip during fork: DOES blank at +3.5 s when real turn never returns", 1, clears);
 
+        // review 12-16 #2b: the phone side is off (PhoneGate): the nostep rule clears nothing and writes no EVT release
+        P.clear(); fresh(8);
+        phoneOff(true);
+        ask(-1, -1, 2);
+        tickAt(1000); tickAt(3000);
+        eq("phone side off: nostep clears nothing", 0, clears);
+        yes("  no EVT release line", !rel.toString().contains("EVT release"));
+        phoneOff(false);
+        P.clear(); fresh(8);
+        ask(-1, -1, 2);
+        tickAt(1000);
+        eq("phone side on again: nostep clears once as before", 1, clears);
+
         System.out.println("aablank: " + ok + " ok, " + bad + " bad");
     }
+
+    /** review 12-16 #2b: PhoneGate with the HUD switch off (persist.gen5w.hud.user.off=1) or on */
+    static void phoneOff(final boolean off) {
+        PhoneGate.env = new PhoneGate.Env() {
+            public String getProp(String key) { return off && PhoneGate.PROP_USER_OFF.equals(key) ? "1" : ""; }
+            public String readHead(String path, int max) { return null; }
+            public long nowMs() { return 0L; }
+            public long bootSec() { return 1765000000L; }
+            public void log(String line) { }
+        };
+        PhoneGate.resetForTest();
+    }
+
 }

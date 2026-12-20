@@ -348,6 +348,31 @@ public final class StockClusterRestore {
             return useSynth ? OUTCOME_RESTORED_SYNTH : OUTCOME_RESTORED_CACHED;
         }
 
+        /**
+         * 6y.2 review M-a: the stock route whose guidance was hidden (stock.off) has ended. Its frames held back while hidden are forgotten so the
+         * one-time restore on this falling edge never shows them: destination name, sub info (2, 3, 0x17ea), remaining distance, the turn lists and a
+         * route TBT frame (an idle 0x08 frame and its heading, and the current road name, are no route's and stay). Nothing else changes.
+         */
+        synchronized boolean forgetRoute() {
+            boolean had = destInts != null || tbtSubInfo != null || tbtSubInfo2 != null || subInfo2C != null || remainDis != null || turnListData != null
+                || turnListParser != null || (tbtInfo != null && tbtInfo[0] != DISPLAY_IDLE);
+            destInts = null;
+            destStrings = null;
+            tbtSubInfo = null;
+            tbtSubInfo2 = null;
+            subInfo2C = null;
+            remainDis = null;
+            turnListData = null;
+            turnListDataSeq = 0L;
+            turnListParser = null;
+            turnListParserSeq = 0L;
+            if (tbtInfo != null && tbtInfo[0] != DISPLAY_IDLE) {
+                tbtInfo = null;
+                tbtAt = -1L;
+            }
+            return had;
+        }
+
         synchronized void resetAll() {
             tbtInfo = null;
             tbtAt = -1L;
@@ -525,6 +550,18 @@ public final class StockClusterRestore {
             if (ENGINE.recordMsg(proj, msgType, values)) {
                 scheduleRestore(WHY_EDGE, SETTLE_MS);
             }
+        } catch (Throwable t) {
+            // nothing
+        }
+    }
+
+    /**
+     * 6y.2: a stock route latched by stock.off ended (NaviPri.onPost at the route event, a phone guiding or not; and NaviPri.hidden at
+     * the first frame after it, for a frame held back by a thread that raced the event): forget that route's frames before the restore can replay them.
+     */
+    public static void onRouteEnded() {
+        try {
+            if (ENGINE.forgetRoute()) log("StockRestore: the hidden stock route ended: its frames are forgotten");
         } catch (Throwable t) {
             // nothing
         }

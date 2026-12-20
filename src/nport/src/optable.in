@@ -1,0 +1,258 @@
+[
+    op("nop", Fmt::F10x, CONT, Ref::None), // 00
+    op("move", Fmt::F12x, CONT | REG, Ref::None), // 01
+    op("move/from16", Fmt::F22x, CONT | REG, Ref::None), // 02
+    op("move/16", Fmt::F32x, CONT | REG, Ref::None), // 03
+    op("move-wide", Fmt::F12x, CONT | REG | WIDE, Ref::None), // 04
+    op("move-wide/from16", Fmt::F22x, CONT | REG | WIDE, Ref::None), // 05
+    op("move-wide/16", Fmt::F32x, CONT | REG | WIDE, Ref::None), // 06
+    op("move-object", Fmt::F12x, CONT | REG, Ref::None), // 07
+    op("move-object/from16", Fmt::F22x, CONT | REG, Ref::None), // 08
+    op("move-object/16", Fmt::F32x, CONT | REG, Ref::None), // 09
+    op("move-result", Fmt::F11x, CONT | REG, Ref::None), // 0a
+    op("move-result-wide", Fmt::F11x, CONT | REG | WIDE, Ref::None), // 0b
+    op("move-result-object", Fmt::F11x, CONT | REG, Ref::None), // 0c
+    op("move-exception", Fmt::F11x, CONT | REG, Ref::None), // 0d
+    op("return-void", Fmt::F10x, 0, Ref::None), // 0e
+    op("return", Fmt::F11x, 0, Ref::None), // 0f
+    op("return-wide", Fmt::F11x, 0, Ref::None), // 10
+    op("return-object", Fmt::F11x, 0, Ref::None), // 11
+    op("const/4", Fmt::F11n, CONT | REG, Ref::None), // 12
+    op("const/16", Fmt::F21s, CONT | REG, Ref::None), // 13
+    op("const", Fmt::F31i, CONT | REG, Ref::None), // 14
+    op("const/high16", Fmt::F21ih, CONT | REG, Ref::None), // 15
+    op("const-wide/16", Fmt::F21s, CONT | REG | WIDE, Ref::None), // 16
+    op("const-wide/32", Fmt::F31i, CONT | REG | WIDE, Ref::None), // 17
+    op("const-wide", Fmt::F51l, CONT | REG | WIDE, Ref::None), // 18
+    op("const-wide/high16", Fmt::F21lh, CONT | REG | WIDE, Ref::None), // 19
+    op("const-string", Fmt::F21c, THROW | CONT | REG, Ref::Str), // 1a
+    op("const-string/jumbo", Fmt::F31c, THROW | CONT | REG, Ref::Str), // 1b
+    op("const-class", Fmt::F21c, THROW | CONT | REG, Ref::Type), // 1c
+    op("monitor-enter", Fmt::F11x, THROW | CONT, Ref::None), // 1d
+    op("monitor-exit", Fmt::F11x, THROW | CONT, Ref::None), // 1e
+    op("check-cast", Fmt::F21c, THROW | CONT | REG, Ref::Type), // 1f
+    op("instance-of", Fmt::F22c, THROW | CONT | REG, Ref::Type), // 20
+    op("array-length", Fmt::F12x, THROW | CONT | REG, Ref::None), // 21
+    op("new-instance", Fmt::F21c, THROW | CONT | REG, Ref::Type), // 22
+    op("new-array", Fmt::F22c, THROW | CONT | REG, Ref::Type), // 23
+    op("filled-new-array", Fmt::F35c, THROW | CONT | RESULT, Ref::Type), // 24
+    op("filled-new-array/range", Fmt::F3rc, THROW | CONT | RESULT, Ref::Type), // 25
+    op("fill-array-data", Fmt::F31t, CONT, Ref::None), // 26
+    op("throw", Fmt::F11x, THROW, Ref::None), // 27
+    op("goto", Fmt::F10t, 0, Ref::None), // 28
+    op("goto/16", Fmt::F20t, 0, Ref::None), // 29
+    op("goto/32", Fmt::F30t, 0, Ref::None), // 2a
+    op("packed-switch", Fmt::F31t, CONT, Ref::None), // 2b
+    op("sparse-switch", Fmt::F31t, CONT, Ref::None), // 2c
+    op("cmpl-float", Fmt::F23x, CONT | REG, Ref::None), // 2d
+    op("cmpg-float", Fmt::F23x, CONT | REG, Ref::None), // 2e
+    op("cmpl-double", Fmt::F23x, CONT | REG, Ref::None), // 2f
+    op("cmpg-double", Fmt::F23x, CONT | REG, Ref::None), // 30
+    op("cmp-long", Fmt::F23x, CONT | REG, Ref::None), // 31
+    op("if-eq", Fmt::F22t, CONT, Ref::None), // 32
+    op("if-ne", Fmt::F22t, CONT, Ref::None), // 33
+    op("if-lt", Fmt::F22t, CONT, Ref::None), // 34
+    op("if-ge", Fmt::F22t, CONT, Ref::None), // 35
+    op("if-gt", Fmt::F22t, CONT, Ref::None), // 36
+    op("if-le", Fmt::F22t, CONT, Ref::None), // 37
+    op("if-eqz", Fmt::F21t, CONT, Ref::None), // 38
+    op("if-nez", Fmt::F21t, CONT, Ref::None), // 39
+    op("if-ltz", Fmt::F21t, CONT, Ref::None), // 3a
+    op("if-gez", Fmt::F21t, CONT, Ref::None), // 3b
+    op("if-gtz", Fmt::F21t, CONT, Ref::None), // 3c
+    op("if-lez", Fmt::F21t, CONT, Ref::None), // 3d
+    op("", Fmt::None, 0, Ref::None), // 3e
+    op("", Fmt::None, 0, Ref::None), // 3f
+    op("", Fmt::None, 0, Ref::None), // 40
+    op("", Fmt::None, 0, Ref::None), // 41
+    op("", Fmt::None, 0, Ref::None), // 42
+    op("", Fmt::None, 0, Ref::None), // 43
+    op("aget", Fmt::F23x, THROW | CONT | REG, Ref::None), // 44
+    op("aget-wide", Fmt::F23x, THROW | CONT | REG | WIDE, Ref::None), // 45
+    op("aget-object", Fmt::F23x, THROW | CONT | REG, Ref::None), // 46
+    op("aget-boolean", Fmt::F23x, THROW | CONT | REG, Ref::None), // 47
+    op("aget-byte", Fmt::F23x, THROW | CONT | REG, Ref::None), // 48
+    op("aget-char", Fmt::F23x, THROW | CONT | REG, Ref::None), // 49
+    op("aget-short", Fmt::F23x, THROW | CONT | REG, Ref::None), // 4a
+    op("aput", Fmt::F23x, THROW | CONT, Ref::None), // 4b
+    op("aput-wide", Fmt::F23x, THROW | CONT, Ref::None), // 4c
+    op("aput-object", Fmt::F23x, THROW | CONT, Ref::None), // 4d
+    op("aput-boolean", Fmt::F23x, THROW | CONT, Ref::None), // 4e
+    op("aput-byte", Fmt::F23x, THROW | CONT, Ref::None), // 4f
+    op("aput-char", Fmt::F23x, THROW | CONT, Ref::None), // 50
+    op("aput-short", Fmt::F23x, THROW | CONT, Ref::None), // 51
+    op("iget", Fmt::F22c, THROW | CONT | REG, Ref::Field), // 52
+    op("iget-wide", Fmt::F22c, THROW | CONT | REG | WIDE, Ref::Field), // 53
+    op("iget-object", Fmt::F22c, THROW | CONT | REG, Ref::Field), // 54
+    op("iget-boolean", Fmt::F22c, THROW | CONT | REG, Ref::Field), // 55
+    op("iget-byte", Fmt::F22c, THROW | CONT | REG, Ref::Field), // 56
+    op("iget-char", Fmt::F22c, THROW | CONT | REG, Ref::Field), // 57
+    op("iget-short", Fmt::F22c, THROW | CONT | REG, Ref::Field), // 58
+    op("iput", Fmt::F22c, THROW | CONT, Ref::Field), // 59
+    op("iput-wide", Fmt::F22c, THROW | CONT, Ref::Field), // 5a
+    op("iput-object", Fmt::F22c, THROW | CONT, Ref::Field), // 5b
+    op("iput-boolean", Fmt::F22c, THROW | CONT, Ref::Field), // 5c
+    op("iput-byte", Fmt::F22c, THROW | CONT, Ref::Field), // 5d
+    op("iput-char", Fmt::F22c, THROW | CONT, Ref::Field), // 5e
+    op("iput-short", Fmt::F22c, THROW | CONT, Ref::Field), // 5f
+    op("sget", Fmt::F21c, THROW | CONT | REG, Ref::Field), // 60
+    op("sget-wide", Fmt::F21c, THROW | CONT | REG | WIDE, Ref::Field), // 61
+    op("sget-object", Fmt::F21c, THROW | CONT | REG, Ref::Field), // 62
+    op("sget-boolean", Fmt::F21c, THROW | CONT | REG, Ref::Field), // 63
+    op("sget-byte", Fmt::F21c, THROW | CONT | REG, Ref::Field), // 64
+    op("sget-char", Fmt::F21c, THROW | CONT | REG, Ref::Field), // 65
+    op("sget-short", Fmt::F21c, THROW | CONT | REG, Ref::Field), // 66
+    op("sput", Fmt::F21c, THROW | CONT, Ref::Field), // 67
+    op("sput-wide", Fmt::F21c, THROW | CONT, Ref::Field), // 68
+    op("sput-object", Fmt::F21c, THROW | CONT, Ref::Field), // 69
+    op("sput-boolean", Fmt::F21c, THROW | CONT, Ref::Field), // 6a
+    op("sput-byte", Fmt::F21c, THROW | CONT, Ref::Field), // 6b
+    op("sput-char", Fmt::F21c, THROW | CONT, Ref::Field), // 6c
+    op("sput-short", Fmt::F21c, THROW | CONT, Ref::Field), // 6d
+    op("invoke-virtual", Fmt::F35c, THROW | CONT | RESULT, Ref::Method), // 6e
+    op("invoke-super", Fmt::F35c, THROW | CONT | RESULT, Ref::Method), // 6f
+    op("invoke-direct", Fmt::F35c, THROW | CONT | RESULT | INIT, Ref::Method), // 70
+    op("invoke-static", Fmt::F35c, THROW | CONT | RESULT, Ref::Method), // 71
+    op("invoke-interface", Fmt::F35c, THROW | CONT | RESULT, Ref::Method), // 72
+    op("", Fmt::None, 0, Ref::None), // 73
+    op("invoke-virtual/range", Fmt::F3rc, THROW | CONT | RESULT, Ref::Method), // 74
+    op("invoke-super/range", Fmt::F3rc, THROW | CONT | RESULT, Ref::Method), // 75
+    op("invoke-direct/range", Fmt::F3rc, THROW | CONT | RESULT | INIT, Ref::Method), // 76
+    op("invoke-static/range", Fmt::F3rc, THROW | CONT | RESULT, Ref::Method), // 77
+    op("invoke-interface/range", Fmt::F3rc, THROW | CONT | RESULT, Ref::Method), // 78
+    op("", Fmt::None, 0, Ref::None), // 79
+    op("", Fmt::None, 0, Ref::None), // 7a
+    op("neg-int", Fmt::F12x, CONT | REG, Ref::None), // 7b
+    op("not-int", Fmt::F12x, CONT | REG, Ref::None), // 7c
+    op("neg-long", Fmt::F12x, CONT | REG | WIDE, Ref::None), // 7d
+    op("not-long", Fmt::F12x, CONT | REG | WIDE, Ref::None), // 7e
+    op("neg-float", Fmt::F12x, CONT | REG, Ref::None), // 7f
+    op("neg-double", Fmt::F12x, CONT | REG | WIDE, Ref::None), // 80
+    op("int-to-long", Fmt::F12x, CONT | REG | WIDE, Ref::None), // 81
+    op("int-to-float", Fmt::F12x, CONT | REG, Ref::None), // 82
+    op("int-to-double", Fmt::F12x, CONT | REG | WIDE, Ref::None), // 83
+    op("long-to-int", Fmt::F12x, CONT | REG, Ref::None), // 84
+    op("long-to-float", Fmt::F12x, CONT | REG, Ref::None), // 85
+    op("long-to-double", Fmt::F12x, CONT | REG | WIDE, Ref::None), // 86
+    op("float-to-int", Fmt::F12x, CONT | REG, Ref::None), // 87
+    op("float-to-long", Fmt::F12x, CONT | REG | WIDE, Ref::None), // 88
+    op("float-to-double", Fmt::F12x, CONT | REG | WIDE, Ref::None), // 89
+    op("double-to-int", Fmt::F12x, CONT | REG, Ref::None), // 8a
+    op("double-to-long", Fmt::F12x, CONT | REG | WIDE, Ref::None), // 8b
+    op("double-to-float", Fmt::F12x, CONT | REG, Ref::None), // 8c
+    op("int-to-byte", Fmt::F12x, CONT | REG, Ref::None), // 8d
+    op("int-to-char", Fmt::F12x, CONT | REG, Ref::None), // 8e
+    op("int-to-short", Fmt::F12x, CONT | REG, Ref::None), // 8f
+    op("add-int", Fmt::F23x, CONT | REG, Ref::None), // 90
+    op("sub-int", Fmt::F23x, CONT | REG, Ref::None), // 91
+    op("mul-int", Fmt::F23x, CONT | REG, Ref::None), // 92
+    op("div-int", Fmt::F23x, THROW | CONT | REG, Ref::None), // 93
+    op("rem-int", Fmt::F23x, THROW | CONT | REG, Ref::None), // 94
+    op("and-int", Fmt::F23x, CONT | REG, Ref::None), // 95
+    op("or-int", Fmt::F23x, CONT | REG, Ref::None), // 96
+    op("xor-int", Fmt::F23x, CONT | REG, Ref::None), // 97
+    op("shl-int", Fmt::F23x, CONT | REG, Ref::None), // 98
+    op("shr-int", Fmt::F23x, CONT | REG, Ref::None), // 99
+    op("ushr-int", Fmt::F23x, CONT | REG, Ref::None), // 9a
+    op("add-long", Fmt::F23x, CONT | REG | WIDE, Ref::None), // 9b
+    op("sub-long", Fmt::F23x, CONT | REG | WIDE, Ref::None), // 9c
+    op("mul-long", Fmt::F23x, CONT | REG | WIDE, Ref::None), // 9d
+    op("div-long", Fmt::F23x, THROW | CONT | REG | WIDE, Ref::None), // 9e
+    op("rem-long", Fmt::F23x, THROW | CONT | REG | WIDE, Ref::None), // 9f
+    op("and-long", Fmt::F23x, CONT | REG | WIDE, Ref::None), // a0
+    op("or-long", Fmt::F23x, CONT | REG | WIDE, Ref::None), // a1
+    op("xor-long", Fmt::F23x, CONT | REG | WIDE, Ref::None), // a2
+    op("shl-long", Fmt::F23x, CONT | REG | WIDE, Ref::None), // a3
+    op("shr-long", Fmt::F23x, CONT | REG | WIDE, Ref::None), // a4
+    op("ushr-long", Fmt::F23x, CONT | REG | WIDE, Ref::None), // a5
+    op("add-float", Fmt::F23x, CONT | REG, Ref::None), // a6
+    op("sub-float", Fmt::F23x, CONT | REG, Ref::None), // a7
+    op("mul-float", Fmt::F23x, CONT | REG, Ref::None), // a8
+    op("div-float", Fmt::F23x, CONT | REG, Ref::None), // a9
+    op("rem-float", Fmt::F23x, CONT | REG, Ref::None), // aa
+    op("add-double", Fmt::F23x, CONT | REG | WIDE, Ref::None), // ab
+    op("sub-double", Fmt::F23x, CONT | REG | WIDE, Ref::None), // ac
+    op("mul-double", Fmt::F23x, CONT | REG | WIDE, Ref::None), // ad
+    op("div-double", Fmt::F23x, CONT | REG | WIDE, Ref::None), // ae
+    op("rem-double", Fmt::F23x, CONT | REG | WIDE, Ref::None), // af
+    op("add-int/2addr", Fmt::F12x, CONT | REG, Ref::None), // b0
+    op("sub-int/2addr", Fmt::F12x, CONT | REG, Ref::None), // b1
+    op("mul-int/2addr", Fmt::F12x, CONT | REG, Ref::None), // b2
+    op("div-int/2addr", Fmt::F12x, THROW | CONT | REG, Ref::None), // b3
+    op("rem-int/2addr", Fmt::F12x, THROW | CONT | REG, Ref::None), // b4
+    op("and-int/2addr", Fmt::F12x, CONT | REG, Ref::None), // b5
+    op("or-int/2addr", Fmt::F12x, CONT | REG, Ref::None), // b6
+    op("xor-int/2addr", Fmt::F12x, CONT | REG, Ref::None), // b7
+    op("shl-int/2addr", Fmt::F12x, CONT | REG, Ref::None), // b8
+    op("shr-int/2addr", Fmt::F12x, CONT | REG, Ref::None), // b9
+    op("ushr-int/2addr", Fmt::F12x, CONT | REG, Ref::None), // ba
+    op("add-long/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // bb
+    op("sub-long/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // bc
+    op("mul-long/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // bd
+    op("div-long/2addr", Fmt::F12x, THROW | CONT | REG | WIDE, Ref::None), // be
+    op("rem-long/2addr", Fmt::F12x, THROW | CONT | REG | WIDE, Ref::None), // bf
+    op("and-long/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // c0
+    op("or-long/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // c1
+    op("xor-long/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // c2
+    op("shl-long/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // c3
+    op("shr-long/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // c4
+    op("ushr-long/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // c5
+    op("add-float/2addr", Fmt::F12x, CONT | REG, Ref::None), // c6
+    op("sub-float/2addr", Fmt::F12x, CONT | REG, Ref::None), // c7
+    op("mul-float/2addr", Fmt::F12x, CONT | REG, Ref::None), // c8
+    op("div-float/2addr", Fmt::F12x, CONT | REG, Ref::None), // c9
+    op("rem-float/2addr", Fmt::F12x, CONT | REG, Ref::None), // ca
+    op("add-double/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // cb
+    op("sub-double/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // cc
+    op("mul-double/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // cd
+    op("div-double/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // ce
+    op("rem-double/2addr", Fmt::F12x, CONT | REG | WIDE, Ref::None), // cf
+    op("add-int/lit16", Fmt::F22s, CONT | REG, Ref::None), // d0
+    op("rsub-int", Fmt::F22s, CONT | REG, Ref::None), // d1
+    op("mul-int/lit16", Fmt::F22s, CONT | REG, Ref::None), // d2
+    op("div-int/lit16", Fmt::F22s, THROW | CONT | REG, Ref::None), // d3
+    op("rem-int/lit16", Fmt::F22s, THROW | CONT | REG, Ref::None), // d4
+    op("and-int/lit16", Fmt::F22s, CONT | REG, Ref::None), // d5
+    op("or-int/lit16", Fmt::F22s, CONT | REG, Ref::None), // d6
+    op("xor-int/lit16", Fmt::F22s, CONT | REG, Ref::None), // d7
+    op("add-int/lit8", Fmt::F22b, CONT | REG, Ref::None), // d8
+    op("rsub-int/lit8", Fmt::F22b, CONT | REG, Ref::None), // d9
+    op("mul-int/lit8", Fmt::F22b, CONT | REG, Ref::None), // da
+    op("div-int/lit8", Fmt::F22b, THROW | CONT | REG, Ref::None), // db
+    op("rem-int/lit8", Fmt::F22b, THROW | CONT | REG, Ref::None), // dc
+    op("and-int/lit8", Fmt::F22b, CONT | REG, Ref::None), // dd
+    op("or-int/lit8", Fmt::F22b, CONT | REG, Ref::None), // de
+    op("xor-int/lit8", Fmt::F22b, CONT | REG, Ref::None), // df
+    op("shl-int/lit8", Fmt::F22b, CONT | REG, Ref::None), // e0
+    op("shr-int/lit8", Fmt::F22b, CONT | REG, Ref::None), // e1
+    op("ushr-int/lit8", Fmt::F22b, CONT | REG, Ref::None), // e2
+    op("iget-volatile", Fmt::F22c, THROW | CONT | REG | ODEX, Ref::Field), // e3
+    op("iput-volatile", Fmt::F22c, THROW | CONT | ODEX, Ref::Field), // e4
+    op("sget-volatile", Fmt::F21c, THROW | CONT | REG | ODEX, Ref::Field), // e5
+    op("sput-volatile", Fmt::F21c, THROW | CONT | ODEX, Ref::Field), // e6
+    op("iget-object-volatile", Fmt::F22c, THROW | CONT | REG | ODEX, Ref::Field), // e7
+    op("iget-wide-volatile", Fmt::F22c, THROW | CONT | REG | WIDE | ODEX, Ref::Field), // e8
+    op("iput-wide-volatile", Fmt::F22c, THROW | CONT | ODEX, Ref::Field), // e9
+    op("sget-wide-volatile", Fmt::F21c, THROW | CONT | REG | WIDE | ODEX, Ref::Field), // ea
+    op("sput-wide-volatile", Fmt::F21c, THROW | CONT | ODEX, Ref::Field), // eb
+    op("", Fmt::None, 0, Ref::None), // ec
+    op("throw-verification-error", Fmt::F20bc, THROW | ODEX, Ref::None), // ed
+    op("execute-inline", Fmt::F35mi, THROW | CONT | RESULT | ODEX, Ref::None), // ee
+    op("execute-inline/range", Fmt::F3rmi, THROW | CONT | RESULT | ODEX, Ref::None), // ef
+    op("invoke-object-init/range", Fmt::F3rc, THROW | CONT | RESULT | ODEX | INIT, Ref::Method), // f0
+    op("return-void-barrier", Fmt::F10x, ODEX, Ref::None), // f1
+    op("iget-quick", Fmt::F22cs, THROW | CONT | REG | ODEX, Ref::None), // f2
+    op("iget-wide-quick", Fmt::F22cs, THROW | CONT | REG | WIDE | ODEX, Ref::None), // f3
+    op("iget-object-quick", Fmt::F22cs, THROW | CONT | REG | ODEX, Ref::None), // f4
+    op("iput-quick", Fmt::F22cs, THROW | CONT | ODEX, Ref::None), // f5
+    op("iput-wide-quick", Fmt::F22cs, THROW | CONT | ODEX, Ref::None), // f6
+    op("iput-object-quick", Fmt::F22cs, THROW | CONT | ODEX, Ref::None), // f7
+    op("invoke-virtual-quick", Fmt::F35ms, THROW | CONT | RESULT | ODEX, Ref::None), // f8
+    op("invoke-virtual-quick/range", Fmt::F3rms, THROW | CONT | RESULT | ODEX, Ref::None), // f9
+    op("invoke-super-quick", Fmt::F35ms, THROW | CONT | RESULT | ODEX, Ref::None), // fa
+    op("invoke-super-quick/range", Fmt::F3rms, THROW | CONT | RESULT | ODEX, Ref::None), // fb
+    op("iput-object-volatile", Fmt::F22c, THROW | CONT | ODEX, Ref::Field), // fc
+    op("sget-object-volatile", Fmt::F21c, THROW | CONT | REG | ODEX, Ref::Field), // fd
+    op("sput-object-volatile", Fmt::F21c, THROW | CONT | ODEX, Ref::Field), // fe
+    op("", Fmt::None, 0, Ref::None), // ff
+]

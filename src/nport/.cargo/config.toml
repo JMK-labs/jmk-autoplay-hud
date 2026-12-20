@@ -1,0 +1,22 @@
+# Flags live here (not in RUSTFLAGS) because the linkers differ per target. Builds run only in the Docker image of
+# ./Dockerfile, where the crate is mounted at /src and cargo's home at /cargo: the remaps keep those paths out of the binary.
+# No build id, no timestamps: the same sources give the same bytes.
+
+# ARMv7 head unit: one static musl binary, linked by the toolchain's own lld against its self-contained musl
+[target.armv7-unknown-linux-musleabi]
+linker = "rust-lld"
+rustflags = [
+  "-D", "warnings",
+  "-C", "target-feature=+crt-static",
+  "-C", "link-self-contained=yes",
+  "-C", "link-arg=--build-id=none",
+  "--remap-path-prefix=/src=nport",
+  "--remap-path-prefix=/cargo=cargo",
+]
+
+# the build container itself ("host" binary for fast tests, and cargo test)
+[target.aarch64-unknown-linux-gnu]
+rustflags = ["-D", "warnings", "-C", "link-arg=-Wl,--build-id=none", "--remap-path-prefix=/src=nport", "--remap-path-prefix=/cargo=cargo"]
+
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-D", "warnings", "-C", "link-arg=-Wl,--build-id=none", "--remap-path-prefix=/src=nport", "--remap-path-prefix=/cargo=cargo"]

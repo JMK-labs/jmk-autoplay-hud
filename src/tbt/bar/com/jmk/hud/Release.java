@@ -21,6 +21,13 @@ import java.lang.reflect.Method;
  * (Android Auto: Release.seen from the manager's updateTBTInfo; CarPlay: the DiPO update instance's field Ak, through LaneStale) or a failing call is "not done", logged once, and never throws.
  *
  * 0.3.13: on CarPlay the lane picture that is shown goes out with the rest (LaneStale.clearShown, the same switch); the line then says lane=1 (with the switch off: a lane picture would be cleared).
+ *
+ * 0.7.1 late (opt-in server flag hud_relhud -> persist.gen5w.hud.relhud.on, default OFF = the clear of 0.7.1 exactly; read through Trig.env at most every 3 s):
+ * the HUD part of the clear leaves the manager in the state the stock blank leaves it, so the stock "same as last" test of the next HUD list frame does not hold a frame
+ * of the type shown before the clear back (the HUD stayed blank while the cluster drew again, until the distance changed). Android Auto: the manager's own sendHudBlank()
+ * (seenAa, from updateTBTInfo) replaces the list blank and the sub info call (it makes them, plus the lane blank and its MainOwner guard, and sets mHudType -1, mHudNext 0,
+ * mHudFresh 0, mHudRoad null). CarPlay: the three calls as before, then the DiPO update instance's mHudType -1, mHudNext 0, mHudRoad null (what its sendHudBlank resets; that
+ * method itself is not called: it also counts a guidance end in EndLog and clears the cluster bar). No manager / instance known: as before.
  */
 public final class Release {
     private static final String TAG = "JMKHUD";
@@ -66,6 +73,8 @@ public final class Release {
     static final long IDLE_STOP_MS = 180000L;
     private static long lastUpdateAt = -1L;
     private static WeakReference<Object> aaRef;
+    /** 0.7.1 late: Android Auto's manager (GpmNaviTBTManager), kept weakly: its sendHudBlank is the HUD part of the clear */
+    private static WeakReference<Object> aaMgrRef;
     private static Thread ticker;
     private static boolean failLogged;
 
@@ -88,6 +97,17 @@ public final class Release {
         try {
             synchronized (Release.class) {
                 if (cluster != null && (aaRef == null || aaRef.get() != cluster)) aaRef = new WeakReference<Object>(cluster);
+            }
+        } catch (Throwable t) {
+            // nothing
+        }
+    }
+
+    /** 0.7.1 late: Android Auto: GpmNaviTBTManager.updateTBTInfo, next to seen (h41_wire wire_gpm 5b): the manager (kept weakly) */
+    public static void seenAa(Object mgr) {
+        try {
+            synchronized (Release.class) {
+                if (mgr != null && (aaMgrRef == null || aaMgrRef.get() != mgr)) aaMgrRef = new WeakReference<Object>(mgr);
             }
         } catch (Throwable t) {
             // nothing
@@ -204,6 +224,7 @@ public final class Release {
             p = proj;
         }
         if (!fire) return;
+        if (phoneOff(p)) return;   // 0.7.1: the phone side is off (PhoneGate): its picture is not ours to clear, the stock one stays
         try {
             boolean doIt = rr.on;
             boolean done = doIt && act.clear();
@@ -240,6 +261,7 @@ public final class Release {
                 return false;
             }
         }
+        if (phoneOff("aa")) return true;   // 0.7.1 (as above)
         try {
             boolean doIt = !Out.aaBlankOff();
             boolean done = doIt && act.clear();
@@ -269,7 +291,81 @@ public final class Release {
         return c;
     }
 
+    /** 0.7.1 late: "1" = the HUD part of the clear as the stock blank (server flag hud_relhud, opt-in; off = the three calls of 0.7.1) */
+    static final String P_RELHUD_ON = "persist.gen5w.hud.relhud.on";
+    static final long RELHUD_PROP_MS = 3000L;
+    private static final Object RELHUD_LOCK = new Object();
+    private static long relhudAt = Long.MIN_VALUE;
+    private static boolean relhudOn;
+
+    /** the switch persist.gen5w.hud.relhud.on is "1", read through Trig.env at most every RELHUD_PROP_MS; any failure = off */
+    static boolean relhud() {
+        try {
+            synchronized (RELHUD_LOCK) {
+                long t = Trig.now();
+                if (relhudAt != Long.MIN_VALUE && t - relhudAt >= 0 && t - relhudAt < RELHUD_PROP_MS) return relhudOn;
+                String v = Trig.env.prop(P_RELHUD_ON);
+                relhudOn = v != null && "1".equals(v.trim());
+                relhudAt = t;
+                return relhudOn;
+            }
+        } catch (Throwable x) {
+            return false;
+        }
+    }
+
+    /** 0.7.1: Release is fed before the phone gate (Out.aaGo), so its rules can fire while PhoneGate holds the phone side off (the HUD switch,
+     *  or the stock navigation wins): then nothing is cleared, the stock navigation's picture stays. PhoneGate's own clear does not come through here. */
+    private static boolean phoneOff(String role) {
+        try {
+            if (!PhoneGate.offFor(role)) return false;
+            if (!gateLogged) {
+                gateLogged = true;
+                log("Release: the phone side is off (PhoneGate): no clear");
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static boolean gateLogged;
+
     private static boolean clearCluster() {
+        if (!relhud()) return clearCluster071();
+        try {
+            Object mgr = null;
+            Object c;
+            synchronized (Release.class) {
+                c = aaRef == null ? null : aaRef.get();
+                if (c != null && aaMgrRef != null) mgr = aaMgrRef.get();
+            }
+            Object u = null;
+            if (c == null) {
+                u = LaneStale.u();
+                c = LaneStale.cluster();
+            }
+            if (c == null) return false;
+            Class<?> k = c.getClass();
+            Method info = k.getMethod("updateTBTInfo", int.class, int.class, float.class, float.class, int.class, int.class, int.class, int.class, int.class);
+            HudList.blanked(true);   // 0.7.1, before the blank: no keepalive (hud_f2ka, also the GPM unit tick) brings the passed maneuver back until the next real frame
+            info.invoke(c, 8, 0, 0f, 0f, 0, -1, 0, 0, -1);
+            if (mgr != null && hudBlank(mgr)) return true;   // Android Auto: the manager's own HUD blank (the list blank, the sub info, the lanes, the reset)
+            Method list = k.getMethod("updateTPTurnListNew", byte[].class);
+            Method sub = k.getMethod("updateTBTSubInfo2C", int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class);
+            info.invoke(c, 8, 0, 0f, 0f, 0, -1, 0, 0, -1);
+            list.invoke(c, (Object) new byte[] { (byte) 0xF2, 0 });
+            sub.invoke(c, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            hudForget(mgr != null ? mgr : u);   // the frame record the stock "same as last" test reads: as its sendHudBlank leaves it
+            return true;
+        } catch (Throwable t) {
+            Trig.err("release-clear", t);
+            return false;
+        }
+    }
+
+    /** the clear of 0.7.1 (hud_relhud off): the three calls and HudList.blanked (b1d6fbe2), nothing else */
+    private static boolean clearCluster071() {
         try {
             Object c = cluster();
             if (c == null) return false;
@@ -278,6 +374,7 @@ public final class Release {
             Method list = k.getMethod("updateTPTurnListNew", byte[].class);
             Method sub = k.getMethod("updateTBTSubInfo2C", int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class);
             info.invoke(c, 8, 0, 0f, 0f, 0, -1, 0, 0, -1);
+            HudList.blanked(true);   // 0.7.1, before the blank: no keepalive (hud_f2ka, also the GPM unit tick) brings the passed maneuver back until the next real frame
             list.invoke(c, (Object) new byte[] { (byte) 0xF2, 0 });
             sub.invoke(c, 0, 0, 0, 0, 0, 0, 0, 0, 0);
             return true;
@@ -287,8 +384,41 @@ public final class Release {
         }
     }
 
+    /** Android Auto: GpmNaviTBTManager.sendHudBlank() (private), by name; false when it cannot be called */
+    private static boolean hudBlank(Object mgr) {
+        try {
+            Method m = mgr.getClass().getDeclaredMethod("sendHudBlank");
+            m.setAccessible(true);
+            m.invoke(mgr);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** the fields a stock sendHudBlank resets (mHudType -1, mHudNext 0, mHudFresh 0 where it exists, mHudRoad null), each by name; a missing field is skipped */
+    static void hudForget(Object o) {
+        if (o == null) return;
+        setField(o, "mHudType", Integer.valueOf(-1));
+        setField(o, "mHudNext", Integer.valueOf(0));
+        setField(o, "mHudFresh", Integer.valueOf(0));
+        setField(o, "mHudRoad", null);
+    }
+
+    private static void setField(Object o, String name, Object v) {
+        try {
+            java.lang.reflect.Field f = o.getClass().getDeclaredField(name);
+            f.setAccessible(true);
+            if (v instanceof Integer) f.setInt(o, ((Integer) v).intValue()); else f.set(o, v);
+        } catch (Throwable t) {
+            // not in this build
+        }
+    }
+
     /** tests: forget everything */
     static synchronized void forget() {
+        aaMgrRef = null;
+        synchronized (RELHUD_LOCK) { relhudAt = Long.MIN_VALUE; relhudOn = false; }
         live = false;
         proj = "-";
         lastRaw = -1;

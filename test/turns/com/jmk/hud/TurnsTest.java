@@ -147,7 +147,7 @@ public final class TurnsTest {
         { 15, 0, 0, 0, 0, 1, 176, 176, 176, "table" },
         { 16, 0, 0, 0, 0, 1, 0, 0, 176, "kp-fallback" }, { 17, 0, 0, 0, 0, 1, 0, 0, 176, "kp-fallback" },
         { 0, 0, 0, 0, 0, 1, 0, 0, 8, "kp-fallback" }, { 60, 0, 0, 0, 0, 1, 0, 0, 8, "kp-fallback" },
-        { 0, 0, 0, 30, 1, 1, 0, 0, 8, "kp-fallback" }, { 0, 0, 0, -100, 1, 1, 0, 0, 8, "kp-fallback" }, { 0, 1, 1, 140, 1, 1, 0, 0, 8, "kp-fallback" },   // 0.3.20: 0 is no picture whatever the angle (0.3.19: 69 for -100)
+        { 0, 0, 0, 30, 1, 1, 0, 0, 8, "kp-fallback" }, { 0, 0, 0, -100, 1, 1, 0, 0, 8, "kp-fallback" }, { 0, 1, 1, 140, 1, 1, 0, 0, 100, "ring" },   // 0.3.20: 0 is no picture whatever the angle (0.3.19: 69 for -100); 0.7.1: at a roundabout junction with an angle, the roundabout exit
         { 60, 0, 0, -100, 1, 1, 0, 0, 70, "kp-fallback" }, { 60, 0, 0, 40, 1, 1, 0, 0, 66, "kp-fallback" },
         { 60, 0, 0, 170, 1, 1, 0, 0, 72, "kp-fallback" }, { 60, 0, 0, 10, 1, 1, 0, 0, 65, "kp-fallback" },
         { 26, 1, 0, 0, 0, 1, 0, 0, 73, "kp-fallback" },
@@ -312,6 +312,25 @@ public final class TurnsTest {
         eq("nearFacility 84", 45, Turns.nearFacility(84)); eq("nearFacility 90", 45, Turns.nearFacility(90));
         eq("nearFacility 85", 46, Turns.nearFacility(85)); eq("nearFacility 91", 46, Turns.nearFacility(91));
         for (int far : new int[] { 0, 8, 65, 66, 67, 70, 83, 86, 89, 92, 160, 164, 165 }) eq("nearFacility " + far + " is none", 0, Turns.nearFacility(far));
+        // ---------------------------------------------------------------- 0.7.1 (#47): the stock pair {side, direction} of a facility picture
+        arr("nearGrade 81", new int[] { 44, 90 }, Turns.nearGrade(81)); arr("nearGrade 82", new int[] { 43, 270 }, Turns.nearGrade(82));
+        arr("nearGrade 87", new int[] { 43, 90 }, Turns.nearGrade(87)); arr("nearGrade 88", new int[] { 44, 270 }, Turns.nearGrade(88));
+        arr("nearGrade 84", new int[] { 46, 90 }, Turns.nearGrade(84)); arr("nearGrade 85", new int[] { 45, 270 }, Turns.nearGrade(85));
+        arr("nearGrade 90", new int[] { 45, 90 }, Turns.nearGrade(90)); arr("nearGrade 91", new int[] { 46, 270 }, Turns.nearGrade(91));
+        for (int far : new int[] { 0, 8, 65, 66, 67, 70, 83, 86, 89, 92, 160, 164, 165 }) is("nearGrade " + far + " is none", Turns.nearGrade(far) == null);
+        // ---------------------------------------------------------------- 0.7.1: type 0 / 3 at a roundabout junction with an exit angle
+        String[] w2 = new String[1];
+        eq("ring type 0 exit 0", 96, Turns.cpFar(0, 0, 1, 0, true, 1, 0, 0, w2)); str("ring type 0 exit 0: rule", "ring", w2[0]);
+        eq("ring type 0 exit 180", 102, Turns.cpFar(0, 0, 1, 180, true, 1, 0, 0, w2));
+        eq("ring type 0 exit -30", 107, Turns.cpFar(0, 0, 1, -30, true, 1, 0, 0, w2));
+        eq("ring type 0 exit 90", 99, Turns.cpFar(0, 0, 1, 90, true, 1, 0, 0, w2));
+        eq("ring type 3 exit 0", 96, Turns.cpFar(3, 0, 1, 0, true, 1, 0, 0, w2)); str("ring type 3: rule", "ring", w2[0]);
+        eq("ring type 0 no angle: no picture", 8, Turns.cpFar(0, 0, 1, 0, false, 1, 0, 0, w2)); str("no angle: rule", "kp-fallback", w2[0]);
+        eq("type 0 junction 0 exit 90: still no picture", 8, Turns.cpFar(0, 0, 0, 90, true, 1, 0, 0, w2));
+        eq("ring switched off: type 0 junction 1 exit 0 -> 8", 8, Turns.cpFar(0, 0, 1, 0, true, 1, 0, 0, false, w2)); str("switched off: rule", "kp-fallback", w2[0]);
+        eq("ring switched off: type 3 junction 1 exit 0 -> 65", 65, Turns.cpFar(3, 0, 1, 0, true, 1, 0, 0, false, w2));
+        eq("ring: a table number wins", 65, Turns.cpFar(3, 0, 1, 0, true, 1, 65, 65, w2));
+        eq("ring: Leafia's number wins", 105, Turns.cpFar(0, 0, 1, -90, true, 1, 0, 105, w2));
         str("cp line, near facility", "cp type 50 side 0 junction 0 exit none state 1 -> far 81 (facility) / near 43 @0 (near-facility)",
                 Turns.cpLine(new int[] { 50, 0, 0, 0, 0, 1, 300 }, 81, "facility", 43, 0f, "near-facility"));
 
