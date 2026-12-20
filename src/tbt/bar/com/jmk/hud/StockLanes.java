@@ -279,7 +279,7 @@ public final class StockLanes {
      * takes no tenths. 가설, no car log yet: word 0 counts metres, word 1 counts kilometres with tenths. A word outside the table is not a distance.
      */
     private static final int[][] UNIT_STEP = { { 1, 0 }, { KM, KM / 10 } };
-    /** the whole field's top: the stock writes it (with the other fields at their top too) when it has no distance to show */
+    /** the top of the 16-bit whole field; a value there or above is not read as a distance */
     static final int WHOLE_TOP = 0xffff;
 
     /**
