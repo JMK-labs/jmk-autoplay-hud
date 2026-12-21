@@ -82,7 +82,7 @@ TOP_FILES = ('LICENSE', 'NOTICE.md', 'src/jmkhud/CodeSum.java',   # README.md no
              'src/tbt/turns/com/jmk/hud/CpNavBridge.java', 'src/tbt/turns/com/jmk/hud/HudF2Nul.java',
              'src/tbt/bar/com/jmk/hud/PhoneGate.java',   # 0.7.1: the HUD switch's gate (6w)
              # 0.7.1 (external audit 12-17): the sources of the 0.7.1 classes the packs carry, so the zip has every source of what it ships
-             'src/tbt/bar/com/jmk/hud/NaviPri.java', 'src/tbt/bar/com/jmk/hud/StockLanes.java', 'src/tbt/bar/com/jmk/hud/SlanesNext.java', 'src/tbt/bar/com/jmk/hud/NaviTbtTrace.java', 'src/tbt/turns/com/jmk/hud/CpFields.java', 'src/tbt/navi_wire.py',
+             'src/tbt/bar/com/jmk/hud/NaviPri.java', 'src/tbt/bar/com/jmk/hud/StockLanes.java', 'src/tbt/bar/com/jmk/hud/SlanesNext.java', 'src/tbt/bar/com/jmk/hud/LaneEngineV2.java', 'src/tbt/bar/com/jmk/hud/CpShadow.java', 'src/tbt/bar/com/jmk/hud/NaviTbtTrace.java', 'src/tbt/turns/com/jmk/hud/CpFields.java', 'src/tbt/navi_wire.py',
              'src/porter/build-pcheck.sh', 'src/porter/pfix.py', 'src/porter/pfix.sh', 'src/porter/pfix-family.py',
              'src/porter/check/com/jmk/hud/porter/PortCheck.java',
              'src/porter/stock/dipo-bridge/com/jmk/hud/Stock.java',
@@ -133,7 +133,7 @@ FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '0.8.2'    # this build's version (0.8.2, owner 12-20 via PM (decisions: option 가): nport rules + the PhoneProjection.bridge files of the two V040 PP stocks 8374d7c0 / 0d4ef6f9 (the porter's bridge on krz4 cars opens only with AutoPlay 1.4.2's server flag hud_bpopen, default OFF); then (owner 12-20 decisions 548c57a7 / b9144efd) StockLanes rewritten with the same values, set h51 + j45 unchanged, AutoPlay floor 1.4.2. 0.8.1, owner 12-19 decisions c3a8121a: 6y.4 the recommended lane's elimination, far and fork rules, set h50 + j45, AutoPlay floor 1.4.1 (it carries h50); 0.8.0 is on the owner's car. 0.8.0, owner 12-17: the version 0.7.1 was built as, never published; set h46 + j45, AutoPlay floor 1.4.0. 0.7.1: set h44 = the 0.7.1 Java (turns, CarPlay facility and roundabouts, the HUD switch PhoneGate, navi priority NaviPri) in HKMC_GPM, HKMC_DiPO.bridge, HKMC_DiPO.tbt and HKMC_Navi_ExSL, every new item behind a server flag; AutoPlay floor 1.3.6. 0.7.0: set h43 = HKMC_GPM AaProto.rfcommStatus default-OFF opt-in (persist.gen5w.hud.rfcomm.on) + hud_rfcomm/hud_wver server flags; AutoPlay floor 1.3.5. 0.6.9: set h42 = Naver AA/CP structural fixes + CpDist + sleep guards; AutoPlay floor 1.3.4. 0.6.8: set h41 = full h41 rebuild of HKMC_GPM / HKMC_DiPO.bridge / HKMC_Navi_ExSL / aa-guidance-infobank.r2 + 27B rulec.off + rule C alternation fix + KitKat mv -f/heredoc/property fixes; AutoPlay floor 1.3.3. 0.6.7: set h39 = h38 + the 17 HKMC_GPM lines of src/tbt/c53.sh with rule C's passed series (6s) + three V040 table profiles (CEEV; CN7PE with CN7NPE / AX1EV; LX2PE apps only), the AA protocol version reader of h37, the blank when Leafia holds (6u), the interrupted-port marks, the stale repair cap; the floor of AutoPlay is 1.3.2 (it carries h39). 0.6.6.1: the owner's test build for Android Auto 6.1 (not published): set h38 = h37 + the HKMC_GPM lines of src/tbt/c53.sh (Out and Release: the blank when Leafia holds), the infobank reader of the protocol version (h37), the interrupted-port marks, the stale repair cap; the floor of AutoPlay is 1.3.1.1 (it carries h38). 0.6.6: set h36 = h33 with the 17 HKMC_GPM lines of src/tbt/c52.sh after the review of 0.6.5 (AaEnd.stop ends the primary step's guidance, Leafia's side rule 1..3 in the match, a legacy distance keeps its turn event current, a replay counted once; §6u); the V040 porter groups open without the Mac gate (lp-ci accept only); the floor of AutoPlay is 1.3.1 (it carries h36). 0.6.5: set h35 = h33 with the 17 HKMC_GPM lines of src/tbt/c52.sh: Leafia's primary step decided by Out (§6u; h34 void, carried by AutoPlay 1.2.9, never published); the floor of AutoPlay is 1.3.0 (it carries h35). 0.6.4: set h32 = h31 (h30 + the Release ticker's end, the bridge's own.start rule with no answer (AutoPlay 1.2.1), EndLog's wording; a real uninstall removes STORE; the porter's guard counts seconds without cpu time; the floor of AutoPlay is 1.2.3 (the set gate pairs the floor with the AutoPlay zip; 1.2.2 was void). 0.6.3: set h30 = h29 + the AA roundabout near picture 32 in HKMC_GPM; the add-on's own folders, requests, outbox, port records and canary (AutoPlay 1.2.0 --ports-dir / --outbox / canary); the floor of AutoPlay is 1.2.0)
+LP_VERSION = '0.8.3'    # 0.8.3 (owner 2026-12-21): Rust nport-only (JNP2 shared dex dedup + nport check deps; porter.jar/pcheck.jar/packs removed; V039/V040 tools/p pruned while keeping old V035-V038 5 profiles + missing-copy V039 PP), dual CarPlay shadow (hud_slshadow default OFF), proprietary LaneEngineV2 (hud_slv2 default OFF) + signed server Params; set h52, AutoPlay floor 1.4.3.
 LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(\.\d+)?$')   # 0.3.20: a test build may carry a fourth number (0.3.19.1); a release has three
 
@@ -208,14 +208,11 @@ def car_code_gate(entries):
 
 
 def nport_gate(entries):
-    """0.8.0 (PROCESS-FLOWS 6t "2c. nport"): a zip with tools/nport/nport carries its pins and its source: sha256 = nport.sha256 (the one pin, lp/nport/sync-nport.py),
-    md5 = nport.md5 (hud-step's check on the car), an ARM executable, src/nport/Cargo.toml + src/nport/src/main.rs in the zip (TOP_FILES), rules/INDEX naming exactly the
-    .jnp files with their sha256 and size. A zip without the binary carries none of its files (hud-step then runs porter.jar as before)."""
+    """0.8.3 (PROCESS-FLOWS 6t "2c. nport", audit #4): nport-only HUD MUST carry tools/nport/nport, its pins and source, rules/PACKS, rules/INDEX,
+    at least one .jnp and ours.txt for every pack listed in rules/PACKS, and indexed rules/dex/*.dex when any JNP2 rule is present."""
     names = [n for n in entries if n.startswith('tools/nport/')]
     if 'tools/nport/nport' not in entries:
-        if names:
-            raise SystemExit('tools/nport has %s but no binary' % ', '.join(names[:3]))
-        return
+        raise SystemExit('tools/nport/nport is missing (HUD >= 0.8.3 is nport-only and requires the Rust porter binary)')
     b = entries['tools/nport/nport']
     pin = entries.get('tools/nport/nport.sha256', b'').decode().split()
     md5 = entries.get('tools/nport/nport.md5', b'').decode().split()
@@ -229,18 +226,58 @@ def nport_gate(entries):
     for s in ('src/nport/Cargo.toml', 'src/nport/Cargo.lock', 'src/nport/src/main.rs'):
         if s not in entries:
             raise SystemExit('tools/nport/nport ships without its source %s (TOP_FILES nport block)' % s)
+    if 'tools/nport/rules/PACKS' not in entries:
+        raise SystemExit('tools/nport/rules/PACKS is missing')
+    packs = {}
+    for l in entries['tools/nport/rules/PACKS'].decode().splitlines():
+        w = l.split()
+        if not w:
+            continue
+        if len(w) != 2 or not re.fullmatch(r'[0-9a-f]{64}', w[1]):
+            raise SystemExit('tools/nport/rules/PACKS bad line: %r' % l)
+        packs[w[0]] = w[1]
+    if not packs:
+        raise SystemExit('tools/nport/rules/PACKS has no packs')
+    if 'tools/p/build' in entries:
+        bvals = set(m.group(1) for m in re.finditer(r'^v ([0-9a-f]{64})$', entries['tools/p/build'].decode('utf-8', 'replace'), re.M))
+        for pk, psha in packs.items():
+            if psha not in bvals:
+                raise SystemExit('tools/nport/rules/PACKS sha256 for %s (%s) is not in tools/p/build' % (pk, psha[:12]))
+    if 'tools/nport/rules/INDEX' not in entries:
+        raise SystemExit('tools/nport/rules/INDEX is missing')
     listed = {}
     for l in entries.get('tools/nport/rules/INDEX', b'').decode().splitlines():
         w = l.split()
         if len(w) == 3:
             listed['tools/nport/rules/' + w[2]] = (w[0], int(w[1]))
-    jnp = sorted(n for n in names if n.endswith('.jnp'))
-    if sorted(listed) != jnp:
-        raise SystemExit('tools/nport/rules/INDEX does not name exactly the rule files of the zip')
+    jnp = sorted(n for n in names if n.endswith('.jnp') or (n.startswith('tools/nport/rules/dex/') and n.endswith('.dex')))
+    if not jnp or sorted(listed) != jnp:
+        raise SystemExit('tools/nport/rules/INDEX does not name exactly the rule and shared dex files of the zip')
     for n, (s, sz) in listed.items():
-        if hashlib.sha256(entries[n]).hexdigest() != s or len(entries[n]) != sz:
+        got_sha = hashlib.sha256(entries[n]).hexdigest()
+        if got_sha != s or len(entries[n]) != sz:
             raise SystemExit('%s is not its rules/INDEX line' % n)
-    print('nport: %s (sha256 %s), %d rule files' % ('tools/nport/nport', pin[0][:12], len(jnp)))
+        if n.startswith('tools/nport/rules/dex/') and n.endswith('.dex'):
+            stem = n[len('tools/nport/rules/dex/'):-4]
+            if not re.fullmatch(r'[0-9a-f]{16}', stem) or got_sha[:16] != stem:
+                raise SystemExit('%s filename sha16 does not match its content sha256 %s' % (n, got_sha[:16]))
+    for n in jnp:
+        if n.endswith('.jnp'):
+            pk_dir = n[len('tools/nport/rules/'):].split('/', 1)[0]
+            if pk_dir not in packs:
+                raise SystemExit('%s belongs to pack %s not listed in rules/PACKS' % (n, pk_dir))
+    for pk in packs:
+        pk_jnps = [n for n in jnp if n.startswith('tools/nport/rules/%s/' % pk) and n.endswith('.jnp')]
+        if not pk_jnps:
+            raise SystemExit('tools/nport/rules/%s has no .jnp rule files (listed in PACKS)' % pk)
+        ours_key = 'tools/nport/rules/%s/ours.txt' % pk
+        if ours_key not in entries or not entries[ours_key].strip():
+            raise SystemExit('%s is missing or empty (odexcheck requires it)' % ours_key)
+    has_jnp2 = any(entries[n][:4] == b'JNP2' for n in jnp if n.endswith('.jnp'))
+    has_dex = any(n.startswith('tools/nport/rules/dex/') and n.endswith('.dex') for n in jnp)
+    if has_jnp2 and not has_dex:
+        raise SystemExit('JNP2 rule files present without indexed tools/nport/rules/dex/*.dex')
+    print('nport: %s (sha256 %s), %d packs, %d indexed rule/dex files' % ('tools/nport/nport', pin[0][:12], len(packs), len(jnp)))
 
 
 def main():

@@ -44,6 +44,8 @@ LEAFIA_OTHER_PROPS="persist.leafia.lane.src persist.leafia.lane.hl persist.leafi
 # A missing flag or 1: the property empty (on). This service is the only writer of the two.
 FLAGS=$R/data/nemesis/jmk-updates/flags
 FLAGS_OVERRIDE=$R/data/nemesis/$ID/flags-override
+PARAMS=$R/data/nemesis/jmk-updates/params
+PARAMS_OVERRIDE=$R/data/nemesis/$ID/params-override
 STEP_PROPS="persist.gen5w.hud.aastep.off persist.gen5w.hud.aastep.n36 persist.gen5w.hud.aablank.off persist.gen5w.hud.aablank.ms persist.gen5w.hud.rulec.off"   # 0.6.7: hud_aablank=0 -> aablank.off=1 (Release keeps the passed turn instead of blanking it: rel=would)
 # 0.6.9: rule C's passed series (Out, h40 oPassed + waitHits fixed) is ON by default; hud_rulec=0 sets rulec.off=1 as remote kill-switch (<=31B KitKat prop name limit).
 flag_get() {   # flag_get <name>: 1 / 0 from the test car's file, else the menu's file, else nothing
@@ -52,6 +54,59 @@ flag_get() {   # flag_get <name>: 1 / 0 from the test car's file, else the menu'
         [ -f "$f" ] || continue
         while IFS= read -r l || [ -n "$l" ]; do case "$l" in "$1=1") echo 1; return 0 ;; "$1=0") echo 0; return 0 ;; esac; done < "$f"
     done
+    return 0
+}
+# 0.8.3 (MAP >= 3.9.2 Params; audit #9): server-tuned parameter lookup (params-override first, then signed WORK/params); empty when absent.
+# Stale guard: if MAP was downgraded from 3.9.2 to <= 3.9.1, WORK/flags advances to a newer seq while WORK/params stays frozen.
+# Compare line-1 seq= of WORK/params against WORK/flags; ignore WORK/params when pseq < fseq (params-override is always honored).
+PARAMS_STALE_LOGGED=
+seq_of() {
+    local l
+    [ -f "$1" ] || return 1
+    IFS= read -r l < "$1" 2>/dev/null || return 1
+    case "$l" in *"seq="[0-9]*) l=${l#*seq=}; l=${l%%[!0-9]*}; [ -n "$l" ] && { echo "$l"; return 0; } ;; esac
+    return 1
+}
+params_fresh() {
+    local fseq pseq
+    [ -f "$PARAMS" ] || return 1
+    fseq=$(seq_of "$FLAGS") || return 0   # no flags seq -> cannot prove params is stale
+    pseq=$(seq_of "$PARAMS") || {
+        [ "$PARAMS_STALE_LOGGED" = "noseq:$fseq" ] || { PARAMS_STALE_LOGGED="noseq:$fseq"; log "settings: ignoring $PARAMS (missing seq header while flags seq=$fseq)"; }
+        return 1
+    }
+    if [ "$pseq" -lt "$fseq" ] 2>/dev/null; then
+        [ "$PARAMS_STALE_LOGGED" = "$pseq:$fseq" ] || { PARAMS_STALE_LOGGED="$pseq:$fseq"; log "settings: ignoring stale $PARAMS (seq=$pseq < flags seq=$fseq; MAP downgraded?)"; }
+        return 1
+    fi
+    return 0
+}
+param_get() {
+    local f l v
+    for f in "$PARAMS_OVERRIDE" "$PARAMS"; do
+        [ -f "$f" ] || continue
+        if [ "$f" = "$PARAMS" ] && ! params_fresh; then continue; fi
+        while IFS= read -r l || [ -n "$l" ]; do
+            case "$l" in
+                "$1="*) v=${l#*=}; [ -n "$v" ] && echo "$v"; return 0 ;;
+            esac
+        done < "$f"
+    done
+    return 0
+}
+param_digits() {
+    local v
+    v=$(param_get "$1")
+    case "$v" in ''|*[!0-9]*) return 1 ;; esac
+    [ ${#v} -le 4 ] && [ "$v" -ge 1 ] && [ "$v" -le 5000 ] || return 1
+    echo "$v"
+    return 0
+}
+slv2_cfg() {
+    local v
+    v=$(param_get hud_slv2_cfg)
+    case "$v" in ''|*[!0-9\;]*) return 0 ;; esac
+    [ ${#v} -le 80 ] && echo "$v"
     return 0
 }
 # 0.7.1: the blank's wait (Release, why=nostep) from boolean flags (the flags file carries only name=1|0): the first one on wins,
@@ -78,21 +133,21 @@ ring8_mode() { flag_first hud_ring8:1 hud_ring8b:2 hud_ring8c:3; }
 # 0.8.0 6y.4: the recommended lane's "near", metres, from boolean flags as blank_ms (per file, flag_first, the first on in the
 # order given): between two turns hud_slnear200 / 300 / 400 / 700 / 1000 -> persist.gen5w.hud.slnear (none: StockLanes' 500); when the turn now or the next is an
 # expressway exit or a fork hud_slnearx500 / 700 / 1500 / 2000 -> persist.gen5w.hud.slnearx (none: 1000). A value not 1..5000 counts as the default there.
-slnear_m() { flag_first hud_slnear200:200 hud_slnear300:300 hud_slnear400:400 hud_slnear700:700 hud_slnear1000:1000; }
-slnearx_m() { flag_first hud_slnearx500:500 hud_slnearx700:700 hud_slnearx1500:1500 hud_slnearx2000:2000; }
+slnear_m() { param_digits hud_slnear || flag_first hud_slnear200:200 hud_slnear300:300 hud_slnear400:400 hud_slnear700:700 hud_slnear1000:1000; }
+slnearx_m() { param_digits hud_slnearx || flag_first hud_slnearx500:500 hud_slnearx700:700 hud_slnearx1500:1500 hud_slnearx2000:2000; }
 # 0.8.1 6y.4: "far", metres from the turn now, beyond which the recommended lane is the turn side's straight lane (가설): in town
 # hud_slfar150 / 200 / 500 / 700 / 1000 -> persist.gen5w.hud.slfar (none: StockLanes' 300); for an expressway exit or a fork hud_slfarx500 / 700 / 1500 / 2000
 # -> persist.gen5w.hud.slfarx (none: 1000). A value not 1..5000 counts as the default there.
-slfar_m() { flag_first hud_slfar150:150 hud_slfar200:200 hud_slfar500:500 hud_slfar700:700 hud_slfar1000:1000; }
-slfarx_m() { flag_first hud_slfarx500:500 hud_slfarx700:700 hud_slfarx1500:1500 hud_slfarx2000:2000; }
+slfar_m() { param_digits hud_slfar || flag_first hud_slfar150:150 hud_slfar200:200 hud_slfar500:500 hud_slfar700:700 hud_slfar1000:1000; }
+slfarx_m() { param_digits hud_slfarx || flag_first hud_slfarx500:500 hud_slfarx700:700 hud_slfarx1500:1500 hud_slfarx2000:2000; }
 # 0.8.1 6y.4: the stock lane section's own distance against the phone's turn metres, as slfar (가설): the same junction within
 # hud_sldsame20 / 30 / 50 / 60 -> persist.gen5w.hud.sldsame (none: StockLanes' 40), the junction before beyond hud_sldpass50 / 60 / 80 / 100 / 150 -> sldpass
 # (none: 70), the slack at 1 km or more hud_sldkm100 / 200 / 300 -> sldkm (none: 150). hud_sldist=0 -> persist.gen5w.hud.sldist.off=1 (the 0.8.1 rule alone).
 # Several on in one file: the most careful one, by the order below (flag_first): same the smallest, pass the largest, km the largest (fewer straight lanes
 # picked, more room for a distance error; nearer to the switch off). same >= pass (e.g. 60 with 50): StockLanes takes both defaults.
-sldsame_m() { flag_first hud_sldsame20:20 hud_sldsame30:30 hud_sldsame50:50 hud_sldsame60:60; }
-sldpass_m() { flag_first hud_sldpass150:150 hud_sldpass100:100 hud_sldpass80:80 hud_sldpass60:60 hud_sldpass50:50; }
-sldkm_m() { flag_first hud_sldkm300:300 hud_sldkm200:200 hud_sldkm100:100; }
+sldsame_m() { param_digits hud_sldsame || flag_first hud_sldsame20:20 hud_sldsame30:30 hud_sldsame50:50 hud_sldsame60:60; }
+sldpass_m() { param_digits hud_sldpass || flag_first hud_sldpass150:150 hud_sldpass100:100 hud_sldpass80:80 hud_sldpass60:60 hud_sldpass50:50; }
+sldkm_m() { param_digits hud_sldkm || flag_first hud_sldkm300:300 hud_sldkm200:200 hud_sldkm100:100; }
 prop_clear() {   # KitKat setprop "" leaves an empty /data/property/<name> file behind for persist.*: remove it too
     setprop "$1" "" || return 1
     case "$1" in persist.*) rm -f "$R/data/property/$1" 2>/dev/null ;; esac
@@ -122,7 +177,7 @@ H41_FLAG_PROPS="persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off pers
 # hud_side (opt-in, default OFF: the CarPlay near frame's side-street bits from the junction element angles, TurnsOut.sideOut; the bit layout is a hypothesis, no photo).
 # hud_sstrace (default ON kill switch: hud_sstrace=0 turns off the read-only trace of the stock navigation's own cluster turn frame, NaviTbtTrace; log lines only).
 # hud_aape14 (opt-in, default OFF: the CarPlay PE14 junction picture rule on Android Auto from the lane frames GPM sends, TurnsOut.aaJunction; no AA drive has sent lanes yet).
-T071_FLAG_PROPS="persist.gen5w.hud.grade.off persist.gen5w.hud.cpring.off persist.gen5w.hud.toll.off persist.gen5w.hud.rarea.on persist.gen5w.hud.short.on persist.gen5w.hud.cpd0.on persist.gen5w.hud.reclr.on persist.gen5w.hud.kpdist.on persist.gen5w.hud.aafac.on persist.gen5w.hud.ring8.on persist.gen5w.hud.f2ka.on persist.gen5w.hud.slot3.on persist.gen5w.hud.dist2.on persist.gen5w.hud.relhud.on persist.gen5w.hud.rgtrace.off persist.gen5w.hud.lfrpl.off persist.gen5w.hud.side.on persist.gen5w.hud.sstrace.off persist.gen5w.hud.aape14.on persist.gen5w.hud.v040facts.on persist.gen5w.hud.slnear persist.gen5w.hud.slnearx persist.gen5w.hud.slfar persist.gen5w.hud.slfarx persist.gen5w.hud.sldist.off persist.gen5w.hud.sldsame persist.gen5w.hud.sldpass persist.gen5w.hud.sldkm"
+T071_FLAG_PROPS="persist.gen5w.hud.grade.off persist.gen5w.hud.cpring.off persist.gen5w.hud.toll.off persist.gen5w.hud.rarea.on persist.gen5w.hud.short.on persist.gen5w.hud.cpd0.on persist.gen5w.hud.reclr.on persist.gen5w.hud.kpdist.on persist.gen5w.hud.aafac.on persist.gen5w.hud.ring8.on persist.gen5w.hud.f2ka.on persist.gen5w.hud.slot3.on persist.gen5w.hud.dist2.on persist.gen5w.hud.relhud.on persist.gen5w.hud.rgtrace.off persist.gen5w.hud.lfrpl.off persist.gen5w.hud.side.on persist.gen5w.hud.sstrace.off persist.gen5w.hud.aape14.on persist.gen5w.hud.v040facts.on persist.gen5w.hud.slnear persist.gen5w.hud.slnearx persist.gen5w.hud.slfar persist.gen5w.hud.slfarx persist.gen5w.hud.sldist.off persist.gen5w.hud.sldsame persist.gen5w.hud.sldpass persist.gen5w.hud.sldkm persist.gen5w.hud.slsh.on persist.gen5w.hud.slsh.log persist.gen5w.hud.slv2.on persist.gen5w.hud.slv2.grey persist.gen5w.hud.slv2.cfg"
 # 0.7.1: hud_judge (opt-in, default OFF; the judge spec, PROCESS-FLOWS 6x): hud-step takes AutoPlay's judgement table + this zip's tools/p/build instead of the set.
 # No property: hud-step reads the flag from the flags files itself (judge_on), because every preuninstall clears our properties before an update's builds run
 # persist.gen5w.hud.judge.on of the 0.7.1 test builds is in STALE_PROPS (lp-common.sh): cleared, never written.
@@ -208,6 +263,11 @@ step_flags() {   # the properties from the flags (only when they differ); the ch
             *.sldsame)     want=$(sldsame_m) ;;
             *.sldpass)     want=$(sldpass_m) ;;
             *.sldkm)       want=$(sldkm_m) ;;
+            *.slsh.on)     want=$( [ "$(flag_get hud_slshadow)" = 1 ] && echo 1 ) ;;
+            *.slsh.log)    want=$( [ "$(flag_get hud_slshadow_log)" = 1 ] && echo 1 ) ;;
+            *.slv2.on)     want=$( [ "$(flag_get hud_slv2)" = 1 ] && echo 1 ) ;;
+            *.slv2.grey)   want=$( [ "$(flag_get hud_slv2_grey)" = 1 ] && echo 1 ) ;;
+            *.slv2.cfg)    want=$(slv2_cfg) ;;
             *) continue ;;
         esac
         if [ -z "$want" ]; then
@@ -237,7 +297,8 @@ CONF_SIG=
 apply_config() {   # apply_config <profile> [force] (the keys are KNOB_KEYS): when the config changed (or force), each knob's switch set to its value (only when it differs)
     local sig= l k want p f changed=
     if [ -f "$CONF" ]; then while IFS= read -r l || [ -n "$l" ]; do sig="$sig|$l"; done < "$CONF"; else sig=none; fi
-    for f in "$FLAGS_OVERRIDE" "$FLAGS"; do [ -f "$f" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in hud_aastep*|hud_aablank*|hud_rulec*|hud_dipo_fb*|hud_dipo_c4*|hud_dipo_ur*|hud_dipo_au*|hud_f2nul*|hud_owner*|hud_restore*|hud_aastop*|hud_rfcomm*|hud_wver*|hud_grade*|hud_cpring*|hud_toll*|hud_rarea*|hud_short*|hud_toggle*|hud_cpd0*|hud_reclr*|hud_kpdist*|navi_pri*|hud_aafac*|hud_ring8*|hud_f2ka*|hud_slot3*|hud_dist2*|hud_relhud*|hud_rgtrace*|hud_lfrpl*|hud_side*|hud_sstrace*|hud_aape14*|hud_v040facts*|hud_slrec*|hud_slnear*|hud_slfar*|hud_sld*|hud_slanes*|hud_stockoff*) sig="$sig|$f:$l" ;; esac; done < "$f"; done   # the flags too
+    for f in "$FLAGS_OVERRIDE" "$FLAGS"; do [ -f "$f" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in "# jmk flags seq="*|hud_aastep*|hud_aablank*|hud_rulec*|hud_dipo_fb*|hud_dipo_c4*|hud_dipo_ur*|hud_dipo_au*|hud_f2nul*|hud_owner*|hud_restore*|hud_aastop*|hud_rfcomm*|hud_wver*|hud_grade*|hud_cpring*|hud_toll*|hud_rarea*|hud_short*|hud_toggle*|hud_cpd0*|hud_reclr*|hud_kpdist*|navi_pri*|hud_aafac*|hud_ring8*|hud_f2ka*|hud_slot3*|hud_dist2*|hud_relhud*|hud_rgtrace*|hud_lfrpl*|hud_side*|hud_sstrace*|hud_aape14*|hud_v040facts*|hud_slrec*|hud_slnear*|hud_slfar*|hud_sld*|hud_slshadow*|hud_slv2*|hud_slanes*|hud_stockoff*) sig="$sig|$f:$l" ;; esac; done < "$f"; done   # the flags too (incl. seq header for stale-params check)
+    for f in "$PARAMS_OVERRIDE" "$PARAMS"; do [ -f "$f" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in "# jmk params seq="*|hud_sl*) sig="$sig|$f:$l" ;; esac; done < "$f"; done   # 0.8.3: signed server params too
     [ "$2" = force ] || [ "$sig" != "$CONF_SIG" ] || return 0
     CONF_SIG=$sig
     for k in $(knob_keys "$1"); do

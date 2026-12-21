@@ -1,0 +1,473 @@
+package com.jmk.hud;
+
+/**
+ * jmk-autoplay-hud 0.8.3 (AGPL-3.0, JMK clean-room original lane engine v2):
+ * Four-stage recommended lane engine decoupled from static distance subtraction:
+ *   1. TTC (Time-To-Maneuver) + topological arrow alignment + d(bd-dm)/dt lock-on
+ *   2. Continuous minimum lane-change cost scoring (current maneuver + next-turn urgency + shared-lane cost)
+ *   3. Junction lifecycle FSM (IDLE -> APPROACH -> LOCKED -> PASSING -> CLEARED) with hysteresis
+ *   4. Optional 3-tier visualization (blue=2 / white=1 / grey=3 for eliminated impossible lanes)
+ *
+ * All tuning parameters come from {@link Config} (read from server-signed {@code params} via
+ * {@code persist.gen5w.hud.slv2.cfg} with strict min/max clamping and built-in offline defaults).
+ * Pure Java 7 (KitKat API 19 safe, zero Android dependencies). Nothing throws into callers.
+ */
+public final class LaneEngineV2 {
+    private LaneEngineV2() {
+    }
+
+    /** Server-tunable parameter vector property (26 B <= KitKat 31 B). Format: 8 ints separated by ';'. */
+    public static final String PROP_CFG = "persist.gen5w.hud.slv2.cfg";
+    /** Opt-in live engine v2 switch (25 B <= 31 B; server flag hud_slv2, default OFF). */
+    public static final String PROP_ON = "persist.gen5w.hud.slv2.on";
+    /** Opt-in 3-tier grey dimming switch (27 B <= 31 B; server flag hud_slv2_grey, default OFF). */
+    public static final String PROP_GREY = "persist.gen5w.hud.slv2.grey";
+
+    static final int ST_IDLE = 0, ST_APPROACH = 1, ST_LOCKED = 2, ST_PASSING = 3, ST_CLEARED = 4;
+    /** Sentinel high cost (never 0x7fffffff, which Android resource scanners treat as an R.* id). */
+    static final int INF = 1000000;
+
+    /** Tunable parameters with offline defaults and safe bounds. */
+    public static final class Config {
+        /** TTC window (tenths of a second) for town junctions (default 2.2 s). */
+        public final int ttcTown10;
+        /** TTC window (tenths of a second) for highway / exit / fork junctions (default 3.5 s). */
+        public final int ttcHwy10;
+        /** Next-turn urgency horizon in seconds (default 25 s). */
+        public final int tGapMax;
+        /** Extra cost for shared (multi-arrow) lane vs dedicated turn lane (default 15). */
+        public final int cShared;
+        /** Cost margin above minCost to allow multi-lane selection (default 20). */
+        public final int cMargin;
+        /** Passing-lock distance threshold in metres (default 30 m). */
+        public final int passDistM;
+        /** Passing-lock TTC threshold in tenths of a second (default 2.0 s). */
+        public final int passTtc10;
+        /** Minimum cost improvement to flip locked lane in a single frame (default 12). */
+        public final int hystCost;
+
+        public static final Config DEFAULT = new Config(22, 35, 25, 15, 20, 30, 20, 12);
+
+        public Config(int ttcTown10, int ttcHwy10, int tGapMax, int cShared, int cMargin, int passDistM, int passTtc10, int hystCost) {
+            this.ttcTown10 = clamp(ttcTown10, 5, 80);
+            this.ttcHwy10 = clamp(ttcHwy10, 10, 120);
+            this.tGapMax = clamp(tGapMax, 5, 90);
+            this.cShared = clamp(cShared, 0, 100);
+            this.cMargin = clamp(cMargin, 0, 100);
+            this.passDistM = clamp(passDistM, 10, 80);
+            this.passTtc10 = clamp(passTtc10, 5, 60);
+            this.hystCost = clamp(hystCost, 0, 60);
+        }
+
+        public static Config parse(String s) {
+            if (s == null || s.length() == 0) return DEFAULT;
+            String[] a = s.trim().split(";");
+            if (a.length < 8) return DEFAULT;
+            try {
+                return new Config(
+                        Integer.parseInt(a[0].trim()),
+                        Integer.parseInt(a[1].trim()),
+                        Integer.parseInt(a[2].trim()),
+                        Integer.parseInt(a[3].trim()),
+                        Integer.parseInt(a[4].trim()),
+                        Integer.parseInt(a[5].trim()),
+                        Integer.parseInt(a[6].trim()),
+                        Integer.parseInt(a[7].trim()));
+            } catch (Throwable t) {
+                return DEFAULT;
+            }
+        }
+
+        private static int clamp(int v, int lo, int hi) {
+            return v < lo ? lo : v > hi ? hi : v;
+        }
+    }
+
+    /** Output of v2 evaluation: compatible StockLanes.Rec plus eliminated lane mask and FSM state. */
+    public static final class Out {
+        public final StockLanes.Rec rec;
+        /** Bitmask of lanes eliminated because every non-grey arrow goes the opposite side or U-turn only. */
+        public final int elimMask;
+        /** Best cost of picked lane(s), or Integer.MAX_VALUE when none picked. */
+        public final int bestCost;
+        /** FSM state after this evaluation. */
+        public final int state;
+
+        Out(StockLanes.Rec rec, int elimMask, int bestCost, int state) {
+            this.rec = rec;
+            this.elimMask = elimMask;
+            this.bestCost = bestCost;
+            this.state = state;
+        }
+    }
+
+    /** Per-path stateful session (one for live AA / Path B, one for Path A shadow). */
+    public static final class Session {
+        int state = ST_IDLE;
+        int lastEv = -1, lastSd = -1, lastN = -1, lastBd = -1;
+        int lockedPick = 0, lockedArrows = 0, lockedCost = INF;
+        int pendingPick = 0, pendingCount = 0;
+        // d(bd - dm)/dt stability tracker
+        int prevDiff = Integer.MIN_VALUE;
+        long prevAt = Long.MIN_VALUE;
+        boolean diffStable = false;
+
+        public synchronized void reset() {
+            state = ST_IDLE;
+            lastEv = -1; lastSd = -1; lastN = -1; lastBd = -1;
+            lockedPick = 0; lockedArrows = 0; lockedCost = INF;
+            pendingPick = 0; pendingCount = 0;
+            prevDiff = Integer.MIN_VALUE;
+            prevAt = Long.MIN_VALUE;
+            diffStable = false;
+        }
+
+        public synchronized Out eval(byte[] f, int n, int[] cur, long[] next, int gap, int bd, int kmh, int dm, long nowMs, Config cfg) {
+            Config c = cfg == null ? Config.DEFAULT : cfg;
+            if (cur == null || f == null || n <= 0 || n > StockLanes.MAX_LANES) {
+                reset();
+                return new Out(new StockLanes.Rec(0, 0, 0, "v2/cur-none"), 0, INF, ST_IDLE);
+            }
+            int ev = cur[0], sd = cur[1];
+            // Detect new junction: maneuver changed, lane count changed, or distance jumped up > 40 m
+            if (ev != lastEv || sd != lastSd || n != lastN || (lastBd > 0 && bd > lastBd + 40)) {
+                reset();
+                lastEv = ev; lastSd = sd; lastN = n;
+            }
+            // Track d(bd - dm)/dt stability
+            if (bd > 0 && dm >= 0) {
+                int diff = bd - dm;
+                if (prevDiff != Integer.MIN_VALUE && prevAt != Long.MIN_VALUE && nowMs > prevAt && nowMs - prevAt <= 4000L) {
+                    double rate = Math.abs(diff - prevDiff) * 1000.0 / (double) (nowMs - prevAt);
+                    diffStable = rate <= 8.0;
+                } else {
+                    diffStable = false;
+                }
+                prevDiff = diff;
+                prevAt = nowMs;
+            } else {
+                diffStable = false;
+            }
+
+            double vMs = speedMs(kmh);
+            double tTurn = bd > 0 ? bd / vMs : -1.0;
+
+            // Compute raw stateless score
+            Out raw = score(f, n, cur, next, gap, bd, kmh, dm, diffStable, c);
+            int rawPick = raw.rec.pick;
+            int rawCand = raw.rec.cand;
+
+            // Passing lock: when very close to maneuver (<= passDistM or <= passTtc10/10 s) and already locked, hold valid locked lanes
+            boolean inPassing = bd > 0 && (bd <= c.passDistM || (tTurn >= 0 && tTurn <= c.passTtc10 / 10.0));
+            if (inPassing && lockedPick != 0 && (state == ST_LOCKED || state == ST_PASSING)) {
+                int validLocked = lockedPick & ((1 << n) - 1);
+                if (validLocked != 0 && (rawCand == 0 || (validLocked & rawCand) != 0)) {
+                    state = ST_PASSING;
+                    lastBd = bd;
+                    int kept = rawCand != 0 ? (validLocked & rawCand) : validLocked;
+                    int arrows = raw.rec.arrows != 0 ? raw.rec.arrows : lockedArrows;
+                    return new Out(new StockLanes.Rec(rawCand != 0 ? rawCand : kept, kept, arrows, "v2/pass-lock/" + raw.rec.why), raw.elimMask, lockedCost, state);
+                }
+            }
+
+            if (rawPick == 0) {
+                pendingPick = 0; pendingCount = 0;
+                if (state == ST_PASSING) {
+                    state = ST_CLEARED;
+                    lockedPick = 0;
+                } else if (state == ST_IDLE) {
+                    state = ST_APPROACH;
+                }
+                lastBd = bd;
+                return new Out(raw.rec, raw.elimMask, raw.bestCost, state);
+            }
+
+            // Hysteresis when switching from an already-locked pick during APPROACH / LOCKED
+            if (lockedPick != 0 && rawPick != lockedPick && (lockedPick & rawCand) == lockedPick) {
+                int prevBest = laneSetMinCost(f, n, lockedPick, raw.rec.arrows, cur, next, gap, vMs, c);
+                boolean bigGain = raw.bestCost + c.hystCost <= prevBest;
+                if (!bigGain) {
+                    if (pendingPick == rawPick) {
+                        pendingCount++;
+                    } else {
+                        pendingPick = rawPick;
+                        pendingCount = 1;
+                    }
+                    if (pendingCount < 2) {
+                        lastBd = bd;
+                        return new Out(new StockLanes.Rec(rawCand, lockedPick, lockedArrows, "v2/hyst-hold/" + raw.rec.why), raw.elimMask, prevBest, state);
+                    }
+                }
+            }
+
+            lockedPick = rawPick;
+            lockedArrows = raw.rec.arrows;
+            lockedCost = raw.bestCost;
+            pendingPick = 0;
+            pendingCount = 0;
+            state = inPassing ? ST_PASSING : ST_LOCKED;
+            lastBd = bd;
+            return new Out(raw.rec, raw.elimMask, raw.bestCost, state);
+        }
+    }
+
+    /** Stateless evaluation (for single-frame unit tests or A-path shadow without temporal state). */
+    public static Out evalOnce(byte[] f, int n, int[] cur, long[] next, int gap, int bd, int kmh, int dm, Config cfg) {
+        return score(f, n, cur, next, gap, bd, kmh, dm, false, cfg == null ? Config.DEFAULT : cfg);
+    }
+
+    static double speedMs(int kmh) {
+        int k = kmh > 0 ? kmh : 50;
+        if (k < 15) k = 15;
+        if (k > 130) k = 130;
+        return k / 3.6;
+    }
+
+    /** Count non-grey arrow slots drawn in lane k. */
+    private static int arrowCount(byte[] f, int k) {
+        int st = f[3 + k] & 0xff;
+        int cnt = 0;
+        for (int j = 0; j < 3; j++) {
+            int c = (st >> (2 * j)) & 3;
+            if (c != 0 && c != 3) cnt++;
+        }
+        return cnt;
+    }
+
+    /** True when every non-grey drawn arrow in lane k belongs to {@code arrows}. */
+    private static boolean isDedicated(byte[] f, int k, int arrows) {
+        int st = f[3 + k] & 0xff;
+        boolean any = false;
+        for (int j = 0; j < 3; j++) {
+            int c = (st >> (2 * j)) & 3;
+            if (c == 0 || c == 3) continue;
+            int g = StockLanes.glyph(f[19 + 3 * k + j] & 0xff);
+            if (g == 0 || (arrows & (1 << g)) == 0) return false;
+            any = true;
+        }
+        return any;
+    }
+
+    /** Per-lane cost = C_cur + C_next(t_gap) + C_conflict. */
+    static int laneCost(byte[] f, int k, int candMask, int arrows, boolean isFallbackAny, int[] cur, long[] next, int gap, double vMs, Config cfg) {
+        int cCur = isDedicated(f, k, arrows) ? 0 : cfg.cShared;
+        if (isFallbackAny) cCur += 10;
+        // Slight congestion penalty when a lane mixes 3 directions (straight+left+right)
+        if (arrowCount(f, k) >= 3) cCur += 8;
+
+        int cNext = 0;
+        if (next != null && next.length >= 3 && gap >= 0) {
+            int nev = (int) next[0], nsd = (int) next[1];
+            boolean nextSide = nsd == StockLanes.LEFT || nsd == StockLanes.RIGHT;
+            boolean sameAsCur = cur != null && nev == cur[0] && nsd == cur[1];
+            boolean nextStraight = nev == StockLanes.EV_STRAIGHT || nev == StockLanes.EV_NAME_CHANGE;
+            if (nextSide && !sameAsCur && !nextStraight) {
+                double tGap = gap / vMs;
+                double horizon = cfg.tGapMax;
+                if (nev == StockLanes.EV_OFF_RAMP || nev == StockLanes.EV_FORK
+                        || (cur != null && (cur[0] == StockLanes.EV_OFF_RAMP || cur[0] == StockLanes.EV_FORK))) {
+                    horizon *= 1.5;
+                }
+                if (tGap < horizon) {
+                    int endK = StockLanes.end(candMask, nsd);
+                    int laneDist = Math.abs(k - endK);
+                    double urgency = (horizon - tGap) / horizon;
+                    cNext = (int) Math.round(45.0 * urgency * laneDist);
+                }
+            }
+        }
+        return cCur + cNext;
+    }
+
+    private static int laneSetMinCost(byte[] f, int n, int mask, int arrows, int[] cur, long[] next, int gap, double vMs, Config cfg) {
+        int best = INF;
+        for (int k = 0; k < n; k++) {
+            if ((mask & (1 << k)) == 0) continue;
+            int cost = laneCost(f, k, mask, arrows, false, cur, next, gap, vMs, cfg);
+            if (cost < best) best = cost;
+        }
+        return best;
+    }
+
+    private static Out score(byte[] f, int n, int[] cur, long[] next, int gap, int bd, int kmh, int dm, boolean diffStable, Config cfg) {
+        if (cur == null || f == null || n <= 0 || n > StockLanes.MAX_LANES) {
+            return new Out(new StockLanes.Rec(0, 0, 0, "v2/cur-none"), 0, INF, ST_IDLE);
+        }
+        int ev = cur[0], sd = cur[1];
+        boolean side = sd == StockLanes.LEFT || sd == StockLanes.RIGHT;
+        int arrows, any = 0;
+        boolean narrow;
+        String kind;
+        switch (ev) {
+            case StockLanes.EV_SLIGHT:
+            case StockLanes.EV_TURN:
+            case StockLanes.EV_SHARP:
+                if (!side) return new Out(new StockLanes.Rec(0, 0, 0, "v2/turn-noside"), 0, INF, ST_APPROACH);
+                any = sd == StockLanes.LEFT ? StockLanes.A_LEFT : StockLanes.A_RIGHT;
+                arrows = ev == StockLanes.EV_SLIGHT ? (sd == StockLanes.LEFT ? StockLanes.A_SLL : StockLanes.A_SLR)
+                        : ev == StockLanes.EV_TURN ? (sd == StockLanes.LEFT ? StockLanes.A_L : StockLanes.A_R)
+                        : (sd == StockLanes.LEFT ? StockLanes.A_SHL : StockLanes.A_SHR);
+                narrow = true;
+                kind = "turn";
+                break;
+            case StockLanes.EV_STRAIGHT:
+            case StockLanes.EV_NAME_CHANGE:
+                arrows = StockLanes.A_ST;
+                narrow = true;
+                kind = "straight";
+                break;
+            case StockLanes.EV_UTURN:
+                arrows = StockLanes.A_UT;
+                narrow = false;
+                kind = "uturn";
+                break;
+            case StockLanes.EV_OFF_RAMP:
+                if (!side) return new Out(new StockLanes.Rec(0, 0, 0, "v2/exit-noside"), 0, INF, ST_APPROACH);
+                arrows = sd == StockLanes.LEFT ? (StockLanes.A_SLL | StockLanes.A_L) : (StockLanes.A_SLR | StockLanes.A_R);
+                narrow = false;
+                kind = "exit";
+                break;
+            case StockLanes.EV_FORK:
+                if (!side) return new Out(new StockLanes.Rec(0, 0, 0, "v2/fork-noside"), 0, INF, ST_APPROACH);
+                arrows = sd == StockLanes.LEFT ? StockLanes.A_SLL : StockLanes.A_SLR;
+                narrow = true;
+                kind = "fork";
+                break;
+            case StockLanes.EV_ON_RAMP:
+            case StockLanes.EV_MERGE:
+            case StockLanes.EV_ROUND_ENTER:
+            case StockLanes.EV_ROUND_EXIT:
+            case StockLanes.EV_ROUND:
+                return new Out(new StockLanes.Rec(0, 0, 0, "v2/white-kind"), 0, INF, ST_APPROACH);
+            default:
+                return new Out(new StockLanes.Rec(0, 0, 0, "v2/not-lane"), 0, INF, ST_APPROACH);
+        }
+
+        int all = (1 << n) - 1;
+        boolean sideKind = "turn".equals(kind) || "exit".equals(kind) || "fork".equals(kind);
+        boolean isExitOrFork = ev == StockLanes.EV_OFF_RAMP || ev == StockLanes.EV_FORK;
+        int left = all;
+        int elimMask = 0;
+        int straight = 0;
+
+        if (sideKind) {
+            int gone = (sd == StockLanes.LEFT ? StockLanes.A_RIGHT : StockLanes.A_LEFT) | StockLanes.A_UT;
+            left = 0;
+            for (int k = 0; k < n; k++) {
+                if (StockLanes.remains(f, k, gone)) left |= 1 << k;
+                else elimMask |= 1 << k;
+            }
+            if (left == 0) {
+                return new Out(new StockLanes.Rec(0, 0, 0, "v2/" + kind + "/elim-none"), elimMask, INF, ST_APPROACH);
+            }
+            straight = StockLanes.lanesWith(f, n, left, StockLanes.A_ST);
+        } else if ("uturn".equals(kind)) {
+            straight = StockLanes.lanesWith(f, n, all, StockLanes.A_ST);
+        }
+
+        // Topological feasibility check on this frame
+        int exactCand = StockLanes.lanesWith(f, n, all, arrows);
+        int anyCand = exactCand == 0 && any != 0 ? StockLanes.lanesWith(f, n, all, any) : 0;
+        boolean topoCanExec = (exactCand | anyCand) != 0;
+
+        double vMs = speedMs(kmh);
+
+        // Stage 1: TTC + topological alignment when dm (stock 0x17e6) is available
+        if ((sideKind || ("uturn".equals(kind) && side)) && bd > 0) {
+            if (dm >= 0) {
+                double tTurn = bd / vMs;
+                double tLane = dm / vMs;
+                double dt = tTurn - tLane; // > 0 means stock lane section is BEFORE the turn
+                double win = (isExitOrFork || kmh >= 75) ? (cfg.ttcHwy10 / 10.0) : (cfg.ttcTown10 / 10.0);
+                // Widen slightly for >=1km rounding quantization
+                if (Math.max(bd, dm) >= 1000) win += 150.0 / vMs;
+                double effWin = (topoCanExec && diffStable) ? win * 1.25 : win;
+                if (dt > win * 1.5) {
+                    if (straight == 0) {
+                        return new Out(new StockLanes.Rec(0, 0, 0, "v2/ttc-before/" + kind + "-none"), elimMask, INF, ST_APPROACH);
+                    }
+                    int pick = 1 << StockLanes.end(straight, sd);
+                    return new Out(new StockLanes.Rec(straight, pick, StockLanes.A_ST, "v2/ttc-before/" + kind), elimMask, 10, ST_APPROACH);
+                }
+                if (Math.abs(dt) > effWin) {
+                    // Between window and before-turn: only proceed if topology confirms and close enough, else white
+                    double farM = isExitOrFork ? Math.min(1500.0, Math.max(400.0, vMs * 40.0)) : Math.min(450.0, Math.max(140.0, vMs * 16.0));
+                    if (!topoCanExec || bd > farM) {
+                        return new Out(new StockLanes.Rec(0, 0, 0, "v2/ttc-gap/" + kind), elimMask, INF, ST_APPROACH);
+                    }
+                }
+            } else if (sideKind) {
+                // No 0x17e6 dm: TTC-scaled far horizon instead of fixed 300m
+                double farLim = isExitOrFork
+                        ? Math.min(1500.0, Math.max(450.0, vMs * 42.0))
+                        : Math.min(500.0, Math.max(150.0, vMs * 18.0));
+                if (bd > farLim && straight != 0) {
+                    int pick = 1 << StockLanes.end(straight, sd);
+                    return new Out(new StockLanes.Rec(straight, pick, StockLanes.A_ST, "v2/ttc-far/" + kind), elimMask, 10, ST_APPROACH);
+                }
+            }
+        }
+
+        // Stage 2: Candidate selection + continuous minimum lane-change cost scoring
+        boolean isFallbackAny = false;
+        int cand = exactCand;
+        int usedArrows = arrows;
+        String usedKind = kind;
+        if (cand == 0 && anyCand != 0) {
+            cand = anyCand;
+            usedArrows = any;
+            usedKind = "turn-any";
+            isFallbackAny = true;
+        }
+        if (cand == 0) {
+            if (!sideKind) {
+                return new Out(new StockLanes.Rec(0, 0, 0, "v2/" + kind + "/no-cand"), elimMask, INF, ST_APPROACH);
+            }
+            if (ev == StockLanes.EV_FORK && straight != 0) {
+                int pick = 1 << StockLanes.end(straight, sd);
+                return new Out(new StockLanes.Rec(straight, pick, StockLanes.A_ST, "v2/fork-straight"), elimMask, 15, ST_APPROACH);
+            }
+            int keep = (sd == StockLanes.LEFT ? StockLanes.A_LEFT : StockLanes.A_RIGHT) | StockLanes.A_ST;
+            int pick = 1 << StockLanes.end(left, sd);
+            return new Out(new StockLanes.Rec(left, pick, keep, "v2/elim/" + kind), elimMask, 20, ST_APPROACH);
+        }
+
+        if (!narrow) {
+            return new Out(new StockLanes.Rec(cand, cand, usedArrows, "v2/" + usedKind), elimMask, 0, ST_LOCKED);
+        }
+
+        int[] costs = new int[n];
+        int minCost = INF;
+        for (int k = 0; k < n; k++) {
+            if ((cand & (1 << k)) == 0) {
+                costs[k] = INF;
+                continue;
+            }
+            costs[k] = laneCost(f, k, cand, usedArrows, isFallbackAny, cur, next, gap, vMs, cfg);
+            if (costs[k] < minCost) minCost = costs[k];
+        }
+        int pick = 0;
+        for (int k = 0; k < n; k++) {
+            if (costs[k] < INF && costs[k] <= minCost + cfg.cMargin) {
+                pick |= 1 << k;
+            }
+        }
+        String why = "v2/" + usedKind + (pick != cand ? "/cost-narrow" : "/cost-all");
+        return new Out(new StockLanes.Rec(cand, pick, usedArrows, why), elimMask, minCost, ST_LOCKED);
+    }
+
+    /** Stage 4: paint picked arrows blue (2), and optionally dim eliminated impossible lanes to grey (3). */
+    public static void paintV2(byte[] w, int n, StockLanes.Rec r, int elimMask, boolean greyOn) {
+        StockLanes.paint(w, n, r);
+        if (!greyOn || elimMask == 0 || w == null) return;
+        for (int k = 0; k < n; k++) {
+            if ((elimMask & (1 << k)) == 0 || (r.pick & (1 << k)) != 0) continue;
+            int st = w[3 + k] & 0xff;
+            for (int j = 0; j < 3; j++) {
+                int c = (st >> (2 * j)) & 3;
+                if (c == 1) st = (st & ~(3 << (2 * j))) | (3 << (2 * j));
+            }
+            w[3 + k] = (byte) st;
+        }
+    }
+}

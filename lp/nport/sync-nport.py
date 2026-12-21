@@ -114,9 +114,13 @@ def check():
             w = l.split()
             if len(w) == 3:
                 listed[w[2]] = (w[0], int(w[1]))
-        on_disk = sorted(p.relative_to(PKG_N / 'rules').as_posix() for p in (PKG_N / 'rules').rglob('*.jnp')) if (PKG_N / 'rules').is_dir() else []
+        on_disk = sorted(
+            p.relative_to(PKG_N / 'rules').as_posix()
+            for p in (PKG_N / 'rules').rglob('*')
+            if p.is_file() and (p.suffix == '.jnp' or (p.parent.name == 'dex' and p.suffix == '.dex'))
+        ) if (PKG_N / 'rules').is_dir() else []
         if sorted(listed) != on_disk:
-            bad.append('rules/INDEX does not name exactly the .jnp files (%d listed, %d there)' % (len(listed), len(on_disk)))
+            bad.append('rules/INDEX does not name exactly the .jnp and dex/*.dex files (%d listed, %d there)' % (len(listed), len(on_disk)))
         for n, (s, sz) in listed.items():
             p = PKG_N / 'rules' / n
             if p.exists() and (sha256(p.read_bytes()) != s or p.stat().st_size != sz):
@@ -157,8 +161,10 @@ def main():
     (PKG_N / 'nport').write_bytes(b)
     (PKG_N / 'nport.sha256').write_text('%s  nport\n' % sha256(b))
     (PKG_N / 'nport.md5').write_text(hashlib.md5(b).hexdigest() + '\n')
-    shutil.rmtree(PKG_N / 'rules', ignore_errors=True)
-    packs = sorted(p.name for p in PACKS.iterdir() if (p / 'jmk.meta').is_file())
+    (PKG_N / 'rules').mkdir(parents=True, exist_ok=True)
+    for old in list((PKG_N / 'rules').rglob('*.jnp')) + list((PKG_N / 'rules' / 'dex').glob('*.dex') if (PKG_N / 'rules' / 'dex').is_dir() else []):
+        old.unlink()
+    packs = sorted(p.name for p in PACKS.iterdir() if (p / 'jmk.meta').is_file()) if PACKS.is_dir() else sorted(p.name for p in rules.iterdir() if p.is_dir() and p.name != 'dex')
     lines, tot = [], 0
     for n in packs:
         for p in sorted((rules / n).glob('*.jnp')) if (rules / n).is_dir() else []:
@@ -167,10 +173,18 @@ def main():
             d = PKG_N / 'rules' / n
             d.mkdir(parents=True, exist_ok=True)
             data = p.read_bytes()
-            if data[:4] != b'JNP1':
-                raise SystemExit('%s is not a JNP1 rule file' % p)
+            if data[:4] not in (b'JNP1', b'JNP2'):
+                raise SystemExit('%s is not a JNP1/JNP2 rule file' % p)
             (d / p.name).write_bytes(data)
             lines.append('%s %d %s/%s' % (sha256(data), len(data), n, p.name))
+            tot += len(data)
+    if (rules / 'dex').is_dir():
+        dd = PKG_N / 'rules' / 'dex'
+        dd.mkdir(parents=True, exist_ok=True)
+        for p in sorted((rules / 'dex').glob('*.dex')):
+            data = p.read_bytes()
+            (dd / p.name).write_bytes(data)
+            lines.append('%s %d dex/%s' % (sha256(data), len(data), p.name))
             tot += len(data)
     (PKG_N / 'rules').mkdir(parents=True, exist_ok=True)
     (PKG_N / 'rules' / 'INDEX').write_text('\n'.join(lines) + '\n')

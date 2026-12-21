@@ -181,6 +181,14 @@ public final class StockLanes {
             }
         }
 
+        public int curKmh() {
+            try {
+                return parseKmh(getProp(KEY_CUR));
+            } catch (Throwable t) {
+                return -1;
+            }
+        }
+
         public long[] next() {
             try {
                 return parseRec(getProp(KEY_NEXT), nowMs());
@@ -207,6 +215,9 @@ public final class StockLanes {
     private static final ThreadLocal<byte[]> KEPT = new ThreadLocal<byte[]>();
     private static volatile boolean on;
     private static volatile boolean rec;
+    private static volatile boolean v2On, v2Grey;
+    private static volatile LaneEngineV2.Config v2Cfg = LaneEngineV2.Config.DEFAULT;
+    private static final LaneEngineV2.Session V2_LIVE = new LaneEngineV2.Session();
     private static volatile int nearM = NEAR_DEFAULT, nearXM = NEARX_DEFAULT, farM = FAR_DEFAULT, farXM = FARX_DEFAULT;
     private static volatile boolean distOff;
     private static volatile int dSameM = DSAME_DEFAULT, dPassM = DPASS_DEFAULT, dKmM = DKM_DEFAULT;
@@ -242,6 +253,9 @@ public final class StockLanes {
                     dSameM = near(env.getProp(PROP_DSAME), DSAME_DEFAULT);
                     dPassM = near(env.getProp(PROP_DPASS), DPASS_DEFAULT);
                     dKmM = near(env.getProp(PROP_DKM), DKM_DEFAULT);
+                    v2On = "1".equals(env.getProp(LaneEngineV2.PROP_ON));
+                    v2Grey = v2On && "1".equals(env.getProp(LaneEngineV2.PROP_GREY));
+                    v2Cfg = v2On ? LaneEngineV2.Config.parse(env.getProp(LaneEngineV2.PROP_CFG)) : LaneEngineV2.Config.DEFAULT;
                 }
             }
             return on;
@@ -250,9 +264,9 @@ public final class StockLanes {
         }
     }
 
-    /** The lane hunk, just before the projection gate: this thread's stock lane frame. OFF: nothing. */
+    /** The lane hunk, just before the projection gate: this thread's stock lane frame. OFF (and shadow OFF): nothing. */
     public static void keep(byte[] frame) {
-        if (!on() && !shown) return;   // H9: OFF with a picture shown still keeps the frame for its clear
+        if (!on() && !shown && !CpShadow.isOn()) return;   // H9: OFF with a picture shown still keeps the frame for its clear; 0.8.3: Path B shadow during CarPlay
         try {
             KEPT.set(frame);
         } catch (Throwable t) {
@@ -262,12 +276,13 @@ public final class StockLanes {
 
     /**
      * 0.8.1: the hunk at message/a.b(I[I[D[String)'s entry, before its switch: every cluster message of 0x17e4..0x17ec passes, only 0x17e6
-     * (RemainDis) is kept, and only when ON with the recommendation and the distance not switched off. Reads the array, writes nothing of the stock's.
+     * (RemainDis) is kept, and only when ON with the recommendation (or Path B shadow ON) and the distance not switched off. Reads the array, writes nothing of the stock's.
      */
     public static void remain(int type, int[] v) {
         if (type != T_REMAIN) return;
         try {
-            if (!on() || !rec || distOff) return;
+            boolean active = (on() && rec && !distOff) || CpShadow.isOn();
+            if (!active) return;
             remainAt(v, env.nowMs());
         } catch (Throwable t) {
             // nothing
@@ -349,10 +364,20 @@ public final class StockLanes {
     /** The lane hunk, just after the projection gate: its answer, or (ON, see the class) a white copy / the stock's clear. OFF: {@code gated} itself. */
     public static byte[] gate(Object cluster, byte[] gated, boolean proj) {
         boolean on = on();
-        if (!on && !shown) return gated;
+        boolean sh = CpShadow.isOn();
+        if (!on && !shown && !sh) return gated;
         try {
             byte[] f = KEPT.get();
             KEPT.set(null);
+            // 0.8.3 Path B shadow (ROLE_CP, hud_slshadow=1): evaluate our AA stock-based pipeline on real stock 0x17ef/0x17e6
+            // against CarPlay app's 0x5204 blue; NEVER alters cluster/HUD output (always returns gated unchanged).
+            if (sh && proj && env.role() == MainOwner.ROLE_CP) {
+                StringBuilder sdl = new StringBuilder();
+                int sdm = distAt(env.nowMs(), sdl);
+                CpShadow.onStockFrameDuringCarPlay(f, sdm, nearM, nearXM, farM, farXM, dSameM, dPassM, dKmM);
+                return gated;
+            }
+            if (!on && !shown) return gated;
             if (gated != null || f == null || !proj) return gated;
             if (env.role() != MainOwner.ROLE_AA) return gated;
             Hint h = env.phone();
@@ -361,6 +386,7 @@ public final class StockLanes {
             int n = f[1] & 0xff;
             if (n == 0) {
                 if (!clearShown()) return gated;
+                V2_LIVE.reset();
                 line("SLanes: stock clear passed");
                 return f;
             }
@@ -377,8 +403,19 @@ public final class StockLanes {
             if (!rec) dl.append("-");
             else if (distOff) dl.append("off");
             else dm = distAt(env.nowMs(), dl);
-            Rec r = rec ? rule(w, n, cm, nf, gap, h.bd, nearM, nearXM, farM, farXM, dm, dSameM, dPassM, dKmM) : new Rec(0, 0, 0, "off");
-            paint(w, n, r);
+            Rec r;
+            if (!rec) {
+                r = new Rec(0, 0, 0, "off");
+                paint(w, n, r);
+            } else if (v2On) {
+                int kmh = env instanceof AndroidEnv ? ((AndroidEnv) env).curKmh() : parseKmh(env.getProp(KEY_CUR));
+                LaneEngineV2.Out o2 = V2_LIVE.eval(w, n, cm, nf, gap, h.bd, kmh, dm, env.nowMs(), v2Cfg);
+                r = o2.rec;
+                LaneEngineV2.paintV2(w, n, r, o2.elimMask, v2Grey);
+            } else {
+                r = rule(w, n, cm, nf, gap, h.bd, nearM, nearXM, farM, farXM, dm, dSameM, dPassM, dKmM);
+                paint(w, n, r);
+            }
             markShown();
             line("SLanes: stock lanes " + (r.pick == 0 ? "white" : "rec") + " n=" + n + " st=" + statuses(f, n) + " -> " + statuses(w, n)
                     + " cur=" + (cm == null ? "none" : cm[0] + "/" + cm[1]) + " far=" + h.bt + "/" + h.bd + "m"
@@ -706,6 +743,19 @@ public final class StockLanes {
         }
     }
 
+    /** Optional 6th field of sys.jmk.hud.aacur: vehicle speed km/h (-1 when absent or invalid). */
+    static int parseKmh(String v) {
+        if (v == null || v.length() == 0 || v.length() > 91) return -1;
+        String[] a = v.split(";", -1);
+        if (a.length < 6 || !"1".equals(a[0])) return -1;
+        try {
+            int k = Integer.parseInt(a[5]);
+            return k >= 0 && k <= 300 ? k : -1;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
     private static String lanes(int mask) {
         if (mask == 0) return "-";
         StringBuilder b = new StringBuilder();
@@ -771,6 +821,10 @@ public final class StockLanes {
         env = e;
         on = false;
         rec = false;
+        v2On = false;
+        v2Grey = false;
+        v2Cfg = LaneEngineV2.Config.DEFAULT;
+        V2_LIVE.reset();
         nearM = NEAR_DEFAULT;
         nearXM = NEARX_DEFAULT;
         farM = FAR_DEFAULT;

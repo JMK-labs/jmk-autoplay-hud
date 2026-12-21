@@ -37,6 +37,7 @@ public final class Evt {
         callNoArg("com.jmk.hud.RawLanes", "holdReset");  // 0.3.22 / 0.6.9
         callNoArg("com.jmk.hud.Trig", "curReset");       // 0.6.9: reset curLane even when e/c.ad() did not run
         callNoArg("com.jmk.hud.Near", "cpReset");        // 0.6.9: reset Near.CP hysteresis across same-app route stops
+        callNoArg("com.jmk.hud.CpShadow", "clearIpc");   // 0.8.3: clear CarPlay shadow IPC on guidance end
         distReset();
     }
 

@@ -97,6 +97,27 @@ evt_lhold() {   # evt_lhold <whole line>
     evt_mark "$1" "lhold-$w" || return 0
     evt_add "lstale.$w" 1
 }
+# 0.8.3: CarPlay shadow recommended-lane verdict counter: "SLSH: path=<A|B> eng=<v1|v2> app=<token> b=<40|70|150|300> r=<exact|wide|narrow|part|miss|none|nocmp|nostock>"
+# Zero location / road name. Key: slsh.<path>.<eng>.<app>.<b>.<r>, capped at 120 distinct keys/day.
+evt_slsh() {
+    local rest=${1#*SLSH: } w p= e= a= b= r= day f n=0
+    for w in $rest; do
+        case "$w" in path=*) p=${w#path=} ;; eng=*) e=${w#eng=} ;; app=*) a=${w#app=} ;; b=*) b=${w#b=} ;; r=*) r=${w#r=} ;; esac
+    done
+    case "$p" in A|B) ;; *) return 0 ;; esac
+    case "$e" in v1|v2) ;; *) return 0 ;; esac
+    evt_plain "$a" || return 0
+    case "$b" in 40|70|150|300) ;; *) return 0 ;; esac
+    case "$r" in exact|wide|narrow|part|miss|none|nocmp|nostock) ;; *) return 0 ;; esac
+    evt_mark "$1" "slsh-$p-$e" || return 0
+    day=$(evt_day) || return 0
+    f=$EVT_DIR/$day/slsh.$p.$e.$a.$b.$r
+    if [ ! -f "$f" ]; then
+        for w in "$EVT_DIR/$day"/slsh.*; do [ -f "$w" ] && n=$((n + 1)); done
+        [ $n -lt 120 ] || return 0
+    fi
+    evt_add "slsh.$p.$e.$a.$b.$r" 1
+}
 # evt_text <rest of a "Text: " line>: one flag file per (site, chars, utf16, utf8) and day, at most 80 per day (a replayed buffer sets the same flag again)
 evt_text() {
     local w site= ch= u16= u8= day f n=0
@@ -363,6 +384,7 @@ evt_line() {
     case "$1" in *JMKHUD*"Text: "*) evt_text "${1#*Text: }"; return 0 ;; esac
     case "$1" in *JMKHUD*"cp lane: cleared stale lanes of maneuver "*) evt_lstale "$1"; return 0 ;; esac   # 0.3.16: how often the stale lane clear ran (a log line, not an EVT line)
     case "$1" in *JMKHUD*"cp lane: hold "*) evt_lhold "$1"; return 0 ;; esac   # 0.3.22: the lane hold with a lead (a log line, not an EVT line)
+    case "$1" in *JMKHUD*"SLSH: "*) evt_slsh "$1"; return 0 ;; esac   # 0.8.3: CarPlay shadow recommended-lane verdict counter
     local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode= crd= rel= lane= pic= slot= got= tcap= thr= tcr= thb= tcb=
     case "$1" in
         *"EVT trigger "*) kind=trig; rest=${1#*EVT trigger } ;;
@@ -621,6 +643,9 @@ evt_lines() {
             esac
         elif [ "$2" = gdur ]; then
             echo "proj=$rest s=$n"
+        elif [ "$2" = slsh ]; then
+            sp_=${rest%%.*}; rest=${rest#*.}; se_=${rest%%.*}; rest=${rest#*.}; sa_=${rest%%.*}; rest=${rest#*.}; sb_=${rest%%.*}
+            echo "path=$sp_ eng=$se_ app=$sa_ b=$sb_ r=${rest#*.} n=$n"
         elif [ "$2" = lstale ]; then
             case "$rest" in cp) echo "proj=$rest n=$n" ;; *) echo "what=$rest n=$n" ;; esac   # 0.3.22: lstale.<held|replay|expire|drop> are the lane hold's counts
         elif [ "$2" = vals ]; then
@@ -678,7 +703,7 @@ evt_send() {
     [ -d "$box" ] || return 1
     case "$VER" in ''|*[!0-9.]*) return 1 ;; esac
     y=${day%????}; mm=${day#????}; dd=${mm#??}; mm=${mm%??}; d=$y-$mm-$dd
-    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; xcls) msg="hud cluster text ends" ;; out) msg="hud out checks" ;; aastep) msg="aa primary step" ;; aafp) msg="aa phone fingerprint" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
+    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; xcls) msg="hud cluster text ends" ;; out) msg="hud out checks" ;; aastep) msg="aa primary step" ;; aafp) msg="aa phone fingerprint" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; slsh) msg="hud slanes shadow" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
     local _nl='
 ' _rem=$lines
     while [ -n "$_rem" ]; do
@@ -703,7 +728,7 @@ evt_flush() {
         day=${dd##*/}
         case "$day" in ''|*[!0-9]*|seen) continue ;; esac
         [ "$day" -lt "$today" ] || continue
-        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals textcmp xchk xcls out aastep aafp gdur lstale; do
+        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals textcmp xchk xcls out aastep aafp gdur lstale slsh; do
             if [ -f "$dd/.sent-$kind" ]; then
                 [ -f "$box/$ID-hud-$day-$kind.json" ] && continue
                 for f in "$dd"/$kind.*; do [ -f "$f" ] && rm -f "$f"; done

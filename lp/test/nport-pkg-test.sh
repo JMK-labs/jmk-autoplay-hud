@@ -17,6 +17,8 @@ rule = b'JNP1rule'
 def good():
     e = {'tools/nport/nport': elf, 'tools/nport/nport.sha256': (hashlib.sha256(elf).hexdigest() + '  nport\n').encode(),
          'tools/nport/nport.md5': (hashlib.md5(elf).hexdigest() + '\n').encode(), 'tools/nport/nport.NOTICE.txt': open(os.environ['NT'], 'rb').read(), 'src/nport/Cargo.toml': b'', 'src/nport/Cargo.lock': b'', 'src/nport/src/main.rs': b'',
+         'tools/nport/rules/PACKS': ('HKMC_GPM ' + 'a' * 64 + '\n').encode(),
+         'tools/nport/rules/HKMC_GPM/ours.txt': b'Lcom/jmk/hud/X;\n',
          'tools/nport/rules/HKMC_GPM/a-0123456789ab.jnp': rule,
          'tools/nport/rules/INDEX': ('%s %d HKMC_GPM/a-0123456789ab.jnp\n' % (hashlib.sha256(rule).hexdigest(), len(rule))).encode()}
     return e
@@ -27,7 +29,10 @@ def refused(e):
         return True
 r = []
 b.nport_gate(good()); r.append(('a consistent set passes', True))
-b.nport_gate({'tools/hud-step': b''}); r.append(('no nport at all passes (porter.jar only)', True))
+r.append(('audit #4: zip without tools/nport/nport is refused', refused({'tools/hud-step': b'x', 'tools/p/set': b'h52\n'})))
+e = good(); del e['tools/nport/rules/PACKS']; r.append(('audit #4: missing rules/PACKS is refused', refused(e)))
+e = good(); e['tools/nport/rules/PACKS'] = b'HKMC_GPM ' + b'a' * 64 + b'\nHKMC_Navi_ExSL ' + b'b' * 64 + b'\n'; r.append(('audit #4: pack in PACKS with no .jnp is refused', refused(e)))
+e = good(); del e['tools/nport/rules/HKMC_GPM/ours.txt']; r.append(('audit #4: pack in PACKS missing ours.txt is refused', refused(e)))
 e = good(); e['tools/nport/nport'] = elf + b'Y'; r.append(('a binary that is not the sha256 / md5 pin is refused', refused(e)))
 e = good(); e['tools/nport/nport.md5'] = b'0' * 32 + b'\n'; r.append(('a wrong nport.md5 is refused', refused(e)))
 e = good(); e['tools/nport/nport'] = b'#!/bin/sh\n'; e['tools/nport/nport.sha256'] = (hashlib.sha256(b'#!/bin/sh\n').hexdigest() + '  nport\n').encode(); r.append(('a binary that is not ARM is refused', refused(e)))
@@ -37,6 +42,23 @@ e = good(); e['tools/nport/rules/HKMC_GPM/a-0123456789ab.jnp'] = b'JNP1other'; r
 e = good(); del e['tools/nport/nport']; r.append(('nport files without the binary are refused', refused(e)))
 e = good(); del e['tools/nport/nport.NOTICE.txt']; r.append(('the binary without nport.NOTICE.txt (musl and Rust std notices) is refused', refused(e)))
 e = good(); e['tools/nport/nport.NOTICE.txt'] = b'nport (tools/nport/nport) is statically linked with musl libc\n'; r.append(('a notice without the musl and Apache texts is refused', refused(e)))
+dex = b'dex\n035\0' + b'Z' * 32
+dsha16 = hashlib.sha256(dex).hexdigest()[:16]
+e = good(); e['tools/nport/rules/HKMC_GPM/a-0123456789ab.jnp'] = b'JNP2rule'
+e['tools/nport/rules/INDEX'] = ('%s %d HKMC_GPM/a-0123456789ab.jnp\n' % (hashlib.sha256(b'JNP2rule').hexdigest(), 8)).encode()
+r.append(('audit #4: JNP2 without shared dex/*.dex is refused', refused(e)))
+e['tools/nport/rules/dex/0123456789abcdef.dex'] = dex
+e['tools/nport/rules/INDEX'] = ('%s %d HKMC_GPM/a-0123456789ab.jnp\n%s %d dex/0123456789abcdef.dex\n' % (hashlib.sha256(b'JNP2rule').hexdigest(), 8, hashlib.sha256(dex).hexdigest(), len(dex))).encode()
+r.append(('round2 N9: shared dex filename sha16 mismatch is refused', refused(e)))
+del e['tools/nport/rules/dex/0123456789abcdef.dex']
+e['tools/nport/rules/dex/%s.dex' % dsha16] = dex
+e['tools/nport/rules/INDEX'] = ('%s %d HKMC_GPM/a-0123456789ab.jnp\n%s %d dex/%s.dex\n' % (hashlib.sha256(b'JNP2rule').hexdigest(), 8, hashlib.sha256(dex).hexdigest(), len(dex), dsha16)).encode()
+b.nport_gate(e); r.append(('JNP2 with content-addressed indexed dex/*.dex passes', True))
+e['tools/nport/rules/dex/%s.dex' % dsha16] = b'tampered'; r.append(('tampered shared dex/*.dex is refused', refused(e)))
+e = good(); e['tools/p/build'] = ('set h52\njudge j45 000000000000\nv %s\n' % ('b' * 64)).encode()
+r.append(('round2 N9: PACKS sha256 missing from tools/p/build is refused', refused(e)))
+e['tools/p/build'] = ('set h52\njudge j45 000000000000\nv %s\n' % ('a' * 64)).encode()
+b.nport_gate(e); r.append(('round2 N9: PACKS sha256 matching tools/p/build passes', True))
 for n, v in r:
     print(('ok    ' if v else 'FAIL  ') + 'build_lp_package nport_gate: ' + n)
 P

@@ -236,12 +236,30 @@ fn rule_files(path: &Path) -> Res<Vec<PathBuf>> {
     Ok(v)
 }
 
+/// Locate the shared JNP2 `dex/` directory relative to a rule path (`<rules>/<pack>` -> `<rules>/dex`, or `<dir>/dex`).
+fn find_dex_dir(path: &Path) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if path.is_dir() {
+        candidates.push(path.join("dex"));
+        if let Some(p) = path.parent() {
+            candidates.push(p.join("dex"));
+        }
+    } else if let Some(p) = path.parent() {
+        candidates.push(p.join("dex"));
+        if let Some(gp) = p.parent() {
+            candidates.push(gp.join("dex"));
+        }
+    }
+    candidates.into_iter().find(|d| d.is_dir())
+}
+
 /// `nport port <rules> <app.odex> <framework_dir> <out.dex> <report.json>`: deodex, find the rule file whose every pin
 /// fits this app (`<rules>` is one file, or a directory of `*.jnp` files made from several reference builds), apply
 /// it, write. When none fits, or anything else is off, that is "cannot" (exit 10) and nothing is written.
 pub fn cmd_port(rules_path: &Path, app: &Path, framework: &Path, out: &Path, report: &Path, rep: &mut Report) -> Res<PortStats> {
     rep.app = app_name(app);
     let files = rule_files(rules_path)?;
+    let dex_dir = find_dex_dir(rules_path);
     let bytes = read_file(app)?;
     let name = app.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     // a method with an instruction that cannot be restored comes out of the deodexer as the VM porter's assembler
@@ -254,7 +272,7 @@ pub fn cmd_port(rules_path: &Path, app: &Path, framework: &Path, out: &Path, rep
     let mut tried = 0usize;
     for f in &files {
         let rule_bytes = read_file(f)?;
-        let fit = port::prepare(&rule_bytes).and_then(|p| {
+        let fit = port::prepare_with_dex_dir(&rule_bytes, dex_dir.as_deref()).and_then(|p| {
             if p.rules.app != rep.app {
                 bail!("the rules are for {}, not for {}", plain(&p.rules.app), rep.app);
             }
@@ -385,10 +403,12 @@ pub fn cmd_mkrules(pack: &str, app: &Path, framework: &Path, porter_dex: &Path, 
 pub fn cmd_info(path: &Path) -> Res<String> {
     let buf = Rc::new(read_file(path)?);
     let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    if buf.starts_with(port::MAGIC) {
-        let r = Rules::parse(&buf)?;
+    if buf.starts_with(port::MAGIC) || buf.starts_with(port::MAGIC_V2) {
+        let dex_dir = find_dex_dir(path);
+        let r = Rules::parse_with_dex_dir(&buf, dex_dir.as_deref())?;
+        let kind = if buf.starts_with(port::MAGIC_V2) { "JNP2" } else { "JNP1" };
         let mut s = String::new();
-        let _ = writeln!(s, "file: {} ({} bytes), rule file JNP1, sha256 {}", name, buf.len(), hex(&sha256(&buf)));
+        let _ = writeln!(s, "file: {} ({} bytes), rule file {}, sha256 {}", name, buf.len(), kind, hex(&sha256(&buf)));
         let _ = writeln!(s, "pack: {} app: {} head: {} ctx: {}", plain(&r.pack), plain(&r.app), r.head, r.ctx);
         let _ = writeln!(s, "note: {}", r.note.chars().filter(|c| !c.is_control()).collect::<String>());
         let ours = r.templates.iter().flat_map(|t| t.segs.iter()).map(|x| if let Seg::Ours(v) = x { v.len() } else { 0 }).fold(0usize, usize::saturating_add);
@@ -440,6 +460,100 @@ pub fn cmd_info(path: &Path) -> Res<String> {
         }
     }
     Ok(s)
+}
+
+/// `nport check sha256 <file>`: SHA-256 hex digest of a file (replaces PortCheck sha256 without dalvikvm).
+pub fn cmd_check_sha256(path: &Path) -> Res<String> {
+    let bytes = read_file(path)?;
+    Ok(format!("nport-check: sha256 {}", hex(&sha256(&bytes))))
+}
+
+/// `nport check deps <odex>`: 12-hex dependency list hash, byte-identical to PortCheck.depsHash (replaces PortCheck deps without dalvikvm).
+pub fn cmd_check_deps(odex_path: &Path) -> Res<String> {
+    let bytes = read_file(odex_path)?;
+    let name = odex_path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let odex = Odex::parse(&bytes, &name, false)?;
+    let mut text = String::new();
+    let _ = writeln!(text, "vm {}", odex.vm_build);
+    for dep in &odex.deps {
+        let _ = writeln!(text, "{} {}", dep.name, hex(&dep.sha1));
+    }
+    let h = sha256(text.as_bytes());
+    let short = hex(h.get(..6).unwrap_or(&[]));
+    Ok(format!("nport-check: deps {}", short))
+}
+
+/// `nport dedup <rules_root>` (build machine only): converts every `*.jnp` under `<rules_root>/<pack>/` into JNP2
+/// sharing deduplicated rule dexes in `<rules_root>/dex/<sha256[:16]>.dex`, verifying lossless round-trip per file.
+#[cfg(feature = "host")]
+pub fn cmd_dedup(rules_root: &Path) -> Res<String> {
+    let dex_dir = rules_root.join("dex");
+    if let Err(e) = fs::create_dir_all(&dex_dir) {
+        bail_tool!("{}: {}", dex_dir.display(), e);
+    }
+    let rd = match fs::read_dir(rules_root) {
+        Ok(r) => r,
+        Err(e) => bail!("{}: {}", rules_root.display(), e),
+    };
+    let mut packs: Vec<PathBuf> = Vec::new();
+    for entry in rd {
+        let p = match entry {
+            Ok(e) => e.path(),
+            Err(e) => bail!("{}: {}", rules_root.display(), e),
+        };
+        if p.is_dir() && p.file_name().and_then(|s| s.to_str()) != Some("dex") {
+            packs.push(p);
+        }
+    }
+    packs.sort();
+    let mut files_done = 0usize;
+    let mut before_bytes = 0u64;
+    let mut after_jnp_bytes = 0u64;
+    let mut unique_dex: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for pack_dir in &packs {
+        let files = rule_files(pack_dir)?;
+        for f in &files {
+            let orig_bytes = read_file(f)?;
+            before_bytes = before_bytes.saturating_add(u64::try_from(orig_bytes.len()).unwrap_or(0));
+            let rules = Rules::parse_with_dex_dir(&orig_bytes, Some(&dex_dir))?;
+            let (v2_bytes, dex_sha) = rules.serialize_v2()?;
+            let dex_name = format!("{}.dex", hex(dex_sha.get(..8).unwrap_or(&[])));
+            let dex_path = dex_dir.join(&dex_name);
+            if let std::collections::btree_map::Entry::Vacant(e) = unique_dex.entry(dex_name) {
+                write_atomic(&dex_path, &rules.dex)?;
+                e.insert(rules.dex.len());
+            }
+            let back = Rules::parse_with_dex_dir(&v2_bytes, Some(&dex_dir))?;
+            if back != rules {
+                bail_tool!("{}: JNP2 round-trip mismatch", f.display());
+            }
+            write_atomic(f, &v2_bytes)?;
+            after_jnp_bytes = after_jnp_bytes.saturating_add(u64::try_from(v2_bytes.len()).unwrap_or(0));
+            files_done = add(files_done, 1)?;
+        }
+    }
+    // Prune any stale dex files no longer referenced
+    if let Ok(drd) = fs::read_dir(&dex_dir) {
+        for entry in drd.flatten() {
+            let p = entry.path();
+            if let Some(name) = p.file_name().and_then(|s| s.to_str()) {
+                if !unique_dex.contains_key(name) {
+                    let _ = fs::remove_file(&p);
+                }
+            }
+        }
+    }
+    let dex_total: u64 = unique_dex.values().fold(0u64, |acc, &v| acc.saturating_add(u64::try_from(v).unwrap_or(0)));
+    let after_total = after_jnp_bytes.saturating_add(dex_total);
+    Ok(format!(
+        "dedup: {} files, {} unique dexes ({} B -> {} B = {} B jnp + {} B dex)",
+        files_done,
+        unique_dex.len(),
+        before_bytes,
+        after_total,
+        after_jnp_bytes,
+        dex_total
+    ))
 }
 
 /// peak resident set size of this process in kB (Linux), 0 when it cannot be read

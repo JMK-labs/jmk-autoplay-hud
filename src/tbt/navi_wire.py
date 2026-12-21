@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import h41_wire as w  # noqa: E402
 
 HUD = w.HUD
-NAVI_CLASSES = ('NaviPri', 'NaviBar', 'NaviJunctionGate', 'NaviTbtTrace', 'StockClusterRestore', 'StockLanes')   # StockLanes: 0.8.0 6y.3   # StockClusterRestore: set h45, NaviPri.AndroidEnv.routeEnded calls its onRouteEnded (6y.2 review M-a)
+NAVI_CLASSES = ('NaviPri', 'NaviBar', 'NaviJunctionGate', 'NaviTbtTrace', 'StockClusterRestore', 'StockLanes', 'LaneEngineV2', 'CpShadow')   # 0.8.3: LaneEngineV2 + CpShadow Path B
 JAVA = [HUD / 'src/tbt/bar/com/jmk/hud' / (n + '.java') for n in NAVI_CLASSES]
 
 ROUTE_HEAD = '.method public static leafiaProjectionRoute()Z\n'

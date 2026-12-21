@@ -17,12 +17,16 @@ use crate::err::Res;
 use crate::model::{tag_off, untag_off, Extra, MCatch, MClass, MCode, MEncField, MEncMethod, MTry, Model, SvItem};
 use crate::opcodes::insn_width;
 use crate::trans::{self, Remap};
-use crate::util::{add, mutf8_cmp, sha256, to_u32, us, Buf, Cur, Get, Map, Sha256, NO_INDEX};
+use crate::util::{add, hex, mutf8_cmp, sha256, to_u32, us, Buf, Cur, Get, Map, Sha256, NO_INDEX};
+use std::path::Path;
 use std::rc::Rc;
 
 pub const ACC_CONSTRUCTOR: u32 = 0x10000;
 pub const MAGIC: &[u8; 4] = b"JNP1";
 pub const VERSION: u32 = 1;
+/// JNP2: shared rule-dex format (stores 32-byte dex SHA-256 instead of inline dex bytes; resolves from rules/dex/<hex16>.dex).
+pub const MAGIC_V2: &[u8; 4] = b"JNP2";
+pub const VERSION_V2: u32 = 2;
 /// the stock class has exactly this shape: flags, superclass, interfaces, and every field and method with its flags
 pub const PIN_SIG: u8 = 1;
 /// the shape and the code of every method of the stock class
@@ -285,16 +289,26 @@ fn wr_str(b: &mut Buf, s: &str) -> Res<()> {
 }
 
 impl Rules {
-    /// Reads a rule file: magic, version, body length, SHA-256 of the body, body. Everything is bounds-checked; a file
-    /// that is damaged, cut or of another version is "cannot".
+    /// Reads a JNP1 rule file (inline dex). Everything is bounds-checked; a file that is damaged, cut or of another version is "cannot".
     pub fn parse(file: &[u8]) -> Res<Rules> {
+        Self::parse_with_dex_dir(file, None)
+    }
+
+    /// Reads a JNP1 (inline dex) or JNP2 (external shared dex in `dex_dir/<sha256[:16]>.dex`) rule file.
+    pub fn parse_with_dex_dir(file: &[u8], dex_dir: Option<&Path>) -> Res<Rules> {
         let mut c = Cur::new(file, 0, "rule file")?;
-        if c.bytes(4)? != MAGIC {
-            bail!("not a rule file (JNP1)");
-        }
+        let magic = c.bytes(4)?;
+        let is_v2 = if magic == MAGIC {
+            false
+        } else if magic == MAGIC_V2 {
+            true
+        } else {
+            bail!("not a rule file (JNP1/JNP2)");
+        };
         let ver = c.u4()?;
-        if ver != VERSION {
-            bail!("rule file version {} is not the one this tool reads ({})", ver, VERSION);
+        let want_ver = if is_v2 { VERSION_V2 } else { VERSION };
+        if ver != want_ver {
+            bail!("rule file version {} is not the one this tool reads ({})", ver, want_ver);
         }
         let len = us(c.u4()?);
         let sum = rd_hash(&mut c)?;
@@ -307,8 +321,22 @@ impl Rules {
         }
         let mut c = Cur::new(body, 0, "rule file")?;
         let mut r = Rules { pack: rd_str(&mut c)?, app: rd_str(&mut c)?, note: rd_str(&mut c)?, head: c.u4()?, ctx: c.u4()?, ..Default::default() };
-        let n = us(c.u4()?);
-        r.dex = c.bytes(n)?.to_vec();
+        if is_v2 {
+            let dex_sha = rd_hash(&mut c)?;
+            let dir = match dex_dir {
+                Some(d) => d,
+                None => bail!("rule file JNP2 requires shared dex directory"),
+            };
+            let p = dir.join(format!("{}.dex", hex(&dex_sha[..8])));
+            let dex_bytes = crate::run::read_file(&p)?;
+            if sha256(&dex_bytes) != dex_sha {
+                bail!("rule file JNP2: shared dex {} SHA-256 mismatch", p.display());
+            }
+            r.dex = dex_bytes;
+        } else {
+            let n = us(c.u4()?);
+            r.dex = c.bytes(n)?.to_vec();
+        }
         for _ in 0..rd_count(&mut c, 4)? {
             r.partial.push(c.u4()?);
         }
@@ -365,14 +393,28 @@ impl Rules {
     }
 
     pub fn serialize(&self) -> Res<Vec<u8>> {
+        self.serialize_inner(false).map(|(v, _)| v)
+    }
+
+    /// Serializes as JNP2 (32-byte dex SHA-256 instead of inline dex bytes); returns `(jnp2_bytes, dex_sha256)`.
+    pub fn serialize_v2(&self) -> Res<(Vec<u8>, Hash)> {
+        self.serialize_inner(true)
+    }
+
+    fn serialize_inner(&self, v2: bool) -> Res<(Vec<u8>, Hash)> {
+        let dex_sha = sha256(&self.dex);
         let mut b = Buf::new();
         wr_str(&mut b, &self.pack)?;
         wr_str(&mut b, &self.app)?;
         wr_str(&mut b, &self.note)?;
         b.u4(self.head);
         b.u4(self.ctx);
-        b.u4(to_u32(self.dex.len())?);
-        b.put(&self.dex);
+        if v2 {
+            b.put(&dex_sha);
+        } else {
+            b.u4(to_u32(self.dex.len())?);
+            b.put(&self.dex);
+        }
         b.u4(to_u32(self.partial.len())?);
         for &t in &self.partial {
             b.u4(t);
@@ -431,12 +473,17 @@ impl Rules {
             b.put(&t.result);
         }
         let mut f = Buf::new();
-        f.put(MAGIC);
-        f.u4(VERSION);
+        if v2 {
+            f.put(MAGIC_V2);
+            f.u4(VERSION_V2);
+        } else {
+            f.put(MAGIC);
+            f.u4(VERSION);
+        }
         f.u4(to_u32(b.len())?);
         f.put(&sha256(&b.v));
         f.put(&b.v);
-        Ok(f.v)
+        Ok((f.v, dex_sha))
     }
 }
 
@@ -756,9 +803,14 @@ pub struct Prepared {
     pub ours: Model,
 }
 
-/// Reads a rule file and the dex inside it.
+/// Reads a JNP1 rule file and the dex inside it.
 pub fn prepare(file: &[u8]) -> Res<Prepared> {
-    let rules = Rules::parse(file)?;
+    prepare_with_dex_dir(file, None)
+}
+
+/// Reads a JNP1 or JNP2 rule file (resolving shared dex from `dex_dir` when JNP2) and parses its rule dex.
+pub fn prepare_with_dex_dir(file: &[u8], dex_dir: Option<&Path>) -> Res<Prepared> {
+    let rules = Rules::parse_with_dex_dir(file, dex_dir)?;
     let buf = Rc::new(rules.dex.clone());
     let n = buf.len();
     let ours = Model::parse(Rc::new(DexFile::open(buf, 0, n, "rule dex")?))?;

@@ -16,7 +16,7 @@
     clippy::print_stderr
 )]
 
-use nport::run::{cmd_deodex, cmd_info, cmd_port, rss_kb, Report};
+use nport::run::{cmd_check_deps, cmd_check_sha256, cmd_deodex, cmd_info, cmd_port, rss_kb, Report};
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
@@ -27,16 +27,35 @@ fn say(line: &str) {
     let _ = e.write_all(b"\n");
 }
 
+fn say_out(line: &str) {
+    let mut o = std::io::stdout().lock();
+    let _ = o.write_all(line.as_bytes());
+    let _ = o.write_all(b"\n");
+}
+
 fn usage() -> ExitCode {
-    say("usage: nport deodex <app.odex> <framework_dir> <out.dex>\n       nport port <rules> <app.odex> <framework_dir> <out.dex> <report.json>\n       nport info <file>");
+    say("usage: nport deodex <app.odex> <framework_dir> <out.dex>\n       nport port <rules> <app.odex> <framework_dir> <out.dex> <report.json>\n       nport info <file>\n       nport check sha256 <file> | deps <odex>");
     #[cfg(feature = "host")]
-    say("       nport mkrules <pack> <ref app.odex> <framework_dir> <porter.dex> <porter report.json> <touched classes.txt> <out.jnp> [min|sig|body]");
+    say("       nport mkrules <pack> <ref app.odex> <framework_dir> <porter.dex> <porter report.json> <touched classes.txt> <out.jnp> [min|sig|body]\n       nport dedup <rules_root>");
     ExitCode::from(1)
 }
 
 #[cfg(feature = "host")]
 fn mkrules(args: &[std::ffi::OsString]) -> Option<ExitCode> {
     use nport::mkrules::Level;
+    if args.get(1).and_then(|s| s.to_str()) == Some("dedup") && args.len() == 3 {
+        let root = args.get(2)?;
+        return Some(match nport::run::cmd_dedup(Path::new(root)) {
+            Ok(line) => {
+                say_out(&line);
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                say(&format!("nport dedup result={} reason={}", e.exit_code(), e.msg.replace('\n', " ")));
+                ExitCode::from(e.exit_code())
+            }
+        });
+    }
     if args.get(1).and_then(|s| s.to_str()) != Some("mkrules") || !(args.len() == 9 || args.len() == 10) {
         return None;
     }
@@ -101,6 +120,23 @@ fn main() -> ExitCode {
     let cmd = args.get(1).and_then(|s| s.to_str());
     if let Some(code) = mkrules(&args) {
         return code;
+    }
+    if let (Some("check"), Some(verb), Some(path), 4) = (cmd, args.get(2).and_then(|s| s.to_str()), args.get(3), args.len()) {
+        let res = match verb {
+            "sha256" => cmd_check_sha256(Path::new(path)),
+            "deps" => cmd_check_deps(Path::new(path)),
+            _ => return usage(),
+        };
+        return match res {
+            Ok(line) => {
+                say_out(&line);
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                say(&format!("nport-check: FAIL {}", e.msg.replace('\n', " ")));
+                ExitCode::from(e.exit_code())
+            }
+        };
     }
     if let (Some("port"), Some(rules), Some(app), Some(fw), Some(out), Some(report), 7) = (cmd, args.get(2), args.get(3), args.get(4), args.get(5), args.get(6), args.len()) {
         return port(Path::new(rules), Path::new(app), Path::new(fw), Path::new(out), Path::new(report));

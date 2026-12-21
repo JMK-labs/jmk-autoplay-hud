@@ -164,6 +164,20 @@ public final class SlanesNextTest {
         SlanesNext.ahead(m);
         long[] p = StockLanes.parseRec(next(f), f.now + 300);
         eq("StockLanes reads what SlanesNext writes", "4/2/500/300", p[0] + "/" + p[1] + "/" + p[2] + "/" + p[3]);
+        // 0.8.3 audit #6: hud_slv2 OFF -> SlanesNext.cur writes exact 5-field 0.8.2 string and deduplicates within 5 s
+        f.props.remove(SlanesNext.PROP_V2_ON);
+        f.now += 1000;
+        SlanesNext.cur(m);
+        String cOff = cur(f);
+        eq("audit #6: v2 OFF -> exact 5 fields (no kmh 6th field)", 5, cOff.split(";").length);
+        int setsBefore = f.sets.size();
+        for (int i = 0; i < 4; i++) {
+            f.now += 500;
+            SlanesNext.cur(m);
+        }
+        eq("audit #6: v2 OFF -> dedup holds within 5 s (zero extra setprop)", setsBefore, f.sets.size());
+        eq("audit #6: PROP_V2_ON <= 31B and matches LaneEngineV2.PROP_ON", true,
+                SlanesNext.PROP_V2_ON.length() <= 31 && SlanesNext.PROP_V2_ON.equals(LaneEngineV2.PROP_ON));
         System.out.println("SlanesNextTest: " + ok + " ok, " + bad + " bad");
     }
 }

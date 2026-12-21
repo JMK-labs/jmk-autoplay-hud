@@ -25,6 +25,7 @@ public final class SlanesNext {
     static final String KEY_CUR = "sys.jmk.hud.aacur";
     static final String KEY_NEXT = "sys.jmk.hud.aanext";
     static final String PROP_REC = "persist.gen5w.hud.slanes.rec";
+    static final String PROP_V2_ON = "persist.gen5w.hud.slv2.on";
     static final long PROP_MS = 1000L;
     static final long MIN_MS = 250L;
     static final long FRESH_MS = 5000L;
@@ -108,6 +109,7 @@ public final class SlanesNext {
     private static final Slot CUR = new Slot(KEY_CUR), NEXT = new Slot(KEY_NEXT);
     private static long propAt = Long.MIN_VALUE;
     private static boolean on;
+    private static boolean v2On;
 
     private SlanesNext() {
     }
@@ -117,6 +119,7 @@ public final class SlanesNext {
         if (propAt == Long.MIN_VALUE || now - propAt >= PROP_MS || now < propAt) {
             propAt = now;
             on = "1".equals(env.get(PROP_REC));
+            v2On = on && "1".equals(env.get(PROP_V2_ON));
         }
         if (!on) {
             clear(CUR);
@@ -145,14 +148,30 @@ public final class SlanesNext {
         s.at = now;
     }
 
-    /** updateTBTInfo, right after LeafiaGuide.aaTbt: the turn now (mEvent, mTurnSide, mDisplayType) */
+    /** updateTBTInfo, right after LeafiaGuide.aaTbt: the turn now (mEvent, mTurnSide, mDisplayType) + optional 6th field vehicle speed km/h (ONLY when hud_slv2 is ON). */
     public static synchronized void cur(Object mgr) {
         try {
             long now = env.nowMs();
             if (mgr == null || !on(now)) return;
-            write(CUR, now, env.field(mgr, "mEvent", -1) + ";" + env.field(mgr, "mTurnSide", -1) + ";" + env.field(mgr, "mDisplayType", -1));
+            String body = env.field(mgr, "mEvent", -1) + ";" + env.field(mgr, "mTurnSide", -1) + ";" + env.field(mgr, "mDisplayType", -1);
+            if (v2On) {
+                int kmh = readKmh();
+                if (kmh >= 0) body = body + ";" + kmh;
+            }
+            write(CUR, now, body);
         } catch (Throwable t) {
             // nothing
+        }
+    }
+
+    private static int readKmh() {
+        try {
+            Method m = Class.forName("com.jmk.hud.SpeedWindow").getDeclaredMethod("kmh");
+            m.setAccessible(true);
+            Object r = m.invoke(null);
+            return r instanceof Number ? ((Number) r).intValue() : -1;
+        } catch (Throwable t) {
+            return -1;
         }
     }
 
@@ -207,6 +226,7 @@ public final class SlanesNext {
         env = e;
         propAt = Long.MIN_VALUE;
         on = false;
+        v2On = false;
         for (Slot s : new Slot[] { CUR, NEXT }) {
             s.last = null;
             s.at = Long.MIN_VALUE;

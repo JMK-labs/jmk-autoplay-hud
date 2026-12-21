@@ -6,7 +6,7 @@
 # removed the old add-on in an update a refusal there leaves NO add-on (preinstall) or fails the step (exit 26).
 # Reads the installed version from `nemesis pkg-list` (id|name|locked|types|package-version|...), else from the installed package's own NEMESIS.data. Writes nothing.
 # Exit 0 = go on; 1 = refused (the last line says why).
-FLOOR=1.4.2   # 0.8.2: AutoPlay 1.4.2 carries h51 with j45 (0.8.1: 1.4.1 with h50; 0.8.0: 1.4.0 with h46). The AutoPlay that carries this package's set (up to four dotted parts, a missing part is 0: NEMESIS's own ver_cmp rule)
+FLOOR=1.4.3   # 0.8.3: AutoPlay 1.4.3 carries h52 + nport/rules/PACKS & pruned-table routing.
 R=${JMK_HUD_TEST_ROOT:-}
 [ -n "$R" ] || export PATH=/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin
 [ -z "$JMK_LR_SHIMS" ] || . "$JMK_LR_SHIMS"

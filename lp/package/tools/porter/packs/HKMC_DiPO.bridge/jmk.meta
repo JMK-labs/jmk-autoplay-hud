@@ -1,5 +1,0 @@
-pack=HKMC_DiPO.bridge
-app=HKMC_DiPO
-new_classes=210
-unverified=Lcom/ev6/cpwl/Bridge$1;,Lcom/ev6/cpwl/Bridge$3;,Lcom/ev6/cpwl/Bridge;,Lcom/ev6/cpwl/BtListener;,Lcom/ev6/cpwl/LeafiaProjectionOwner;,Lcom/ev6/cpwl/TxListener;,Lcom/jmk/hud/Idx;,Lcom/jmk/hud/RawLanes;
-ctx_methods=47

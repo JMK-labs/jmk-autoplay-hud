@@ -703,8 +703,11 @@ bootid R14b; svc
 check "  H1: the same lines in the next boot: no repair, one report install: nport-off-stopped" bash -c "[ $(nrep) = 12 ] && grep -q '\"msg\":\"install: nport-off-stopped\",\"detail\":\"names=HKMC_GPM\"' '$OBR/jmk-autoplay-hud-nport-off-stopped.json' && grep -q '^stopped R14b ' '$HS/nport-off'"
 rm -f "$OBR/jmk-autoplay-hud-nport-off-stopped.json"; bootid R14c; svc
 check "  H1: and the boot after: no repair, no second report" bash -c "[ $(nrep) = 12 ] && [ ! -e '$OBR/jmk-autoplay-hud-nport-off-stopped.json' ] && cat '$T'/data/nemesis/*.log 2>/dev/null | grep -q 'after a repair for the same lines: not asked again'"
-nline nport+89abcdef:0f1e2d3c 1765000100 > "$PT"; : > "$NFL"; bootid R15; svc
-check "  other lines (a new port), no hud_nport line at all (absent = off): asked again" bash -c "[ $(nrep) = 13 ] && grep -qx 'cause=nport-off:HKMC_GPM' '$HS/repair-last' && grep -q '^asked R15 HKMC_GPM:0:HKMC_GPM:1765000100\$' '$HS/nport-off'"
+# 0.8.3: hud_nport is default ON (absent or 1 = on; only explicit hud_nport=0 triggers nport-off repair).
+nline nport+89abcdef:0f1e2d3c 1765000100 > "$PT"; : > "$NFL"; bootid R15a; svc
+check "  0.8.3 default ON: no hud_nport line at all (absent = ON): no repair" test "$(nrep)" = 12
+nline nport+89abcdef:0f1e2d3c 1765000100 > "$PT"; echo hud_nport=0 > "$NFL"; bootid R15; svc
+check "  other lines (a new port), explicit hud_nport=0: asked again" bash -c "[ $(nrep) = 13 ] && grep -qx 'cause=nport-off:HKMC_GPM' '$HS/repair-last' && grep -q '^asked R15 HKMC_GPM:0:HKMC_GPM:1765000100\$' '$HS/nport-off'"
 nline porter+p3:a1b2c3d4 > "$PT"; bootid R16; svc
 check "  after the rebuild the line names porter.jar's engine: nothing asked" test "$(nrep)" = 13
 nline nport+89abcdef:0f1e2d3c > "$PT"; echo hud_nport=0 > "$NFL"; bootid R17; post
@@ -1053,4 +1056,75 @@ export PROFILE_LINE="profile=p1 parts=a b apps=HKMC_GPM,HKMC_DiPO libs=libautore
 check "toggle: NEMESIS safe mode -> toggle=no" [ "$(st state)/$(st toggle)" = "safe/no" ]
 export LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex mounted\n/system/app/HKMC_DiPO.odex mounted\n/system/lib/libautoreceiver_infobank.so mounted'; export PROFILE_LINE="profile=none"; svc
 check "toggle: locked (no profile) -> toggle=no" [ "$(st state)/$(st toggle)" = "locked/no" ]
+
+# 0.8.3 audit #9: stale WORK/params (seq < WORK/flags seq after MAP downgrade) is ignored; fresh seq >= flags seq and params-override work
+export PROFILE_LINE="profile=p1 parts=a b apps=HKMC_GPM,HKMC_DiPO libs=libautoreceiver_infobank.so knobs=log via=stock" STALE_LINE=stale=none STALE_RC=0 JMK_PARK_RC=0 JMK_PARK_WORD=p
+export LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex mounted\n/system/app/HKMC_DiPO.odex mounted\n/system/lib/libautoreceiver_infobank.so mounted'
+car pseq; post; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/nemesis/jmk-autoplay-hud"
+printf '# jmk flags seq=2026122110\n' > "$T/data/nemesis/jmk-updates/flags"
+printf '# jmk params seq=2026122105\nhud_slnear=350\nhud_slv2_cfg=18;30;25;15;20;30;20;12\n' > "$T/data/nemesis/jmk-updates/params"
+echo boot-PS1 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "audit #9: stale WORK/params (seq 2026122105 < flags seq 2026122110) ignored" \
+    bash -c "! grep -qx 'persist.gen5w.hud.slnear=350' '$T/props' && ! grep -qx 'persist.gen5w.hud.slv2.cfg=18;30;25;15;20;30;20;12' '$T/props'"
+printf '# jmk params seq=2026122110\nhud_slnear=350\nhud_slv2_cfg=18;30;25;15;20;30;20;12\n' > "$T/data/nemesis/jmk-updates/params"
+echo boot-PS2 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "audit #9: fresh WORK/params (seq == flags seq) applied" \
+    bash -c "grep -qx 'persist.gen5w.hud.slnear=350' '$T/props' && grep -qx 'persist.gen5w.hud.slv2.cfg=18;30;25;15;20;30;20;12' '$T/props'"
+printf '# jmk flags seq=2026122120\n' > "$T/data/nemesis/jmk-updates/flags"
+printf 'hud_slnear=420\n' > "$T/data/nemesis/jmk-autoplay-hud/params-override"
+echo boot-PS3 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "audit #9: params-override still honored even when WORK/params is stale" \
+    bash -c "grep -qx 'persist.gen5w.hud.slnear=420' '$T/props' && grep -qx 'persist.gen5w.hud.slv2.cfg=' '$T/props'"
+
+# 0.8.3 audit #12: postinstall removes legacy porter.jar keep files while preserving keep/nport/
+car kpclean; mkdir -p "$T/data/nemesis/jmk-autoplay-hud/keep/nport"
+echo old > "$T/data/nemesis/jmk-autoplay-hud/keep/HKMC_GPM.key"
+echo old > "$T/data/nemesis/jmk-autoplay-hud/keep/HKMC_GPM.odex"
+echo new > "$T/data/nemesis/jmk-autoplay-hud/keep/nport/HKMC_GPM.key"
+post
+check "audit #12: postinstall deletes legacy keep/*.key and *.odex but preserves keep/nport/" \
+    bash -c "[ ! -e '$T/data/nemesis/jmk-autoplay-hud/keep/HKMC_GPM.key' ] && [ ! -e '$T/data/nemesis/jmk-autoplay-hud/keep/HKMC_GPM.odex' ] && [ -s '$T/data/nemesis/jmk-autoplay-hud/keep/nport/HKMC_GPM.key' ]"
+
+# 0.8.3 audit #3: boot half-bridge recovery triggers repair_once when DiPO built bridge while peer failed
+car bhalf; post
+mkdir -p "$T/data/nemesis/jmk-autoplay-hud"
+echo "HKMC_DiPO 0 HKMC_DiPO.bridge 1700000000 n 11111111111111111111111111111111 22222222222222222222222222222222 h52 p_bridge odex fam=base ctx=on key=aa fw=f eng=nport+11111111:22222222 deps=1234567890ab" > "$T/data/nemesis/jmk-autoplay-hud.ports"
+echo "Iap2ServerApp 10 Iap2ServerApp.bridge 1700000001 n 33333333333333333333333333333333 - h52 p_bridge odex fam=base ctx=on key=bb fw=f eng=- deps=-" >> "$T/data/nemesis/jmk-autoplay-hud.ports"
+echo "set=h52 app=Iap2ServerApp why=exit 10" > "$T/data/nemesis/jmk-autoplay-hud/bridge-off"
+echo boot-BH1 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "audit #3 + round2 B4: boot half-bridge detected -> immediate repair (no jobmode) triggered once and marked done in bridge-half" \
+    bash -c "grep -qx 'cause=bridge-half:HKMC_DiPO' '$T/data/nemesis/jmk-autoplay-hud/repair-last' && grep -q '^done boot-BH1 ' '$T/data/nemesis/jmk-autoplay-hud/bridge-half' && ! grep -q 'repair in NEMESIS.s job mode' '$T/data/nemesis/jmk-autoplay-hud.log'"
+
+# round3 #1: after Boot 1 repair closed bridge (DiPO/Iap2 now p_tbt in .ports) while bridge-off stays, Boot 2 and Boot 3 MUST NOT repair again or emit bridge-half-stopped
+echo "HKMC_DiPO 0 HKMC_DiPO.tbt 1700000010 n 11111111111111111111111111111111 22222222222222222222222222222222 h52 p_tbt odex fam=base ctx=on key=aa fw=f eng=nport+11111111:22222222 deps=1234567890ab" > "$T/data/nemesis/jmk-autoplay-hud.ports"
+echo "Iap2ServerApp 0 Iap2ServerApp.tbt 1700000011 n 33333333333333333333333333333333 44444444444444444444444444444444 h52 p_tbt odex fam=base ctx=on key=bb fw=f eng=nport+11111111:22222222 deps=1234567890ab" >> "$T/data/nemesis/jmk-autoplay-hud.ports"
+: > "$T/data/nemesis/jmk-autoplay-hud.log"
+echo boot-BH2 > "$T/proc/sys/kernel/random/boot_id"; svc
+echo boot-BH3 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "round3 #1: after nport half-bridge repaired (p_tbt in .ports, bridge-off kept), Boot 2/3 do NOT re-repair or report bridge-half-stopped" \
+    bash -c "grep -qx 'boot=boot-BH1' '$T/data/nemesis/jmk-autoplay-hud/repair-last' && ! grep -q 'half-bridge' '$T/data/nemesis/jmk-autoplay-hud.log' && ! grep -q 'bridge-half-stopped' '$T/data/nemesis/jmk-autoplay-hud.log'"
+
+# round2 B4 + round3 #1 (all-table): no .ports file, bridge-off names PhoneProjection -> Boot 1 immediate repair marks done; Boot 2/3 silent
+car bhalftbl; post
+mkdir -p "$T/data/nemesis/jmk-autoplay-hud"
+rm -f "$T/data/nemesis/jmk-autoplay-hud.ports"
+echo "set=h52 app=PhoneProjection why=dexopt failed" > "$T/data/nemesis/jmk-autoplay-hud/bridge-off"
+echo boot-BHT1 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "round2 B4: all-table half-bridge (no .ports, bridge-off app=PhoneProjection) triggers immediate repair and marks done" \
+    bash -c "grep -qx 'cause=bridge-half:table' '$T/data/nemesis/jmk-autoplay-hud/repair-last' && grep -q '^done boot-BHT1 table:h52:PhoneProjection' '$T/data/nemesis/jmk-autoplay-hud/bridge-half'"
+: > "$T/data/nemesis/jmk-autoplay-hud.log"
+echo boot-BHT2 > "$T/proc/sys/kernel/random/boot_id"; svc
+echo boot-BHT3 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "round3 #1: all-table half-bridge after done -> Boot 2/3 do NOT re-repair or emit bridge-half-stopped" \
+    bash -c "grep -qx 'boot=boot-BHT1' '$T/data/nemesis/jmk-autoplay-hud/repair-last' && ! grep -q 'half-bridge' '$T/data/nemesis/jmk-autoplay-hud.log'"
+
+# round2 C: directory at flags path -> nport_off_check treats it as OFF (consistent with hud-step and HudAsk)
+car flgdir; post
+mkdir -p "$T/data/nemesis/jmk-updates/flags"
+echo "HKMC_GPM 0 HKMC_GPM 1700000000 n 11111111111111111111111111111111 22222222222222222222222222222222 h52 p_tbt odex fam=base ctx=on key=aa fw=f eng=nport+11111111:22222222 deps=1234567890ab" > "$T/data/nemesis/jmk-autoplay-hud.ports"
+echo boot-FD1 > "$T/proc/sys/kernel/random/boot_id"; svc
+rmdir "$T/data/nemesis/jmk-updates/flags" 2>/dev/null || true
+check "round2 C: directory flags triggers nport_off_check repair (consistent with hud-step/HudAsk)" \
+    bash -c "grep -qx 'cause=nport-off:HKMC_GPM' '$T/data/nemesis/jmk-autoplay-hud/repair-last'"
+
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

@@ -1,6 +1,0 @@
-pack=Iap2ServerApp.bridge
-family=v040
-app=Iap2ServerApp
-new_classes=14
-unverified=Lcom/jmk/hud/CpDeclare;
-ctx_methods=6

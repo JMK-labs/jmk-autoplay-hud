@@ -1,8 +1,0 @@
-[nemesis]
-version=1.0
-type=execute
-path=NEMESIS.sh
-id=cluster-text-test
-name=계기판 글 시험
-description=P단에서 계기판 턴바이턴에 시험 글을 1분 동안 띄웁니다. 설치되지 않습니다.
-package-version=1.0.0

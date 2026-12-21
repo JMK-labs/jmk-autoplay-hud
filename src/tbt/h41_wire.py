@@ -558,7 +558,7 @@ def wire_gpm(smali_dir, new_smali_dir):
         )
     #    the two other ways a list has no next turn: sendClusterAhead's early return when no entry is ok (v2 = the count of ok
     #    entries) and onAheadEnd with a count of 0 or less (it never calls sendClusterAhead): SlanesNext.list(count) clears our next value there too. Registers untouched.
-    if 'SlanesNext;->list(I)V\n\n    if-nez v2, :cond_19' not in s:
+    if s.count('SlanesNext;->list(I)V') < 3 and 'SlanesNext;->list(I)V\n\n    if-nez v2, :cond_19' not in s:
         s = replace_once(
             s,
             '    :cond_16\n'
@@ -570,7 +570,7 @@ def wire_gpm(smali_dir, new_smali_dir):
             '    return-void\n',
             'GPM sendClusterAhead SlanesNext.list (no ok entry)',
         )
-    if 'SlanesNext;->list(I)V\n\n    if-lez p1, :cond_9' not in s:
+    if s.count('SlanesNext;->list(I)V') < 3 and 'SlanesNext;->list(I)V\n\n    if-lez p1, :cond_9' not in s:
         s = replace_once(
             s,
             '.method public onAheadEnd(I)V\n'
@@ -785,6 +785,7 @@ def wire_dipo(smali_dir, new_smali_dir):
         'HudList',   # h44 (HUD 0.7.1): as wire_gpm
         'PhoneGate', 'TbtClear',          # 0.7.1: the HUD switch (6w)
         'CpFields',   # h44: LeafiaCpStandard.field through the stock accessors (opt-in hud_v040facts; the V040 DiPO's renamed fields)
+        'Lanes', 'StockLanes', 'LaneEngineV2', 'CpShadow',  # 0.8.3: Path A CarPlay shadow + DiPO->Navi IPC
     ))
     print(f'  DiPO copied smali: {copied}')
 
@@ -1393,6 +1394,10 @@ def main():
             HUD / 'src/tbt/bar/com/jmk/hud/PhoneGate.java',   # 0.7.1: the HUD switch (6w)
             HUD / 'src/tbt/com/jmk/hud/TbtClear.java',
             HUD / 'src/tbt/turns/com/jmk/hud/CpFields.java',
+            HUD / 'src/tbt/com/jmk/hud/Lanes.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/StockLanes.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/LaneEngineV2.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/CpShadow.java',
         ]
         compile_java_to_smali(java_files, ntd)
         which = set(sys.argv[1:]) or {'HKMC_GPM', 'HKMC_DiPO.bridge', 'HKMC_DiPO.tbt'}

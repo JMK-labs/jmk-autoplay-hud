@@ -382,6 +382,58 @@ public final class CpDist {
         roundedHoldTotal = -1;
     }
 
+    /**
+     * 0.8.3 read-only snapshot for CarPlay shadow recommended-lane comparison ({@link CpShadow}):
+     * returns {@code {curIdx, curType, curDist, nextType, nextGap}} or {@code null} when no active maneuver is known.
+     */
+    public static synchronized int[] shadowSnapshot() {
+        try {
+            int idx = lastDirectIdx >= 0 ? lastDirectIdx : activeIdx;
+            if (idx < 0) return null;
+            Seg curSeg = SEGS.get(Integer.valueOf(idx));
+            if (curSeg == null || curSeg.type < 0) return null;
+            int curDist = (lastDirectIdx == idx && lastDirectMeters > 0) ? lastDirectMeters
+                    : (activeIdx == idx && activeLastMeters > 0) ? activeLastMeters
+                    : curSeg.dist;
+            Seg nextSeg = SEGS.get(Integer.valueOf(idx + 1));
+            int nextType = nextSeg != null ? nextSeg.type : -1;
+            int nextGap = nextSeg != null ? nextSeg.dist : -1;
+            return new int[] { idx, curSeg.type, curDist, nextType, nextGap };
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static final String PROP_SLSH_ON = "persist.gen5w.hud.slsh.on";
+    private static Method shPropGet;
+    private static boolean shPropResolved;
+    private static long shAt = Long.MIN_VALUE;
+    private static boolean shOn;
+    private static boolean shWasOn;
+
+    /** 0.8.3 audit #6: check persist.gen5w.hud.slsh.on (1 s cache) BEFORE reflecting into CpShadow. */
+    private static boolean shadowOn() {
+        try {
+            long now = System.nanoTime() / 1000000L;
+            if (shAt == Long.MIN_VALUE || now - shAt >= 1000L || now < shAt) {
+                shAt = now;
+                if (!shPropResolved) {
+                    shPropResolved = true;
+                    shPropGet = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class);
+                }
+                if (shPropGet == null) {
+                    shOn = false;
+                } else {
+                    Object r = shPropGet.invoke(null, PROP_SLSH_ON, "");
+                    shOn = "1".equals(r == null ? "" : String.valueOf(r).trim());
+                }
+            }
+            return shOn;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private static void resetRoute() {
         SEGS.clear();
         hasTotal = false;
@@ -390,5 +442,14 @@ public final class CpDist {
         lastDirectMeters = -1;
         lastDirectTotal = -1;
         clearActive();
+        boolean onNow = shadowOn();
+        if (!onNow && !shWasOn) return;
+        shWasOn = onNow;
+        try {
+            Method m = Class.forName("com.jmk.hud.CpShadow").getDeclaredMethod("clearIpc");
+            m.setAccessible(true);
+            m.invoke(null);
+        } catch (Throwable ignored) {
+        }
     }
 }

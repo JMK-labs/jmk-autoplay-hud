@@ -11,6 +11,7 @@ release_stopped
 leftovers_clean
 mkdir -p "$STORE" 2>/dev/null
 hud_dirs   # 0.6.3: our folders now (the menu >= 3.7.3 no longer makes them)
+rm -f "$STORE/keep"/*.key "$STORE/keep"/*.odex 2>/dev/null   # 0.8.3 audit #12: drop legacy porter.jar keep files (keep/nport/ stays)
 rm -f "$HUD_DIR/starts"   # 0.6.4: NEMESIS starts the service again after an install or update (same boot): that start counts as 1, not as a second start
 : > "$STORE/installed"
 boot_token > "$BOOT_FILE" 2>/dev/null || log "WARNING: the boot mark could not be written ($BOOT_FILE): the next boot judges without it"   # 0.6.4: never silent

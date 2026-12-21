@@ -165,18 +165,28 @@ ports_check() {
     if [ "$DECIDE_REPAIR" = 1 ]; then repair_once "ports-off:$names"; else log "boot: the repair of the switched-off ports is the boot service's (not in an install)"; fi
     return 0
 }
-# nport_off_check (at boot, after ports_check; 0.8.0): hud-step reads the server flag hud_nport only while LivePatch builds, and NEMESIS caches that build
-# (§6p), so turning the flag off alone leaves a port nport made mounted. A .ports line with rc 0 and eng=nport+… while flag_get hud_nport is not 1 (off, 0 or absent):
-# LivePatch rebuilds this package once per boot (repair: the steps run again with nport off: porter.jar's kept result, or porter.jar ports, or stock). Only the boot service
-# repairs (DECIDE_REPAIR=1), as ports_check. The rebuilt .ports line names porter.jar's engine, so the next boot asks nothing.
+# nport_off_check (at boot, after ports_check; 0.8.3: hud_nport is default ON, only explicit hud_nport=0 turns it off): hud-step reads hud_nport only while LivePatch builds,
+# and NEMESIS caches that build (§6p), so setting hud_nport=0 alone leaves a port nport made mounted. A .ports line with rc 0 and eng=nport+… while flag_get hud_nport is 0:
+# LivePatch rebuilds this package once per boot (repair: the steps run again with nport off -> stock). Only the boot service
+# repairs (DECIDE_REPAIR=1), as ports_check.
 # One repair per set of lines. STORE/nport-off keeps "asked <boot> <key>" (key = the first four words, app rc pack epoch, of each line named) once a repair
 # was asked for them (not when it was deferred: busy / not P); the same lines in a later boot are not repaired again: one log line and one report "install: nport-off-stopped",
 # then "stopped <boot> <key>" and only the log line (the same boot: only the log line, as repair_once's once per boot). Other lines (a new port, a new epoch) are a new key. hud-step's port_forget keeps the lines honest; this is the cap behind it.
 # Decide runs this in state failed too (a target unmounted or missing after a boot), not only active: a car whose nport result was taken down still rebuilds.
+# 0.8.3 round2 C & round3: consistent fail-safe OFF check across hud-step, HudAsk, and lp-status (0 = nport is OFF: hud_nport=0 or flags path exists and is not a readable regular file; broken symlink = absent like Java File.exists)
+nport_is_off() {
+    local f l
+    for f in "$STORE/flags-override" "$R/data/nemesis/jmk-updates/flags"; do
+        [ -e "$f" ] || continue
+        if [ ! -f "$f" ] || [ ! -r "$f" ]; then return 0; fi
+        while IFS= read -r l || [ -n "$l" ]; do case "$l" in hud_nport=0) return 0 ;; hud_nport=1) return 1 ;; esac; done < "$f"
+    done
+    return 1
+}
 nport_off_check() {
     local l names= key= st= b0= k0= b
     [ -f "$PORTS" ] || return 0
-    [ "$(flag_get hud_nport)" = 1 ] && return 0
+    nport_is_off || return 0
     while IFS= read -r l || [ -n "$l" ]; do set -- $l; [ "$2" = 0 ] || continue; case " $l " in *" eng=nport+"*) names=${names:+$names,}$1; key=${key:+$key/}$1:$2:$3:$4 ;; esac; done < "$PORTS"
     [ -n "$names" ] || return 0
     [ -f "$STORE/nport-off" ] && read -r st b0 k0 < "$STORE/nport-off" 2>/dev/null
@@ -194,6 +204,61 @@ nport_off_check() {
         REPAIR_WAIT=; repair_once "nport-off:$names"
         [ -n "$REPAIR_WAIT" ] || echo "asked $b $key" > "$STORE/nport-off" 2>/dev/null || log "WARNING: STORE/nport-off could not be written: the same lines may be repaired again"
     else log "boot: the repair of the nport ports is the boot service's (not in an install)"; fi
+    return 0
+}
+# 0.8.3 audit #3 & round2 B: half-bridge recovery at boot. If any bridge app has rc=0 in .ports while STORE/bridge-off is active for the current set
+# (or another bridge app has rc=10 in .ports for the same set), OR if STORE/bridge-off names a later bridge peer (Iap2ServerApp / PhoneProjection,
+# covering all-table profiles where DiPO/Iap2 ran before the failed peer without .ports entries), trigger one immediate repair_once (jobmode= as ports-off)
+# so HudAsk (seeing STORE/bridge-off) closes the bridge atomically for all 3 apps. Capped once per key in STORE/bridge-half.
+bridge_half_check() {
+    local l ok_apps= fail_apps= key= st= b0= k0= b cur_set= bo= bo_app=
+    [ -f "$PKG/tools/p/set" ] && read -r cur_set < "$PKG/tools/p/set" 2>/dev/null
+    [ -f "$STORE/bridge-off" ] && read -r bo < "$STORE/bridge-off" 2>/dev/null
+    if [ -f "$PORTS" ]; then
+        while IFS= read -r l || [ -n "$l" ]; do
+            set -- $l
+            case "$9" in *_bridge) ;; *) continue ;; esac
+            [ -z "$cur_set" ] || [ "$8" = "$cur_set" ] || continue
+            if [ "$2" = 0 ]; then
+                ok_apps=${ok_apps:+$ok_apps,}$1
+                key=${key:+$key/}$1:$2:$3:$4
+            elif [ "$2" = 10 ]; then
+                fail_apps=${fail_apps:+$fail_apps,}$1
+            fi
+        done < "$PORTS"
+    fi
+    if [ -n "$ok_apps" ]; then
+        case "$bo" in "set=$cur_set "*) ;; *) [ -n "$fail_apps" ] || return 0 ;; esac
+    elif [ ! -f "$PORTS" ]; then
+        case "$bo" in
+            "set=$cur_set app=Iap2ServerApp "*|"set=$cur_set app=PhoneProjection "*)
+                bo_app=${bo#set=$cur_set app=}; bo_app=${bo_app%% *}
+                ok_apps="table"; key="table:$cur_set:$bo_app" ;;
+            *) return 0 ;;
+        esac
+    else
+        return 0
+    fi
+    [ -f "$STORE/bridge-half" ] && read -r st b0 k0 < "$STORE/bridge-half" 2>/dev/null
+    b=$(boot_token)
+    if [ -n "$k0" ] && [ "$k0" = "$key" ]; then
+        [ "$st" = done ] && return 0
+        log "boot: half-bridge still named ($ok_apps ok, fail=${fail_apps:-marker}) after repair for same lines: not asked again"
+        if [ "$st" = asked ] && [ "$b0" != "$b" ] && [ "$DECIDE_REPAIR" = 1 ]; then
+            report_line install "install: bridge-half-stopped" "ok=$ok_apps fail=${fail_apps:-marker}" "bridge-half-stopped" || true
+            echo "stopped $b $key" > "$STORE/bridge-half" 2>/dev/null
+        fi
+        return 0
+    fi
+    log "boot: half-bridge detected ($ok_apps built bridge while peer failed: ${fail_apps:-$bo}): LivePatch repairs to close bridge"
+    if [ "$DECIDE_REPAIR" = 1 ]; then
+        REPAIR_WAIT=
+        if repair_once "bridge-half:$ok_apps"; then
+            echo "done $b $key" > "$STORE/bridge-half" 2>/dev/null || log "WARNING: STORE/bridge-half could not be written"
+        elif [ -z "$REPAIR_WAIT" ]; then
+            echo "asked $b $key" > "$STORE/bridge-half" 2>/dev/null || log "WARNING: STORE/bridge-half could not be written"
+        fi
+    else log "boot: the repair of the half-bridge is the boot service's (not in an install)"; fi
     return 0
 }
 kv_lines() { local l; for l in "$@"; do echo "$l"; done; }   # one key=value per line (the tool shell has no printf)
@@ -361,7 +426,7 @@ repair_once() {
     rm -f "$STORE/repair.rc"; tr0=$(date +%s 2>/dev/null)
     # 0.6.4: a stale repair runs in NEMESIS's job mode (NEMESIS_JOB set: livepatch.c lp_swap_add logs "<target> changed; reboot to apply" and asks for a
     # reboot instead of swapping: no app is stopped now, boot-apply mounts the new outputs at the next boot). The server's emergency switch (ports-off) swaps at once, as before.
-    case "$why" in ports-off:*) jobmode= ;; *) jobmode=jmk-autoplay-hud-repair ;; esac
+    case "$why" in ports-off:*|bridge-half:*) jobmode= ;; *) jobmode=jmk-autoplay-hud-repair ;; esac
     reqb=0; [ -f "$REBOOT_REQ" ] && reqb=1
     nch0=$(grep -c "changed; reboot to apply" "$NEMESIS_LOG" 2>/dev/null); case "$nch0" in ''|*[!0-9]*) nch0=0 ;; esac
     [ -z "$jobmode" ] || log "boot: repair in NEMESIS's job mode: the change applies at the next boot, no app is stopped now"
@@ -502,12 +567,12 @@ decide() {
     # not a failure (0.3.4 fix: the false "boot-failed" reports of 0.3.1-0.3.3). After another boot an unmounted or missing target is real.
     if [ -n "$unm" ]; then
         if [ -f "$BOOT_FILE" ] && [ "$(boot_token)" = "$(cat "$BOOT_FILE" 2>/dev/null)" ]; then STATE=reboot; REASON=""; else STATE=failed; REASON="LivePatch took these down at boot:$unm"; fi
-        [ "$STATE" = failed ] && [ "$DECIDE_REPAIR" = 1 ] && nport_off_check   # the off switch reaches a failed car too
+        [ "$STATE" = failed ] && [ "$DECIDE_REPAIR" = 1 ] && { nport_off_check; bridge_half_check; }   # the off switch and half-bridge check reach a failed car too
         return 0
     fi
     if [ -n "$miss" ]; then
         if [ -f "$BOOT_FILE" ] && [ "$(boot_token)" = "$(cat "$BOOT_FILE" 2>/dev/null)" ]; then STATE=reboot; REASON=""; else STATE=failed; REASON="not mounted after the reboot:$miss"; fi
-        [ "$STATE" = failed ] && [ "$DECIDE_REPAIR" = 1 ] && nport_off_check   # the off switch reaches a failed car too
+        [ "$STATE" = failed ] && [ "$DECIDE_REPAIR" = 1 ] && { nport_off_check; bridge_half_check; }   # the off switch and half-bridge check reach a failed car too
         return 0
     fi
     # Every target is mounted. A mounted part whose code is still the stock code is a pass-through LivePatch cached (or a patch that never applied): NEMESIS reuses that file on a
@@ -526,4 +591,5 @@ decide() {
     [ "$DECIDE_REPAIR" = 1 ] && [ $rc -eq 0 ] && stale_fixed   # 0.6.7 (review): only a real "not stale" ends the count; no answer (1: hud-ask timed out, a signal) keeps it
     ports_check
     nport_off_check
+    bridge_half_check
 }

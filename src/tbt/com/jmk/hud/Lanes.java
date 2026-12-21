@@ -97,6 +97,7 @@ public final class Lanes {
                 }
             }
             log(before, frame, n, values);
+            shadow(frame);
         } catch (Throwable t) {
             if (before != null) {
                 System.arraycopy(before, 0, frame, 0, before.length);
@@ -125,6 +126,69 @@ public final class Lanes {
             com.leafia.kr.LeafiaLane.capture(LOG_TAG, LOG_CALLER, 0, before, after, sb.toString());
         } catch (Throwable t) {
             // the log is never worth a lane frame
+        }
+    }
+
+    private static final String PROP_SLSH_ON = "persist.gen5w.hud.slsh.on";
+    private static java.lang.reflect.Method sysPropGet;
+    private static boolean sysPropResolved;
+    private static long shAt = Long.MIN_VALUE;
+    private static boolean shOn;
+    private static boolean shWasOn;
+
+    /** 0.8.3 audit #6: check persist.gen5w.hud.slsh.on (1 s cache) BEFORE any shadow reflection. */
+    private static boolean shadowOn() {
+        try {
+            long now = System.nanoTime() / 1000000L;
+            if (shAt == Long.MIN_VALUE || now - shAt >= 1000L || now < shAt) {
+                shAt = now;
+                if (!sysPropResolved) {
+                    sysPropResolved = true;
+                    sysPropGet = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class);
+                }
+                if (sysPropGet == null) {
+                    shOn = false;
+                } else {
+                    Object r = sysPropGet.invoke(null, PROP_SLSH_ON, "");
+                    shOn = "1".equals(r == null ? "" : String.valueOf(r).trim());
+                }
+            }
+            return shOn;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** 0.8.3 Path A shadow hook (read-only on frame, default OFF; zero CpShadow reflection when hud_slshadow is OFF, only 1 s cached SystemProperties.get). */
+    private static void shadow(byte[] frame) {
+        boolean onNow = shadowOn();
+        if (!onNow) {
+            if (shWasOn) {
+                shWasOn = false;
+                try {
+                    Class.forName("com.jmk.hud.CpShadow").getDeclaredMethod("clearIpc").invoke(null);
+                } catch (Throwable ignored) {
+                }
+            }
+            return;
+        }
+        shWasOn = true;
+        try {
+            Class<?> sh = Class.forName("com.jmk.hud.CpShadow");
+            Object snapObj = Class.forName("com.jmk.hud.CpDist").getDeclaredMethod("shadowSnapshot").invoke(null);
+            if (!(snapObj instanceof int[])) return;
+            int[] snap = (int[]) snapObj;
+            if (snap.length < 5) return;
+            String app = Evt.appToken();
+            int kmh = -1;
+            try {
+                Object ko = Class.forName("com.jmk.hud.SpeedWindow").getDeclaredMethod("kmh").invoke(null);
+                if (ko instanceof Number) kmh = ((Number) ko).intValue();
+            } catch (Throwable ignored) {
+            }
+            sh.getDeclaredMethod("onCarPlayFrame", byte[].class, String.class, int.class, int.class, int.class, int.class, int.class)
+                    .invoke(null, frame, app, Integer.valueOf(snap[1]), Integer.valueOf(snap[2]), Integer.valueOf(snap[3]), Integer.valueOf(snap[4]), Integer.valueOf(kmh));
+        } catch (Throwable ignored) {
         }
     }
 
