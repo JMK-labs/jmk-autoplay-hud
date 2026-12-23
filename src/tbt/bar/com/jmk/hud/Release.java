@@ -250,7 +250,7 @@ public final class Release {
         long ms;
         synchronized (Release.class) {
             try {
-                if (!live || !"aa".equals(proj) || nsFired || lastRaw < 0 || lastRaw > NOSTEP_NEAR) return false;
+                if (!live || !"aa".equals(proj) || nsFired || lastRaw < 0 || lastRaw > Out.aaNostepNear()) return false;
                 long since = Out.aaHeldSince();
                 if (since < 0 || since < updAt) return false;   // no hold now, or the maneuver on display was drawn after the hold began (the hold does not hold it)
                 ms = Math.max(0L, Trig.now() - since);
@@ -265,7 +265,10 @@ public final class Release {
         try {
             boolean doIt = !Out.aaBlankOff();
             boolean done = doIt && act.clear();
-            if (done) synchronized (Release.class) { fired = true; }   // review: only a real clear stops the speed rule for this maneuver (off / a failed call leave it as it was)
+            if (done) {
+                synchronized (Release.class) { fired = true; }   // review: only a real clear stops the speed rule for this maneuver (off / a failed call leave it as it was)
+                Out.noteNostepClear();
+            }
             if (doIt && !done) {
                 if (!failLogged) {
                     failLogged = true;

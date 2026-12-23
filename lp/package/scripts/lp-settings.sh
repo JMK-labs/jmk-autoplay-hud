@@ -28,12 +28,12 @@ knob_value() {   # knob_value <key> <config value>: the switch value; anything b
         lane_dist) case "$2" in 0) echo off ;; *) echo label ;; esac ;;
         cp_lanes) case "$2" in 0) echo 0 ;; *) echo 1 ;; esac ;;
         cp_keepbt) case "$2" in 1) echo 1 ;; *) echo 0 ;; esac ;;   # 0.3.10: off unless the menu wrote 1 (a missing key is off: the stock behaviour)
-        ar_dist) knob_digits "$2" ;;
+        ar_dist) knob_digits "$2" | grep . || param_range hud_ar_dist 50 1000 || true ;;
         ar_speed) case "$2" in 1) echo 1 ;; *) echo 0 ;; esac ;;
-        ar_low_kmh) knob_digits "$2" ;;
-        ar_low_m) knob_digits "$2" ;;
-        ar_high_kmh) knob_digits "$2" ;;
-        ar_high_m) knob_digits "$2" ;;
+        ar_low_kmh) knob_digits "$2" | grep . || param_range hud_ar_low_kmh 10 120 || true ;;
+        ar_low_m) knob_digits "$2" | grep . || param_range hud_ar_low_m 30 1000 || true ;;
+        ar_high_kmh) knob_digits "$2" | grep . || param_range hud_ar_high_kmh 20 180 || true ;;
+        ar_high_m) knob_digits "$2" | grep . || param_range hud_ar_high_m 50 1500 || true ;;
         turn_word) case "$2" in 1) echo 1 ;; *) echo 0 ;; esac ;;
         *) return 1 ;;
     esac
@@ -94,21 +94,25 @@ param_get() {
     done
     return 0
 }
-param_digits() {
+param_range() {
     local v
     v=$(param_get "$1")
     case "$v" in ''|*[!0-9]*) return 1 ;; esac
-    [ ${#v} -le 4 ] && [ "$v" -ge 1 ] && [ "$v" -le 5000 ] || return 1
+    [ ${#v} -le 4 ] && [ "$v" -ge "$2" ] && [ "$v" -le "$3" ] || return 1
     echo "$v"
     return 0
 }
-slv2_cfg() {
+param_digits() {
+    param_range "$1" 1 5000
+}
+semi_cfg() {
     local v
-    v=$(param_get hud_slv2_cfg)
+    v=$(param_get "$1")
     case "$v" in ''|*[!0-9\;]*) return 0 ;; esac
     [ ${#v} -le 80 ] && echo "$v"
     return 0
 }
+slv2_cfg() { semi_cfg hud_slv2_cfg; }
 # 0.7.1: the blank's wait (Release, why=nostep) from boolean flags (the flags file carries only name=1|0): the first one on wins,
 # hud_aablank_wait0 -> 0, hud_aablank_wait500 -> 500, hud_aablank_wait2000 -> 2000, hud_aablank_wait3000 -> 3000; none -> the property empty (Out's own 1000 ms)
 # flag_first <name:value>...: per file, the test car's own file first (as flag_get): in one file the first name=1 in the order given gives its value. A file
@@ -125,7 +129,7 @@ flag_first() {
     done
     return 0
 }
-blank_ms() { flag_first hud_aablank_wait0:0 hud_aablank_wait500:500 hud_aablank_wait2000:2000 hud_aablank_wait3000:3000; }   # review: decided per file (flag_first)
+blank_ms() { param_range hud_blank_ms 0 5000 || flag_first hud_aablank_wait0:0 hud_aablank_wait500:500 hud_aablank_wait2000:2000 hud_aablank_wait3000:3000; }   # review: decided per file (flag_first); 0.8.4: hud_blank_ms param overrides flags
 # 0.7.1 #8 (candidates for one reporting car, judged from the Turn snapshot and a photo): the roundabout near encoding from boolean flags, per file as blank_ms
 # (the test car's own file first): hud_ring8 -> 1 (a: the exit bit), hud_ring8b -> 2 (b: the exit icon), hud_ring8c -> 3 (c: side-street 0xffff); in one file the first on in
 # that order wins; none -> the property empty (off: the near frame as before). TurnsOut.cpNearOut / Turns.ring8.
@@ -154,9 +158,9 @@ prop_clear() {   # KitKat setprop "" leaves an empty /data/property/<name> file 
     return 0
 }
 # 0.6.10 (h43): 10 core remote switches bridged from FLAGS_OVERRIDE / FLAGS (all <= 29B KitKat prop name limit).
-# Default-ON kill-switches (=0 sets *.off=1; absent or =1 clears): hud_dipo_fb, hud_dipo_c4, hud_dipo_ur, hud_dipo_au, hud_owner, hud_restore, hud_aastop, hud_wver.
+# Default-ON kill-switches (=0 sets *.off=1; absent or =1 clears): hud_dipo_fb, hud_dipo_c4, hud_dipo_ur, hud_dipo_au, hud_owner, hud_restore, hud_aastop, hud_wver, hud_callkey, hud_aac.
 # Opt-in switches (default OFF; =1 sets *.on=1; absent or =0 clears): hud_f2nul, hud_rfcomm.
-H41_FLAG_PROPS="persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off persist.gen5w.hud.rfcomm.on persist.gen5w.hud.wver.off"
+H41_FLAG_PROPS="persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off persist.gen5w.hud.rfcomm.on persist.gen5w.hud.wver.off persist.gen5w.hud.callkey.off persist.gen5w.hud.aac.off"
 # 0.7.1: two more default-ON kill-switches (=0 sets *.off=1; absent or =1 clears): hud_grade (#47 the facility near pair, TurnsOut), hud_cpring (types 0 / 3 / 47..50 at a
 # roundabout junction: the roundabout far picture of 0 / 3 (TurnsOut) and the near layout (CpTurn)). Both <= 28 B.
 # 0.7.1 Wave 2: hud_toll (default ON kill-switch: the toll booth picture 178, Facility) and hud_rarea (opt-in, default OFF: the rest-area picture 183, whose exact artwork
@@ -177,7 +181,7 @@ H41_FLAG_PROPS="persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off pers
 # hud_side (opt-in, default OFF: the CarPlay near frame's side-street bits from the junction element angles, TurnsOut.sideOut; the bit layout is a hypothesis, no photo).
 # hud_sstrace (default ON kill switch: hud_sstrace=0 turns off the read-only trace of the stock navigation's own cluster turn frame, NaviTbtTrace; log lines only).
 # hud_aape14 (opt-in, default OFF: the CarPlay PE14 junction picture rule on Android Auto from the lane frames GPM sends, TurnsOut.aaJunction; no AA drive has sent lanes yet).
-T071_FLAG_PROPS="persist.gen5w.hud.grade.off persist.gen5w.hud.cpring.off persist.gen5w.hud.toll.off persist.gen5w.hud.rarea.on persist.gen5w.hud.short.on persist.gen5w.hud.cpd0.on persist.gen5w.hud.reclr.on persist.gen5w.hud.kpdist.on persist.gen5w.hud.aafac.on persist.gen5w.hud.ring8.on persist.gen5w.hud.f2ka.on persist.gen5w.hud.slot3.on persist.gen5w.hud.dist2.on persist.gen5w.hud.relhud.on persist.gen5w.hud.rgtrace.off persist.gen5w.hud.lfrpl.off persist.gen5w.hud.side.on persist.gen5w.hud.sstrace.off persist.gen5w.hud.aape14.on persist.gen5w.hud.v040facts.on persist.gen5w.hud.slnear persist.gen5w.hud.slnearx persist.gen5w.hud.slfar persist.gen5w.hud.slfarx persist.gen5w.hud.sldist.off persist.gen5w.hud.sldsame persist.gen5w.hud.sldpass persist.gen5w.hud.sldkm persist.gen5w.hud.slsh.on persist.gen5w.hud.slsh.log persist.gen5w.hud.slv2.on persist.gen5w.hud.slv2.grey persist.gen5w.hud.slv2.cfg"
+T071_FLAG_PROPS="persist.gen5w.hud.grade.off persist.gen5w.hud.cpring.off persist.gen5w.hud.toll.off persist.gen5w.hud.rarea.on persist.gen5w.hud.short.on persist.gen5w.hud.cpd0.on persist.gen5w.hud.reclr.on persist.gen5w.hud.kpdist.on persist.gen5w.hud.aafac.on persist.gen5w.hud.ring8.on persist.gen5w.hud.f2ka.on persist.gen5w.hud.slot3.on persist.gen5w.hud.dist2.on persist.gen5w.hud.relhud.on persist.gen5w.hud.rgtrace.off persist.gen5w.hud.lfrpl.off persist.gen5w.hud.side.on persist.gen5w.hud.sstrace.off persist.gen5w.hud.aape14.on persist.gen5w.hud.v040facts.on persist.gen5w.hud.slnear persist.gen5w.hud.slnearx persist.gen5w.hud.slfar persist.gen5w.hud.slfarx persist.gen5w.hud.sldist.off persist.gen5w.hud.sldsame persist.gen5w.hud.sldpass persist.gen5w.hud.sldkm persist.gen5w.hud.slsh.on persist.gen5w.hud.slsh.log persist.gen5w.hud.slv2.on persist.gen5w.hud.slv2.grey persist.gen5w.hud.slv2.cfg persist.gen5w.hud.rulec.cfg persist.gen5w.hud.near.cfg persist.gen5w.hud.turn.cfg"
 # 0.7.1: hud_judge (opt-in, default OFF; the judge spec, PROCESS-FLOWS 6x): hud-step takes AutoPlay's judgement table + this zip's tools/p/build instead of the set.
 # No property: hud-step reads the flag from the flags files itself (judge_on), because every preuninstall clears our properties before an update's builds run
 # persist.gen5w.hud.judge.on of the 0.7.1 test builds is in STALE_PROPS (lp-common.sh): cleared, never written.
@@ -235,6 +239,8 @@ step_flags() {   # the properties from the flags (only when they differ); the ch
             *.aastop.off)  want=$( [ "$(flag_get hud_aastop)" = 0 ] && echo 1 ) ;;
             *.rfcomm.on)   want=$( [ "$(flag_get hud_rfcomm)" = 1 ] && echo 1 ) ;;
             *.wver.off)    want=$( [ "$(flag_get hud_wver)" = 0 ] && echo 1 ) ;;
+            *.callkey.off) want=$( [ "$(flag_get hud_callkey)" = 0 ] && echo 1 ) ;;
+            *.aac.off)     want=$( [ "$(flag_get hud_aac)" = 0 ] && echo 1 ) ;;
             *.grade.off)   want=$( [ "$(flag_get hud_grade)" = 0 ] && echo 1 ) ;;
             *.cpring.off)  want=$( [ "$(flag_get hud_cpring)" = 0 ] && echo 1 ) ;;
             *.toll.off)    want=$( [ "$(flag_get hud_toll)" = 0 ] && echo 1 ) ;;
@@ -268,6 +274,9 @@ step_flags() {   # the properties from the flags (only when they differ); the ch
             *.slv2.on)     want=$( [ "$(flag_get hud_slv2)" = 1 ] && echo 1 ) ;;
             *.slv2.grey)   want=$( [ "$(flag_get hud_slv2_grey)" = 1 ] && echo 1 ) ;;
             *.slv2.cfg)    want=$(slv2_cfg) ;;
+            *.rulec.cfg)   want=$(semi_cfg hud_rulec_cfg) ;;
+            *.near.cfg)    want=$(semi_cfg hud_near_cfg) ;;
+            *.turn.cfg)    want=$(semi_cfg hud_turn_cfg) ;;
             *) continue ;;
         esac
         if [ -z "$want" ]; then
@@ -282,7 +291,7 @@ step_flags() {   # the properties from the flags (only when they differ); the ch
 # 0.6.10 (h43): per-feature kill-switches and opt-in switches (all <= 31B KitKat prop name limit).
 # The 10 core switches in H41_FLAG_PROPS are managed by step_flags(); the remaining local switches are not cleared by apply_config;
 # all H41_PROPS (including legacy persist.gen5w.hud.rfcomm.off) are cleared on a real uninstall in leafia_props_clear.
-H41_PROPS="persist.gen5w.hud.distkm.off persist.gen5w.hud.usbe0.off persist.gen5w.hud.nwdpi.off persist.gen5w.hud.aac.off persist.gen5w.hud.rfcomm.off persist.gen5w.hud.callkey.off persist.gen5w.hud.cpturn.off persist.gen5w.hud.cpjunc.off persist.gen5w.hud.junc.off persist.gen5w.hud.cpdist.off $H41_FLAG_PROPS $T071_FLAG_PROPS $USER_PROPS"
+H41_PROPS="persist.gen5w.hud.distkm.off persist.gen5w.hud.usbe0.off persist.gen5w.hud.nwdpi.off persist.gen5w.hud.rfcomm.off persist.gen5w.hud.cpturn.off persist.gen5w.hud.cpjunc.off persist.gen5w.hud.junc.off persist.gen5w.hud.cpdist.off $H41_FLAG_PROPS $T071_FLAG_PROPS $USER_PROPS"
 LEAFIA_PROPS="persist.leafia.log persist.leafia.lane.log persist.leafia.lane.dist persist.leafia.cp.lanes persist.leafia.cp.keepbt persist.gen5w.hud.ar.dist persist.gen5w.hud.ar.speed persist.gen5w.hud.ar.low.kmh persist.gen5w.hud.ar.low.m persist.gen5w.hud.ar.high.kmh persist.gen5w.hud.ar.high.m persist.gen5w.hud.word.on $LEAFIA_OTHER_PROPS $STEP_PROPS $H41_PROPS"
 conf_get() {
     local l
@@ -297,8 +306,8 @@ CONF_SIG=
 apply_config() {   # apply_config <profile> [force] (the keys are KNOB_KEYS): when the config changed (or force), each knob's switch set to its value (only when it differs)
     local sig= l k want p f changed=
     if [ -f "$CONF" ]; then while IFS= read -r l || [ -n "$l" ]; do sig="$sig|$l"; done < "$CONF"; else sig=none; fi
-    for f in "$FLAGS_OVERRIDE" "$FLAGS"; do [ -f "$f" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in "# jmk flags seq="*|hud_aastep*|hud_aablank*|hud_rulec*|hud_dipo_fb*|hud_dipo_c4*|hud_dipo_ur*|hud_dipo_au*|hud_f2nul*|hud_owner*|hud_restore*|hud_aastop*|hud_rfcomm*|hud_wver*|hud_grade*|hud_cpring*|hud_toll*|hud_rarea*|hud_short*|hud_toggle*|hud_cpd0*|hud_reclr*|hud_kpdist*|navi_pri*|hud_aafac*|hud_ring8*|hud_f2ka*|hud_slot3*|hud_dist2*|hud_relhud*|hud_rgtrace*|hud_lfrpl*|hud_side*|hud_sstrace*|hud_aape14*|hud_v040facts*|hud_slrec*|hud_slnear*|hud_slfar*|hud_sld*|hud_slshadow*|hud_slv2*|hud_slanes*|hud_stockoff*) sig="$sig|$f:$l" ;; esac; done < "$f"; done   # the flags too (incl. seq header for stale-params check)
-    for f in "$PARAMS_OVERRIDE" "$PARAMS"; do [ -f "$f" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in "# jmk params seq="*|hud_sl*) sig="$sig|$f:$l" ;; esac; done < "$f"; done   # 0.8.3: signed server params too
+    for f in "$FLAGS_OVERRIDE" "$FLAGS"; do [ -f "$f" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in "# jmk flags seq="*|hud_aastep*|hud_aablank*|hud_rulec*|hud_dipo_fb*|hud_dipo_c4*|hud_dipo_ur*|hud_dipo_au*|hud_f2nul*|hud_owner*|hud_restore*|hud_aastop*|hud_rfcomm*|hud_wver*|hud_callkey*|hud_aac*|hud_grade*|hud_cpring*|hud_toll*|hud_rarea*|hud_short*|hud_toggle*|hud_cpd0*|hud_reclr*|hud_kpdist*|navi_pri*|hud_aafac*|hud_ring8*|hud_f2ka*|hud_slot3*|hud_dist2*|hud_relhud*|hud_rgtrace*|hud_lfrpl*|hud_side*|hud_sstrace*|hud_aape14*|hud_v040facts*|hud_slrec*|hud_slnear*|hud_slfar*|hud_sld*|hud_slshadow*|hud_slv2*|hud_slanes*|hud_stockoff*) sig="$sig|$f:$l" ;; esac; done < "$f"; done   # the flags too (incl. seq header for stale-params check)
+    for f in "$PARAMS_OVERRIDE" "$PARAMS"; do [ -f "$f" ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in "# jmk params seq="*|hud_sl*|hud_blank_ms=*|hud_ar_*|hud_rulec_cfg=*|hud_near_cfg=*|hud_turn_cfg=*) sig="$sig|$f:$l" ;; esac; done < "$f"; done   # 0.8.3/0.8.4: signed server params too
     [ "$2" = force ] || [ "$sig" != "$CONF_SIG" ] || return 0
     CONF_SIG=$sig
     for k in $(knob_keys "$1"); do

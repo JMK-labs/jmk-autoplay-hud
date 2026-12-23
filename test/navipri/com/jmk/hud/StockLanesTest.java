@@ -633,6 +633,33 @@ public final class StockLanesTest {
         f.now += 1000;
         same("H9: never on: a stock clear stays blocked", null, pass(f, zero, null, true));
         eq("H9: never on: no line", 0, f.lines.size());
+        // Audit round2 #12: gate() logs block reason (role / hint / frame / toll) only on transition, resets after pass
+        StockLanes.reset(f);
+        f.lines.clear();
+        f.props.put(StockLanes.PROP_ON, "1");
+        f.role = MainOwner.ROLE_CP;
+        f.now += 1000;
+        same("R2#12: wrong role blocked", null, pass(f, st, null, true));
+        same("R2#12: same wrong role does not duplicate log", null, pass(f, st, null, true));
+        eq("R2#12: exactly 1 role block line", 1, f.lines.size());
+        eq("R2#12: role block text", true, f.lines.get(0).startsWith("SLanes: gate blocked role=" + MainOwner.ROLE_CP + " "));
+        f.role = MainOwner.ROLE_AA;
+        f.hint = new StockLanes.Hint("aa", 2, StockLanes.PHONE_LANES_MS);
+        same("R2#12: hint n>0 blocked", null, pass(f, st, null, true));
+        same("R2#12: hint n>0 deduped", null, pass(f, st, null, true));
+        eq("R2#12: hint n>0 logged once", 2, f.lines.size());
+        eq("R2#12: hint n>0 text", true, f.lines.get(1).startsWith("SLanes: gate blocked hint=n:2 "));
+        f.hint = new StockLanes.Hint("aa", 0, StockLanes.PHONE_LANES_MS);
+        byte[] toll2 = st.clone(); toll2[75] = 1;
+        same("R2#12: toll blocked", null, pass(f, toll2, null, true));
+        eq("R2#12: toll logged", true, f.lines.get(2).startsWith("SLanes: gate blocked toll "));
+        byte[] badHdr = new byte[81]; badHdr[0] = (byte) 0xf0;
+        same("R2#12: non-lane frame blocked", null, pass(f, badHdr, null, true));
+        eq("R2#12: frame logged", true, f.lines.get(3).startsWith("SLanes: gate blocked frame=len81:hf0 "));
+        // Passing a valid frame clears lastBlock so a later toll block logs again
+        eq("R2#12: valid frame passes", true, pass(f, st, null, true) != null);
+        same("R2#12: toll after pass logs again", null, pass(f, toll2, null, true));
+        eq("R2#12: toll re-logged after pass", true, f.lines.get(f.lines.size() - 1).startsWith("SLanes: gate blocked toll "));
         rec(f);
         dist(f);
         System.out.println("StockLanesTest: " + ok + " ok, " + bad + " bad");

@@ -90,6 +90,46 @@ public final class LaneEngineV2Test {
         eq("grey ON: straight lane 1 stays white (1)", 1, wGrey[4] & 3);
         eq("grey ON: picked right lane 3 painted blue (2)", 2, wGrey[6] & 3);
 
+        // 6. 0.8.4 greyMode (owner 12-22 photo: [UL, S, S, S, R] at 51m straight intersection before 704m right turn)
+        LaneEngineV2.Out photoBefore = LaneEngineV2.evalOnce(f5, 5, new int[] { StockLanes.EV_TURN, StockLanes.RIGHT }, null, -1, 704, 50, 51, d);
+        eq("photo 51m/704m right turn: picks right-most straight lane k=3", 1 << 3, photoBefore.rec.pick);
+        eq("photo greyMode=1 (default): dims BOTH U/L lane 0 AND premature R lane 4", (1 << 0) | (1 << 4), photoBefore.elimMask);
+        byte[] wPhoto = f5.clone();
+        LaneEngineV2.paintV2(wPhoto, 5, photoBefore.rec, photoBefore.elimMask, true);
+        eq("photo painted: lane 0 (UL) grey (3)", 3, wPhoto[3] & 3);
+        eq("photo painted: lane 1 (S) white (1)", 1, wPhoto[4] & 3);
+        eq("photo painted: lane 2 (S) white (1)", 1, wPhoto[5] & 3);
+        eq("photo painted: lane 3 (S) blue (2)", 2, wPhoto[6] & 3);
+        eq("photo painted: lane 4 (R) grey (3)", 3, wPhoto[7] & 3);
+        // greyMode=0 preserves legacy opposite-only dimming (lane 4 stays white)
+        LaneEngineV2.Config cfgGrey0 = LaneEngineV2.Config.parse("22;35;25;15;20;30;20;12;0;1");
+        LaneEngineV2.Out photoLegacy = LaneEngineV2.evalOnce(f5, 5, new int[] { StockLanes.EV_TURN, StockLanes.RIGHT }, null, -1, 704, 50, 51, cfgGrey0);
+        eq("photo greyMode=0: dims only opposite lane 0", 1 << 0, photoLegacy.elimMask);
+        // greyMode=2 also dims non-cand straight lane 1 in Stage 2
+        LaneEngineV2.Config cfgGrey2 = LaneEngineV2.Config.parse("22;35;25;15;20;30;20;12;2;1");
+        LaneEngineV2.Out st2Grey2 = LaneEngineV2.evalOnce(f4, 4, new int[] { StockLanes.EV_TURN, StockLanes.RIGHT }, null, -1, 80, 40, 80, cfgGrey2);
+        eq("stage2 greyMode=2: dims both opposite lane 0 and straight lane 1", (1 << 0) | (1 << 1), st2Grey2.elimMask);
+        // Config clamping of optional 9th & 10th params
+        LaneEngineV2.Config cl10 = LaneEngineV2.Config.parse("22;35;25;15;20;30;20;12;9;-3");
+        eq("config clamps greyMode 0..2 and pocketMode 0..1", "2/0", cl10.greyMode + "/" + cl10.pocketMode);
+
+        // 7. 0.8.4 #59 pocketMode: road widens by 1 pocket turn lane (n == lastN + 1) mid-approach without FSM reset
+        LaneEngineV2.Session pSess = new LaneEngineV2.Session();
+        byte[] f3Right = lanes(S, S, SR);
+        byte[] f4RightPocket = lanes(S, S, SR, R);
+        LaneEngineV2.Out p1 = pSess.eval(f3Right, 3, new int[] { StockLanes.EV_TURN, StockLanes.RIGHT }, null, -1, 90, 50, 90, 1000L, d);
+        eq("pocket before widen: locked on k=2", (1 << 2) + "/" + LaneEngineV2.ST_LOCKED, p1.rec.pick + "/" + p1.state);
+        // Right turn pocket R opens at k=3 (n: 3 -> 4) at 70m: accepts pocket immediately without wiping prevAt/diffStable
+        LaneEngineV2.Out p2 = pSess.eval(f4RightPocket, 4, new int[] { StockLanes.EV_TURN, StockLanes.RIGHT }, null, -1, 70, 50, 70, 2000L, d);
+        eq("pocket right opens: diffStable preserved & picks include k=3", "true/true", pSess.diffStable + "/" + ((p2.rec.pick & (1 << 3)) != 0));
+        // Opposite-side left pocket opens at k=0 (n: 4 -> 5) while approaching right turn at 25m (PASSING): shifts lock and holds PASSING!
+        byte[] f5OppPocket = lanes(L, S, S, SR, R);
+        LaneEngineV2.Out p3 = pSess.eval(f5OppPocket, 5, new int[] { StockLanes.EV_TURN, StockLanes.RIGHT }, null, -1, 25, 50, 25, 3000L, d);
+        eq("pocket opposite-side opens in PASSING: shifts lock & stays PASSING", LaneEngineV2.ST_PASSING + "/true", p3.state + "/" + ((p3.rec.pick & (1 << 4)) != 0));
+        // Audit 12-22 (Opus D2): when dm < 0 (no stock 0x17e6 distance), ttc-far must NOT grey out same-side turn lane
+        LaneEngineV2.Out noDmFar = LaneEngineV2.evalOnce(f5, 5, new int[] { StockLanes.EV_TURN, StockLanes.RIGHT }, null, -1, 704, 50, -1, d);
+        eq("audit D2: dm<0 ttc-far dims only opposite lane 0, NOT same-side right lane 4", 1 << 0, noDmFar.elimMask);
+
         System.out.println("LaneEngineV2Test: " + ok + " ok, " + bad + " bad");
         if (bad > 0) System.exit(1);
     }

@@ -229,6 +229,7 @@ public final class StockLanes {
     private static double dV;
     private static volatile long propAt = Long.MIN_VALUE;
     private static volatile boolean shown;
+    private static volatile String lastBlock;
     private static int logs;
     private static long logWindow = Long.MIN_VALUE;
     private static long passed;
@@ -379,19 +380,37 @@ public final class StockLanes {
             }
             if (!on && !shown) return gated;
             if (gated != null || f == null || !proj) return gated;
-            if (env.role() != MainOwner.ROLE_AA) return gated;
+            int role = env.role();
+            if (role != MainOwner.ROLE_AA) {
+                if (on) block("role=" + role);
+                return gated;
+            }
             Hint h = env.phone();
-            if (!phoneHasNoLanes(h)) return gated;
-            if (!isLaneFrame(f)) return gated;
+            if (!phoneHasNoLanes(h)) {
+                if (on) block(hintBlockWhy(h));
+                return gated;
+            }
+            if (!isLaneFrame(f)) {
+                if (on) block("frame=len" + f.length + ":h" + (f.length > 0 ? Integer.toHexString(f[0] & 0xff) : "-"));
+                return gated;
+            }
             int n = f[1] & 0xff;
             if (n == 0) {
                 if (!clearShown()) return gated;
                 V2_LIVE.reset();
+                lastBlock = null;
                 line("SLanes: stock clear passed");
                 return f;
             }
             if (!on) return gated;   // H9: OFF, only the clear of a picture shown while ON passes
-            if (n > MAX_LANES || isToll(f)) return gated;
+            if (n > MAX_LANES) {
+                block("frame=n" + n);
+                return gated;
+            }
+            if (isToll(f)) {
+                block("toll");
+                return gated;
+            }
             byte[] w = white(f);
             long[] cu = rec ? env.cur() : null;
             long[] nx = rec ? env.next() : null;
@@ -417,6 +436,7 @@ public final class StockLanes {
                 paint(w, n, r);
             }
             markShown();
+            lastBlock = null;
             line("SLanes: stock lanes " + (r.pick == 0 ? "white" : "rec") + " n=" + n + " st=" + statuses(f, n) + " -> " + statuses(w, n)
                     + " cur=" + (cm == null ? "none" : cm[0] + "/" + cm[1]) + " far=" + h.bt + "/" + h.bd + "m"
                     + " next=" + (nf == null ? "none" : nf[0] + "/" + nf[1] + "/" + nf[2] + "m") + " gap=" + (gap < 0 ? "?" : gap + "m(hyp)")
@@ -425,6 +445,21 @@ public final class StockLanes {
         } catch (Throwable t) {
             return gated;
         }
+    }
+
+    /** Diagnostic reason when phoneHasNoLanes(h) is false (audit round2 #12, logged only on transition). */
+    private static String hintBlockWhy(Hint h) {
+        if (h == null) return "hint=null";
+        if (!"aa".equals(h.role)) return "hint=role:" + (h.role == null || h.role.length() == 0 ? "-" : h.role);
+        if (h.n > 0) return "hint=n:" + h.n;
+        return "hint=recent";
+    }
+
+    /** Log gate() block reason once per state transition (audit round2 #12; rate-limited by line()). */
+    private static void block(String why) {
+        if (why.equals(lastBlock)) return;
+        lastBlock = why;
+        line("SLanes: gate blocked " + why);
     }
 
     /** Android Auto's hint, and the phone has no lanes now nor in the last 120 s. No hint = unknown = not passed. */
@@ -841,6 +876,7 @@ public final class StockLanes {
         dV = 0;
         propAt = Long.MIN_VALUE;
         shown = false;
+        lastBlock = null;
         logs = 0;
         logWindow = Long.MIN_VALUE;
         passed = 0;

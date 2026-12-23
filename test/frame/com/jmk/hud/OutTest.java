@@ -342,6 +342,39 @@ public final class OutTest {
         b = fresh();
         for (int i = 0; i < Out.SUM_EVERY; i++) { Out.cl("aa", -1, 67, 67, 0f); Out.hudSame(); Out.close(); }
         yes("sum: every 500 frames", lines(b, "EVT out-sum proj=aa frames=500") == 1);
+
+        // 0.8.4: hud_rulec_cfg runtime tuning + nBack / nFclr counters + hud_turn_cfg nostepNear
+        b = fresh();
+        P.put("persist.gen5w.hud.rulec.cfg", "80;20;2;40;3000");
+        P.put("persist.gen5w.hud.turn.cfg", "20;65;110;35;2000;75");
+        Out.aaReset();
+        eq("turn_cfg: 6th field overrides aaNostepNear", 75, Out.aaNostepNear());
+        // Establish track A at 35 m (<= passNear 40) -> provisional pass to B -> return to A increments nBack
+        eq("rulec_cfg: track A accepted", true, Out.decide(10, 35, 1000L, 36));
+        eq("rulec_cfg: provisional pass B accepted (A<=40)", true, Out.decide(20, 400, 1500L, 36));
+        eq("rulec_cfg: A returns -> nBack", true, Out.decide(10, 25, 2000L, 36));
+        eq("rulec_cfg: nBack counted", 1, Out.nBack);
+        // False-clear: noteNostepClear while on track A, then track A resumes normally within 5 s -> nFclr
+        Trig.clock = 2500L;
+        Out.noteNostepClear();
+        Trig.clock = 3000L;
+        eq("rulec_cfg: track A resumes after nostep clear", true, Out.decide(10, 15, 3000L, 36));
+        eq("rulec_cfg: nFclr counted", 1, Out.nFclr);
+        Out.end("aa", "release", "cleared", "blank", true);
+        yes("out-sum includes back=1 fclr=1", lines(b, "back=1 fclr=1") == 1);
+        Trig.clock = 0L;
+        // Audit round2: hud_rulec_cfg MUST apply BEFORE the very first mismatch fit() check
+        b = fresh();
+        P.put("persist.gen5w.hud.rulec.cfg", "30;10;2;40;3000");
+        Out.aaReset();
+        eq("rulec_cfg first-fit: initial accept at 500 m", true, Out.decide(10, 500, 1000L, 36));
+        // 1 s later at 10 m/s: expected 490 m. With default tolM=150, 390 m (dev=100) would accept; with cfg tolM=30 + 10%=31 m, MUST reject on the very first check!
+        eq("rulec_cfg first-fit: dev=100 rejected by cfg tolM=30 on very first mismatch", false, Out.decide(10, 390, 2000L, 36));
+        P.remove("persist.gen5w.hud.rulec.cfg");
+        P.remove("persist.gen5w.hud.turn.cfg");
+        Out.aaReset();
+        eq("turn_cfg: cleared restores default aaNostepNear", Release.NOSTEP_NEAR, Out.aaNostepNear());
+
         System.out.println("out: " + ok + " ok, " + bad + " bad");
     }
 }

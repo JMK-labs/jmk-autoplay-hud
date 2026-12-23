@@ -20,8 +20,8 @@
 #       block; hb / cb = holds a replacement / control character. Numbers and classes only, never a character; report "hud text compare" with res= cap= rep= bad= n=; the lines themselves ride in the ring and the 제보 files)
 #   (0.3.19, only on SP2PE.* products: the stock cluster service's debug line "updateTPCrossroadName()::crossroadname is <text>" from the system buffer; read by the same one logcat child, never put in the ring, only its
 #       LENGTH is kept: compared with the last "Text: cross" length of the step (3 s); key xchk.<eq|short|long>.<difference>; report "hud cluster text check": "product=<ro.build.product>" and lines "res= d= n=")
-#   EVT out-sum proj=<cp|aa> frames=<n> dir=<n> hudpic=<n> text=<n> end=<n> rej=<n> late=<n> seq=<n> pid=<p>   (0.3.21: the frame record of the cluster and the HUD, at each end and every 500 frames:
-#       key out.<proj>.<what> adds the number; report "hud out checks", lines "proj= what=<frames|dir|hudpic|text|end|rej|late|pass> n="; the "EVT out" / "out-c" / "out-end" lines are not counted, they ride in the ring)
+#   EVT out-sum proj=<cp|aa> frames=<n> dir=<n> hudpic=<n> text=<n> end=<n> rej=<n> late=<n> pass=<n> back=<n> fclr=<n> seq=<n> pid=<p>   (0.3.21; 0.8.4 adds back / fclr: the frame record of the cluster and the HUD, at each end and every 500 frames:
+#       key out.<proj>.<what> adds the number; report "hud out checks", lines "proj= what=<frames|dir|hudpic|text|end|rej|late|pass|back|fclr> n="; the "EVT out" / "out-c" / "out-end" lines are not counted, they ride in the ring)
 #   0.6.5: EVT aastep (why=) -> aastep.<why>; EVT aastep-sum (e2 e14 turn d opened held, gapd) -> aastep.<what> / aastep.gapd.<near|above|below>; report "aa primary step", lines "what= n=" / "gapd= n="
 #          EVT aafp (api u2 u3 gap) -> aafp.<N|L>.<tenth|whole|none>.<g20|g25|gx>; report "aa phone fingerprint", lines "api= unit= gap= n=" (numbers and fixed words only)
 #   Text: <turn|cross|dest|hud> chars=<n> utf16=<n> utf8=<n>                                (0.3.4: the length of a text handed to the cluster interface, written since 0.2.2 by TextLog (no seq / pid: the
@@ -210,12 +210,16 @@ ring_open() {   # at the service start: the run before is the older file
     ring_snap "$RING1"
 }
 ring_line() {   # ring_line <one logcat line, -v time or -v brief>
-    local line=$1 msg pre pid t now
+    local line=$1 msg pre pid t now max=200
     case "$line" in *"/JMKHUD"*"): "*) ;; *) return 0 ;; esac
     msg=${line#*"): "}
     [ "$msg" != "$line" ] || return 0
-    case "$msg" in "EVT "*|"cp lanes:"*|"cp lane:"*|"Route:"*|"Guide end"*|"Text: "*|"Near: "*|"Bar: "*|"Turn: "*|"Word: "*|"TBT_CLEAR"*) ;; *) return 0 ;; esac
-    [ ${#msg} -le 200 ] || return 0
+    case "$msg" in
+        "SLanes: "*) max=320 ;;   # 0.8.4 audit round2 #12: StockLanes diagnostic lines can reach ~260 B
+        "EVT "*|"cp lanes:"*|"cp lane:"*|"Route:"*|"Guide end"*|"Text: "*|"Near: "*|"Bar: "*|"Turn: "*|"Word: "*|"TBT_CLEAR"*) ;;
+        *) return 0 ;;
+    esac
+    [ ${#msg} -le $max ] || return 0
     pre=${line%%"/JMKHUD"*}
     case "$pre" in [0-9]*) set -- $pre; t="$1 $2" ;; *) t=- ;; esac
     pid=${line#*"/JMKHUD"}; pid=${pid#*"("}; pid=${pid%%")"*}
@@ -499,10 +503,10 @@ evt_line() {
         arspeed)
             case "$res" in ok|fail) evt_add "arspeed.$res" 1 ;; esac
             return 0 ;;
-        outsum)   # 0.3.21: frames=<n> dir= hudpic= text= end= rej= late=: each number added to out.<proj>.<what> (a number of 1..6 digits; 0 adds nothing)
+        outsum)   # 0.3.21 / 0.8.4: frames=<n> dir= hudpic= text= end= rej= late= pass= back= fclr=: each number added to out.<proj>.<what> (a number of 1..6 digits; 0 adds nothing)
             case "$proj" in cp|aa) ;; *) return 0 ;; esac
             for w in $rest; do
-                case "$w" in frames=*|dir=*|hudpic=*|text=*|end=*|rej=*|late=*|pass=*) ;; *) continue ;; esac
+                case "$w" in frames=*|dir=*|hudpic=*|text=*|end=*|rej=*|late=*|pass=*|back=*|fclr=*) ;; *) continue ;; esac
                 n=${w#*=}
                 case "$n" in ''|*[!0-9]*) continue ;; esac
                 [ ${#n} -le 6 ] || continue

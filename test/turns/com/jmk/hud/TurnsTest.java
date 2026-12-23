@@ -352,6 +352,15 @@ public final class TurnsTest {
         str("cp line, no facts", "cp type ? side ? junction ? exit ? state ? -> far 70 (none) / near none",
                 Turns.cpLine(null, 70, "none", 70, 0f, "none"));
 
+        // 0.8.4: hud_turn_cfg angle bands tuning + invalid fallback
+        Turns.applyTurnCfg("15;60;105;30;2500;50");
+        eq("turn_cfg: 18 deg is slight right (66) when degStr=15", 66, Turns.angleFar(18));
+        eq("turn_cfg: 62 deg is right turn (67) when degSlight=60", 67, Turns.angleFar(62));
+        eq("turn_cfg: 108 deg is sharp right (68) when degTurn=105", 68, Turns.angleFar(108));
+        Turns.applyTurnCfg("70;60;105;30;2500;50"); // invalid non-increasing -> defaults
+        eq("turn_cfg: invalid order restores default 22 deg straight (65)", 65, Turns.angleFar(20));
+        Turns.applyTurnCfg("");
+
         if (bad == 0) System.out.println("turns: all " + ok + " passed");
         else System.out.println("turns: " + bad + " FAILED, " + ok + " passed");
         System.exit(bad == 0 ? 0 : 1);

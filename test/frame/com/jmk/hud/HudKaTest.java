@@ -513,6 +513,22 @@ public final class HudKaTest {
         env();
 
         tickSections();
+        // ---- 7. 0.8.4 hud_turn_cfg 5th field (f2KaMs) overrides keepalive interval
+        HudList.testReset();
+        t = 10000L;
+        HudList.env = new HudList.Env() {
+            public long now() { return t; }
+            public String prop(String key) {
+                if (HudList.PROP_KA.equals(key)) return "1";
+                if (HudList.P_TURN_CFG.equals(key)) return "22;67;112;30;1200;50";
+                return "";
+            }
+        };
+        HudList.sent();
+        t += 1199; eq("turn_cfg f2KaMs=1200: 1199 ms -> not due", false, HudList.force());
+        t += 1; eq("turn_cfg f2KaMs=1200: 1200 ms -> due", true, HudList.force());
+        HudList.testReset();
+        env();
         System.out.println("hudka: " + ok + " ok, " + bad + " bad");
     }
 }

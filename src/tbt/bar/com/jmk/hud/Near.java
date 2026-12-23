@@ -51,6 +51,59 @@ public final class Near {
     /** a rise of at least RISE_MIN within RISE_MS before the index changes is the next turn's distance: no put-off */
     static final int RISE_MIN = 10;
     static final long RISE_MS = 500L;
+    /** 0.8.4: signed server param hud_near_cfg = "dExp;exitMargin;newJump;passNear;passRise;riseMin;riseMs" (26 B <= 31 B; empty = compiled defaults) */
+    static final String P_NEAR_CFG = "persist.gen5w.hud.near.cfg";
+    static final long CFG_PROP_MS = 3000L;
+    private static int cfgDExp = D_EXPRESSWAY, cfgExitMargin = EXIT_MARGIN, cfgNewJump = NEW_TURN_JUMP;
+    private static int cfgPassNear = PASS_NEAR, cfgPassRise = PASS_RISE, cfgRiseMin = RISE_MIN;
+    private static long cfgRiseMs = RISE_MS;
+    private static long cfgAt = Long.MIN_VALUE;
+
+    private static int clamp(int v, int lo, int hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    static void applyNearCfg(String raw) {
+        cfgDExp = D_EXPRESSWAY; cfgExitMargin = EXIT_MARGIN; cfgNewJump = NEW_TURN_JUMP;
+        cfgPassNear = PASS_NEAR; cfgPassRise = PASS_RISE; cfgRiseMin = RISE_MIN; cfgRiseMs = RISE_MS;
+        if (raw == null || raw.length() == 0 || raw.length() > 64) return;
+        String[] p = raw.trim().split(";");
+        if (p.length != 7) return;
+        try {
+            int de = Integer.parseInt(p[0].trim());
+            int em = Integer.parseInt(p[1].trim());
+            int nj = Integer.parseInt(p[2].trim());
+            int pn = Integer.parseInt(p[3].trim());
+            int pr = Integer.parseInt(p[4].trim());
+            int rm = Integer.parseInt(p[5].trim());
+            int rt = Integer.parseInt(p[6].trim());
+            cfgDExp = clamp(de, 300, 2500);
+            cfgExitMargin = clamp(em, 0, 200);
+            cfgNewJump = clamp(nj, 20, 500);
+            cfgPassNear = clamp(pn, 5, 150);
+            cfgPassRise = clamp(pr, 5, 150);
+            cfgRiseMin = clamp(rm, 1, 100);
+            cfgRiseMs = clamp(rt, 100, 3000);
+        } catch (NumberFormatException ignored) {
+            cfgDExp = D_EXPRESSWAY; cfgExitMargin = EXIT_MARGIN; cfgNewJump = NEW_TURN_JUMP;
+            cfgPassNear = PASS_NEAR; cfgPassRise = PASS_RISE; cfgRiseMin = RISE_MIN; cfgRiseMs = RISE_MS;
+        }
+    }
+
+    private static void syncNearCfg() {
+        try {
+            long t = now();
+            if (cfgAt != Long.MIN_VALUE && t - cfgAt >= 0 && t - cfgAt < CFG_PROP_MS) return;
+            cfgAt = t;
+            applyNearCfg(Trig.env.prop(P_NEAR_CFG));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static void nearCfgForget() {
+        cfgAt = Long.MIN_VALUE;
+        applyNearCfg("");
+    }
     /** CarPlay route guidance objects followed at most (as LeafiaCpStandard's MAX_TRACKED) */
     static final int MAX_TRACKED = 64;
     /** iAP2 RouteGuidanceState "route set" */
@@ -77,7 +130,8 @@ public final class Near {
 
     /** Android Auto: D of an event */
     static int aaD(int event) {
-        return event == AA_OFF_RAMP ? D_EXPRESSWAY : SpeedWindow.general();
+        syncNearCfg();
+        return event == AA_OFF_RAMP ? cfgDExp : SpeedWindow.general();
     }
 
     /** CarPlay: D of a maneuver type (iAP2 does not give the road class): expressway exit, exit ramp, highway change */
@@ -86,7 +140,8 @@ public final class Near {
     }
 
     static int cpD(int type) {
-        return expressway(type) ? D_EXPRESSWAY : SpeedWindow.general();
+        syncNearCfg();
+        return expressway(type) ? cfgDExp : SpeedWindow.general();
     }
 
     /** the metres to show for a distance the layout keeps near or not (window D, hysteresis) */
@@ -95,7 +150,7 @@ public final class Near {
             on[0] = true;
             return meters;
         }
-        if (on[0] && meters <= d + EXIT_MARGIN) return d;
+        if (on[0] && meters <= d + cfgExitMargin) return d;
         on[0] = false;
         return meters;
     }
@@ -114,7 +169,7 @@ public final class Near {
             if (!Out.aaDecide(event, side, meters, now())) return meters;
             Out.metres(meters);
             HudList.dist(meters);   // 0.3.21: Android Auto's HUD list frame goes out again for a new distance, as CarPlay's (0.3.20)
-            if (event != aaEvent || side != aaSide || (aaLast >= 0 && meters > aaLast + NEW_TURN_JUMP)) AA_ON[0] = false;
+            if (event != aaEvent || side != aaSide || (aaLast >= 0 && meters > aaLast + cfgNewJump)) AA_ON[0] = false;
             aaEvent = event;
             aaSide = side;
             aaLast = meters;
@@ -338,7 +393,7 @@ public final class Near {
     static boolean cpd0Hold(Cp s, int index, int type, int meters, long t) {
         if (s.gateIdx >= 0) {
             if (index == s.gateIdx) {
-                boolean fresh = meters >= 0 && (s.gateKind == GATE_OLD ? meters != s.gateM : meters > s.gateM + PASS_RISE);
+                boolean fresh = meters >= 0 && (s.gateKind == GATE_OLD ? meters != s.gateM : meters > s.gateM + cfgPassRise);
                 if (!fresh && t - s.gateAt < CPD0_CAP_MS) {
                     s.gateN++;
                     return true;
@@ -348,8 +403,8 @@ public final class Near {
             }
             cpd0End(s, "change", meters, t);
         }
-        if (meters < 0 || !s.keyed || s.index == index || s.last < 0 || s.jump >= 0 || (s.rose && t - s.roseAt <= RISE_MS)) return false;
-        int kind = meters == s.last ? GATE_OLD : (meters < s.last && meters <= PASS_NEAR ? GATE_LEFT : 0);
+        if (meters < 0 || !s.keyed || s.index == index || s.last < 0 || s.jump >= 0 || (s.rose && t - s.roseAt <= cfgRiseMs)) return false;
+        int kind = meters == s.last ? GATE_OLD : (meters < s.last && meters <= cfgPassNear ? GATE_LEFT : 0);
         if (kind == 0) return false;
         s.gateIdx = index;
         s.gateM = meters;
@@ -409,7 +464,7 @@ public final class Near {
         boolean turnChanged = !s.keyed || s.index != index;
         boolean jumpPending = s.jump >= 0;
         s.jump = -1;
-        boolean riseRecent = s.rose && t - s.roseAt <= RISE_MS;
+        boolean riseRecent = s.rose && t - s.roseAt <= cfgRiseMs;
         // put-off: the new turn's first distance is the previous turn's last one (once per turn)
         if (newKey && turnChanged && !jumpPending && !riseRecent && s.last >= 0 && meters == s.last
                 && !(s.putOff && s.putOffIndex == index && s.putOffType == type)) {
@@ -421,16 +476,16 @@ public final class Near {
         // jump-hold: the same turn's distance jumps up and would be near on its own: the frame as before, once (a
         // jump to the far side goes out at once: far is right for it)
         if (!newKey && !jumpPending && s.last >= 0
-                && ((s.last <= PASS_NEAR && meters > s.last + PASS_RISE) || meters > s.last + NEW_TURN_JUMP)
+                && ((s.last <= cfgPassNear && meters > s.last + cfgPassRise) || meters > s.last + cfgNewJump)
                 && meters <= d) {
             s.jump = meters;
             return s.shown;
         }
         // another turn, a held jump taken or a jump: the hysteresis starts over
-        if (newKey || jumpPending || meters > s.last + NEW_TURN_JUMP) s.on[0] = false;
+        if (newKey || jumpPending || meters > s.last + cfgNewJump) s.on[0] = false;
         s.putOff = false;
         if (newKey || jumpPending || meters != s.last) {
-            s.rose = !newKey && (jumpPending || (s.last >= 0 && meters >= s.last + RISE_MIN));
+            s.rose = !newKey && (jumpPending || (s.last >= 0 && meters >= s.last + cfgRiseMin));
             if (s.rose) s.roseAt = t;
         }
         s.keyed = true;

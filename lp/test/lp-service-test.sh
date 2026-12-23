@@ -340,19 +340,19 @@ printf 'hud_aastep=0\nhud_aablank=0\nhud_aablank_wait3000=1\n' > "$T/data/nemesi
 check "preuninstall: the step switches cleared too (the blank's two as well) and /data/property files removed" bash -c "grep -q 'persist.gen5w.hud.aastep.off=\$' '$T/props' && grep -q 'persist.gen5w.hud.aablank.off=\$' '$T/props' && grep -q 'persist.gen5w.hud.aablank.ms=\$' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.aastep.off' ] && [ ! -e '$T/data/property/persist.gen5w.hud.rulec.off' ]"
 # 0.6.10 (h43): 10 core server flags -> H41_FLAG_PROPS (8 default-ON kill-switches + 2 opt-in hud_f2nul, hud_rfcomm)
 car h41f; post; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/nemesis/jmk-autoplay-hud"
-H41_OFF_PAIRS="hud_dipo_fb:persist.gen5w.hud.dipo.fb.off hud_dipo_c4:persist.gen5w.hud.dipo.c4.off hud_dipo_ur:persist.gen5w.hud.dipo.ur.off hud_dipo_au:persist.gen5w.hud.dipo.au.off hud_owner:persist.gen5w.hud.owner.off hud_restore:persist.gen5w.hud.restore.off hud_aastop:persist.gen5w.hud.aastop.off hud_wver:persist.gen5w.hud.wver.off"
+H41_OFF_PAIRS="hud_dipo_fb:persist.gen5w.hud.dipo.fb.off hud_dipo_c4:persist.gen5w.hud.dipo.c4.off hud_dipo_ur:persist.gen5w.hud.dipo.ur.off hud_dipo_au:persist.gen5w.hud.dipo.au.off hud_owner:persist.gen5w.hud.owner.off hud_restore:persist.gen5w.hud.restore.off hud_aastop:persist.gen5w.hud.aastop.off hud_wver:persist.gen5w.hud.wver.off hud_callkey:persist.gen5w.hud.callkey.off hud_aac:persist.gen5w.hud.aac.off"
 echo boot-H41-0 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
-check "h41 flags: absent -> all 10 properties stay empty (8 default-ON kill-switches and opt-in hud_f2nul/hud_rfcomm OFF)" bash -c "for p in persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off persist.gen5w.hud.rfcomm.on persist.gen5w.hud.wver.off; do grep -q \"^\$p=1\$\" '$T/props' && exit 1; done; exit 0"
-# set all 8 kill-switches=0 and opt-ins=0 in FLAGS
-printf 'hud_dipo_fb=0\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_f2nul=0\nhud_owner=0\nhud_restore=0\nhud_aastop=0\nhud_rfcomm=0\nhud_wver=0\n' > "$T/data/nemesis/jmk-updates/flags"
+check "h41 flags: absent -> all 12 properties stay empty (10 default-ON kill-switches and opt-in hud_f2nul/hud_rfcomm OFF)" bash -c "for p in persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off persist.gen5w.hud.rfcomm.on persist.gen5w.hud.wver.off persist.gen5w.hud.callkey.off persist.gen5w.hud.aac.off; do grep -q \"^\$p=1\$\" '$T/props' && exit 1; done; exit 0"
+# set all 10 kill-switches=0 and opt-ins=0 in FLAGS
+printf 'hud_dipo_fb=0\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_f2nul=0\nhud_owner=0\nhud_restore=0\nhud_aastop=0\nhud_rfcomm=0\nhud_wver=0\nhud_callkey=0\nhud_aac=0\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-H41-1 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 for pair in $H41_OFF_PAIRS; do
     fn=${pair%%:*}; pn=${pair#*:}
     check "h41 flags: $fn=0 -> $pn=1" bash -c "grep -qx '$pn=1' '$T/props' && [ -f '$T/data/property/$pn' ]"
 done
 check "h41 flags: hud_f2nul=0/hud_rfcomm=0 -> opt-in props stay empty" bash -c "! grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.f2nul.on' ] && ! grep -qx 'persist.gen5w.hud.rfcomm.on=1' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.rfcomm.on' ]"
-# set all 8 kill-switches=1 (clears *.off and removes /data/property) and opt-ins=1 (ON)
-printf 'hud_dipo_fb=1\nhud_dipo_c4=1\nhud_dipo_ur=1\nhud_dipo_au=1\nhud_f2nul=1\nhud_owner=1\nhud_restore=1\nhud_aastop=1\nhud_rfcomm=1\nhud_wver=1\n' > "$T/data/nemesis/jmk-updates/flags"
+# set all 10 kill-switches=1 (clears *.off and removes /data/property) and opt-ins=1 (ON)
+printf 'hud_dipo_fb=1\nhud_dipo_c4=1\nhud_dipo_ur=1\nhud_dipo_au=1\nhud_f2nul=1\nhud_owner=1\nhud_restore=1\nhud_aastop=1\nhud_rfcomm=1\nhud_wver=1\nhud_callkey=1\nhud_aac=1\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-H41-2 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 for pair in $H41_OFF_PAIRS; do
     fn=${pair%%:*}; pn=${pair#*:}
@@ -1076,6 +1076,30 @@ echo boot-PS3 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "audit #9: params-override still honored even when WORK/params is stale" \
     bash -c "grep -qx 'persist.gen5w.hud.slnear=420' '$T/props' && grep -qx 'persist.gen5w.hud.slv2.cfg=' '$T/props'"
 
+# 0.8.4 (Phase 3A): general guidance params (hud_blank_ms overrides flags; hud_ar_dist provides server default when user config is unset, user config wins when set)
+export PROFILE_LINE="profile=p1 parts=a b apps=HKMC_GPM,HKMC_DiPO libs=libautoreceiver_infobank.so knobs=log ar_dist via=stock"
+car pgen; post; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/local/tmp/jmk-autoplay-hud"
+printf '# jmk flags seq=2026122210\nhud_aablank_wait2000=1\n' > "$T/data/nemesis/jmk-updates/flags"
+printf '# jmk params seq=2026122210\nhud_blank_ms=1500\nhud_ar_dist=220\n' > "$T/data/nemesis/jmk-updates/params"
+echo boot-PG1 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "0.8.4 general guidance params: hud_blank_ms overrides flag and hud_ar_dist supplies server default" \
+    bash -c "grep -qx 'persist.gen5w.hud.aablank.ms=1500' '$T/props' && grep -qx 'persist.gen5w.hud.ar.dist=220' '$T/props'"
+printf 'ar_dist=180\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
+echo boot-PG2 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "0.8.4 general guidance params: user MAP config ar_dist wins over server hud_ar_dist default" \
+    bash -c "grep -qx 'persist.gen5w.hud.ar.dist=180' '$T/props'"
+printf '# jmk params seq=2026122210\nhud_rulec_cfg=120;40;3;45;4000\nhud_near_cfg=1100;60;120;35;25;12;600\nhud_turn_cfg=20;65;110;35;2000;60\n' > "$T/data/nemesis/jmk-updates/params"
+echo boot-PG3 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "0.8.4 general guidance params: hud_rulec_cfg, hud_near_cfg, hud_turn_cfg bridged to persist props" \
+    bash -c "grep -qx 'persist.gen5w.hud.rulec.cfg=120;40;3;45;4000' '$T/props' && grep -qx 'persist.gen5w.hud.near.cfg=1100;60;120;35;25;12;600' '$T/props' && grep -qx 'persist.gen5w.hud.turn.cfg=20;65;110;35;2000;60' '$T/props'"
+# Audit 12-22 #5: when both user config ar_dist and server param hud_ar_dist are removed, persist.gen5w.hud.ar.dist MUST be cleared (not left stale via knob_value return 1)
+: > "$T/data/local/tmp/jmk-autoplay-hud/config"
+printf '# jmk params seq=2026122210\n' > "$T/data/nemesis/jmk-updates/params"
+echo boot-PG4 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "audit 12-22 #5: clearing both config ar_dist and server hud_ar_dist clears persist.gen5w.hud.ar.dist" \
+    bash -c "grep -qx 'persist.gen5w.hud.ar.dist=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.ar.dist' ]"
+export PROFILE_LINE="profile=p1 parts=a b apps=HKMC_GPM,HKMC_DiPO libs=libautoreceiver_infobank.so knobs=log via=stock"
+
 # 0.8.3 audit #12: postinstall removes legacy porter.jar keep files while preserving keep/nport/
 car kpclean; mkdir -p "$T/data/nemesis/jmk-autoplay-hud/keep/nport"
 echo old > "$T/data/nemesis/jmk-autoplay-hud/keep/HKMC_GPM.key"
@@ -1086,18 +1110,19 @@ check "audit #12: postinstall deletes legacy keep/*.key and *.odex but preserves
     bash -c "[ ! -e '$T/data/nemesis/jmk-autoplay-hud/keep/HKMC_GPM.key' ] && [ ! -e '$T/data/nemesis/jmk-autoplay-hud/keep/HKMC_GPM.odex' ] && [ -s '$T/data/nemesis/jmk-autoplay-hud/keep/nport/HKMC_GPM.key' ]"
 
 # 0.8.3 audit #3: boot half-bridge recovery triggers repair_once when DiPO built bridge while peer failed
+CUR_SET=$(cat "$here/../package/tools/p/set")
 car bhalf; post
 mkdir -p "$T/data/nemesis/jmk-autoplay-hud"
-echo "HKMC_DiPO 0 HKMC_DiPO.bridge 1700000000 n 11111111111111111111111111111111 22222222222222222222222222222222 h52 p_bridge odex fam=base ctx=on key=aa fw=f eng=nport+11111111:22222222 deps=1234567890ab" > "$T/data/nemesis/jmk-autoplay-hud.ports"
-echo "Iap2ServerApp 10 Iap2ServerApp.bridge 1700000001 n 33333333333333333333333333333333 - h52 p_bridge odex fam=base ctx=on key=bb fw=f eng=- deps=-" >> "$T/data/nemesis/jmk-autoplay-hud.ports"
-echo "set=h52 app=Iap2ServerApp why=exit 10" > "$T/data/nemesis/jmk-autoplay-hud/bridge-off"
+echo "HKMC_DiPO 0 HKMC_DiPO.bridge 1700000000 n 11111111111111111111111111111111 22222222222222222222222222222222 $CUR_SET p_bridge odex fam=base ctx=on key=aa fw=f eng=nport+11111111:22222222 deps=1234567890ab" > "$T/data/nemesis/jmk-autoplay-hud.ports"
+echo "Iap2ServerApp 10 Iap2ServerApp.bridge 1700000001 n 33333333333333333333333333333333 - $CUR_SET p_bridge odex fam=base ctx=on key=bb fw=f eng=- deps=-" >> "$T/data/nemesis/jmk-autoplay-hud.ports"
+echo "set=$CUR_SET app=Iap2ServerApp why=exit 10" > "$T/data/nemesis/jmk-autoplay-hud/bridge-off"
 echo boot-BH1 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "audit #3 + round2 B4: boot half-bridge detected -> immediate repair (no jobmode) triggered once and marked done in bridge-half" \
     bash -c "grep -qx 'cause=bridge-half:HKMC_DiPO' '$T/data/nemesis/jmk-autoplay-hud/repair-last' && grep -q '^done boot-BH1 ' '$T/data/nemesis/jmk-autoplay-hud/bridge-half' && ! grep -q 'repair in NEMESIS.s job mode' '$T/data/nemesis/jmk-autoplay-hud.log'"
 
 # round3 #1: after Boot 1 repair closed bridge (DiPO/Iap2 now p_tbt in .ports) while bridge-off stays, Boot 2 and Boot 3 MUST NOT repair again or emit bridge-half-stopped
-echo "HKMC_DiPO 0 HKMC_DiPO.tbt 1700000010 n 11111111111111111111111111111111 22222222222222222222222222222222 h52 p_tbt odex fam=base ctx=on key=aa fw=f eng=nport+11111111:22222222 deps=1234567890ab" > "$T/data/nemesis/jmk-autoplay-hud.ports"
-echo "Iap2ServerApp 0 Iap2ServerApp.tbt 1700000011 n 33333333333333333333333333333333 44444444444444444444444444444444 h52 p_tbt odex fam=base ctx=on key=bb fw=f eng=nport+11111111:22222222 deps=1234567890ab" >> "$T/data/nemesis/jmk-autoplay-hud.ports"
+echo "HKMC_DiPO 0 HKMC_DiPO.tbt 1700000010 n 11111111111111111111111111111111 22222222222222222222222222222222 $CUR_SET p_tbt odex fam=base ctx=on key=aa fw=f eng=nport+11111111:22222222 deps=1234567890ab" > "$T/data/nemesis/jmk-autoplay-hud.ports"
+echo "Iap2ServerApp 0 Iap2ServerApp.tbt 1700000011 n 33333333333333333333333333333333 44444444444444444444444444444444 $CUR_SET p_tbt odex fam=base ctx=on key=bb fw=f eng=nport+11111111:22222222 deps=1234567890ab" >> "$T/data/nemesis/jmk-autoplay-hud.ports"
 : > "$T/data/nemesis/jmk-autoplay-hud.log"
 echo boot-BH2 > "$T/proc/sys/kernel/random/boot_id"; svc
 echo boot-BH3 > "$T/proc/sys/kernel/random/boot_id"; svc
@@ -1108,10 +1133,10 @@ check "round3 #1: after nport half-bridge repaired (p_tbt in .ports, bridge-off 
 car bhalftbl; post
 mkdir -p "$T/data/nemesis/jmk-autoplay-hud"
 rm -f "$T/data/nemesis/jmk-autoplay-hud.ports"
-echo "set=h52 app=PhoneProjection why=dexopt failed" > "$T/data/nemesis/jmk-autoplay-hud/bridge-off"
+echo "set=$CUR_SET app=PhoneProjection why=dexopt failed" > "$T/data/nemesis/jmk-autoplay-hud/bridge-off"
 echo boot-BHT1 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "round2 B4: all-table half-bridge (no .ports, bridge-off app=PhoneProjection) triggers immediate repair and marks done" \
-    bash -c "grep -qx 'cause=bridge-half:table' '$T/data/nemesis/jmk-autoplay-hud/repair-last' && grep -q '^done boot-BHT1 table:h52:PhoneProjection' '$T/data/nemesis/jmk-autoplay-hud/bridge-half'"
+    bash -c "grep -qx 'cause=bridge-half:table' '$T/data/nemesis/jmk-autoplay-hud/repair-last' && grep -q '^done boot-BHT1 table:$CUR_SET:PhoneProjection' '$T/data/nemesis/jmk-autoplay-hud/bridge-half'"
 : > "$T/data/nemesis/jmk-autoplay-hud.log"
 echo boot-BHT2 > "$T/proc/sys/kernel/random/boot_id"; svc
 echo boot-BHT3 > "$T/proc/sys/kernel/random/boot_id"; svc
@@ -1121,10 +1146,46 @@ check "round3 #1: all-table half-bridge after done -> Boot 2/3 do NOT re-repair 
 # round2 C: directory at flags path -> nport_off_check treats it as OFF (consistent with hud-step and HudAsk)
 car flgdir; post
 mkdir -p "$T/data/nemesis/jmk-updates/flags"
-echo "HKMC_GPM 0 HKMC_GPM 1700000000 n 11111111111111111111111111111111 22222222222222222222222222222222 h52 p_tbt odex fam=base ctx=on key=aa fw=f eng=nport+11111111:22222222 deps=1234567890ab" > "$T/data/nemesis/jmk-autoplay-hud.ports"
+echo "HKMC_GPM 0 HKMC_GPM 1700000000 n 11111111111111111111111111111111 22222222222222222222222222222222 $CUR_SET p_tbt odex fam=base ctx=on key=aa fw=f eng=nport+11111111:22222222 deps=1234567890ab" > "$T/data/nemesis/jmk-autoplay-hud.ports"
 echo boot-FD1 > "$T/proc/sys/kernel/random/boot_id"; svc
 rmdir "$T/data/nemesis/jmk-updates/flags" 2>/dev/null || true
 check "round2 C: directory flags triggers nport_off_check repair (consistent with hud-step/HudAsk)" \
     bash -c "grep -qx 'cause=nport-off:HKMC_GPM' '$T/data/nemesis/jmk-autoplay-hud/repair-last'"
+
+# Audit round2 #6: genuine stock stale deferred (not P) stays state=failed (boot-failed still fires!) with wait reason on both 1st and 2nd service start in same boot
+car stalewait; post
+export STALE_LINE="stale=HKMC_DiPO" STALE_RC=12 JMK_PARK_RC=0 JMK_PARK_WORD=d
+echo boot-SW1 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "audit round2 #6: genuine stock stale deferred (not P) keeps state=failed" test "$(st state)" = failed
+check "  repair_wait=1 exported on short status line (round3 #6)" test "$(st repair_wait)" = 1
+check "  reason names wait" bash -c "printf '%s\n' '$(st reason)' | grep -q 'the repair waits for'"
+check "  boot-failed report still sent for genuine stock stale" bash -c "grep -rq 'boot-failed' '$T/data/nemesis/jmk-autoplay-hud/outbox'"
+svc
+check "  2nd service start same boot keeps state=failed, repair_wait=1, and wait reason" bash -c "test '$(st state)' = failed && test '$(st repair_wait)' = 1 && printf '%s\n' '$(st reason)' | grep -q 'the repair waits for'"
+
+# Audit round2 #6: hud_bpopen-only stale (kind=bpopen) keeps state=active AND computes toggle/navi_pri/stockoff (so MAP keeps hud_on), on both 1st and 2nd start in same boot, without boot-failed
+car stalebp; post
+export PROFILE_LINE="profile=p1 parts=a b apps=HKMC_GPM,HKMC_DiPO,HKMC_Navi_ExSL libs=libautoreceiver_infobank.so knobs=log via=stock"
+npodex s r r; nplps
+export STALE_LINE="stale=HKMC_DiPO Iap2ServerApp kind=bpopen" STALE_RC=12 JMK_PARK_RC=0 JMK_PARK_WORD=d
+echo boot-SW2 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "audit round2 #6: kind=bpopen stale deferred (not P) keeps state=active" test "$(st state)" = active
+check "  toggle=ok, navi_pri=ok, stockoff=ok preserved so MAP never drops hud_on" test "$(st toggle)/$(st navi_pri)/$(st stockoff)" = ok/ok/ok
+check "  reason names wait" bash -c "printf '%s\n' '$(st reason)' | grep -q 'the repair waits for'"
+check "  no boot-failed report for kind=bpopen" bash -c "! grep -rq 'boot-failed' '$T/data/nemesis/jmk-autoplay-hud/outbox' 2>/dev/null"
+svc
+check "  2nd service start same boot keeps state=active, toggle=ok, and wait reason" bash -c "test '$(st state)' = active && test '$(st toggle)' = ok && printf '%s\n' '$(st reason)' | grep -q 'the repair waits for'"
+export STALE_LINE=stale=none STALE_RC=0 JMK_PARK_RC=0 JMK_PARK_WORD=p
+
+# hud_aalib40 turned on over an installed HUD: AutoPlay names the library alone, kind=bpopen: not in P = active and waiting, no boot-failed; in P (another boot) = one repair; then none = the count goes
+car stalelib; post
+npodex s r r; nplps
+export STALE_LINE="stale=libautoreceiver_infobank.so kind=bpopen" STALE_RC=12 JMK_PARK_RC=0 JMK_PARK_WORD=d
+echo boot-SL2 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "hud_aalib40: the stale library alone, not in P: state=active, toggle=ok, repair_wait=1, no boot-failed, no repair" bash -c "test '$(st state)/$(st toggle)/$(st repair_wait)' = active/ok/1 && ! grep -rq 'boot-failed' '$T/data/nemesis/jmk-autoplay-hud/outbox' 2>/dev/null && ! grep -q '^repair ' '$T/nem.log' 2>/dev/null"
+export JMK_PARK_WORD=p; echo boot-SL3 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "  the next boot in P: one repair of the add-on, still active" bash -c "test \"\$(grep -c '^repair jmk-autoplay-hud' '$T/nem.log')\" = 1 && test '$(st state)' = active"
+export STALE_LINE=stale=none STALE_RC=0; echo boot-SL4 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "  after the repair: active, the count gone, no boot-failed" bash -c "test '$(st state)' = active && [ ! -f '$T/data/nemesis/jmk-autoplay-hud/stale-asked' ] && ! grep -rq 'boot-failed' '$T/data/nemesis/jmk-autoplay-hud/outbox' 2>/dev/null"
 
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

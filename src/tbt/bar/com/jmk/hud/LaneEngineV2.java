@@ -16,7 +16,7 @@ public final class LaneEngineV2 {
     private LaneEngineV2() {
     }
 
-    /** Server-tunable parameter vector property (26 B <= KitKat 31 B). Format: 8 ints separated by ';'. */
+    /** Server-tunable parameter vector property (26 B <= KitKat 31 B). Format: 8..10 ints separated by ';'. */
     public static final String PROP_CFG = "persist.gen5w.hud.slv2.cfg";
     /** Opt-in live engine v2 switch (25 B <= 31 B; server flag hud_slv2, default OFF). */
     public static final String PROP_ON = "persist.gen5w.hud.slv2.on";
@@ -45,10 +45,27 @@ public final class LaneEngineV2 {
         public final int passTtc10;
         /** Minimum cost improvement to flip locked lane in a single frame (default 12). */
         public final int hystCost;
+        /**
+         * 3-tier grey dimming scope (0.8.4, optional 9th param; default 1):
+         *   0 = legacy opposite-side / U-turn only
+         *   1 = also dim non-straight turn-only lanes (e.g. premature same-side turn lane) on ttc-before / ttc-far
+         *   2 = mode 1 plus dim all non-cand lanes during Stage 2 maneuver selection
+         */
+        public final int greyMode;
+        /**
+         * Pocket/extra lane FSM handling (#59, 0.8.4, optional 10th param; default 1):
+         *   0 = legacy full FSM reset whenever lane count n changes
+         *   1 = preserve TTC lock-on & FSM state when road widens by 1 pocket lane (n == lastN + 1) on same maneuver
+         */
+        public final int pocketMode;
 
-        public static final Config DEFAULT = new Config(22, 35, 25, 15, 20, 30, 20, 12);
+        public static final Config DEFAULT = new Config(22, 35, 25, 15, 20, 30, 20, 12, 1, 1);
 
         public Config(int ttcTown10, int ttcHwy10, int tGapMax, int cShared, int cMargin, int passDistM, int passTtc10, int hystCost) {
+            this(ttcTown10, ttcHwy10, tGapMax, cShared, cMargin, passDistM, passTtc10, hystCost, 1, 1);
+        }
+
+        public Config(int ttcTown10, int ttcHwy10, int tGapMax, int cShared, int cMargin, int passDistM, int passTtc10, int hystCost, int greyMode, int pocketMode) {
             this.ttcTown10 = clamp(ttcTown10, 5, 80);
             this.ttcHwy10 = clamp(ttcHwy10, 10, 120);
             this.tGapMax = clamp(tGapMax, 5, 90);
@@ -57,6 +74,8 @@ public final class LaneEngineV2 {
             this.passDistM = clamp(passDistM, 10, 80);
             this.passTtc10 = clamp(passTtc10, 5, 60);
             this.hystCost = clamp(hystCost, 0, 60);
+            this.greyMode = clamp(greyMode, 0, 2);
+            this.pocketMode = clamp(pocketMode, 0, 1);
         }
 
         public static Config parse(String s) {
@@ -64,6 +83,8 @@ public final class LaneEngineV2 {
             String[] a = s.trim().split(";");
             if (a.length < 8) return DEFAULT;
             try {
+                int gm = a.length >= 9 ? Integer.parseInt(a[8].trim()) : 1;
+                int pm = a.length >= 10 ? Integer.parseInt(a[9].trim()) : 1;
                 return new Config(
                         Integer.parseInt(a[0].trim()),
                         Integer.parseInt(a[1].trim()),
@@ -72,7 +93,9 @@ public final class LaneEngineV2 {
                         Integer.parseInt(a[4].trim()),
                         Integer.parseInt(a[5].trim()),
                         Integer.parseInt(a[6].trim()),
-                        Integer.parseInt(a[7].trim()));
+                        Integer.parseInt(a[7].trim()),
+                        gm,
+                        pm);
             } catch (Throwable t) {
                 return DEFAULT;
             }
@@ -101,10 +124,25 @@ public final class LaneEngineV2 {
         }
     }
 
+    /** Pure geometric glyph bitmask of lane k (independent of blue/white/grey color). */
+    static int laneGlyphMask(byte[] f, int k) {
+        if (f == null || k < 0 || 19 + 3 * k + 2 >= f.length) return 0;
+        int st = f[3 + k] & 0xff;
+        int mask = 0;
+        for (int j = 0; j < 3; j++) {
+            int c = (st >> (2 * j)) & 3;
+            if (c == 0) continue;
+            int g = StockLanes.glyph(f[19 + 3 * k + j] & 0xff);
+            if (g != 0) mask |= 1 << g;
+        }
+        return mask;
+    }
+
     /** Per-path stateful session (one for live AA / Path B, one for Path A shadow). */
     public static final class Session {
         int state = ST_IDLE;
         int lastEv = -1, lastSd = -1, lastN = -1, lastBd = -1;
+        int lastFirstSig = -1, lastLastSig = -1;
         int lockedPick = 0, lockedArrows = 0, lockedCost = INF;
         int pendingPick = 0, pendingCount = 0;
         // d(bd - dm)/dt stability tracker
@@ -115,6 +153,7 @@ public final class LaneEngineV2 {
         public synchronized void reset() {
             state = ST_IDLE;
             lastEv = -1; lastSd = -1; lastN = -1; lastBd = -1;
+            lastFirstSig = -1; lastLastSig = -1;
             lockedPick = 0; lockedArrows = 0; lockedCost = INF;
             pendingPick = 0; pendingCount = 0;
             prevDiff = Integer.MIN_VALUE;
@@ -129,10 +168,52 @@ public final class LaneEngineV2 {
                 return new Out(new StockLanes.Rec(0, 0, 0, "v2/cur-none"), 0, INF, ST_IDLE);
             }
             int ev = cur[0], sd = cur[1];
-            // Detect new junction: maneuver changed, lane count changed, or distance jumped up > 40 m
-            if (ev != lastEv || sd != lastSd || n != lastN || (lastBd > 0 && bd > lastBd + 40)) {
+            boolean pocketOpened = false;
+            int pocketBit = 0;
+            // Detect new junction: maneuver changed, distance jumped up > 40 m, or lane count changed
+            // (#59 pocketMode: when road widens by 1 pocket lane on the same maneuver, preserve TTC lock-on & FSM state)
+            boolean distJump = lastBd > 0 && bd > lastBd + 40;
+            int firstSig = laneGlyphMask(f, 0);
+            int lastSig = laneGlyphMask(f, n - 1);
+            if (ev != lastEv || sd != lastSd || distJump) {
                 reset();
-                lastEv = ev; lastSd = sd; lastN = n;
+                lastEv = ev; lastSd = sd; lastN = n; lastFirstSig = firstSig; lastLastSig = lastSig;
+            } else if (n != lastN) {
+                if (c.pocketMode >= 1 && lastN > 0 && n == lastN + 1) {
+                    int all = (1 << n) - 1;
+                    // Audit 12-22 (pocket FSM direction): compare previous edge lanes (0 and n-1) against shifted positions
+                    // to distinguish left insertion (k=1 matches old k=0 & k=n-1 matches old last) vs right insertion (k=0 matches old k=0 & k=n-2 matches old last).
+                    int secondSig = n >= 2 ? laneGlyphMask(f, 1) : -1;
+                    int prevLastSig = n >= 2 ? laneGlyphMask(f, n - 2) : -1;
+                    boolean leftMatch = lastFirstSig >= 0 && secondSig == lastFirstSig && lastSig == lastLastSig && firstSig != lastFirstSig;
+                    boolean rightMatch = lastFirstSig >= 0 && firstSig == lastFirstSig && prevLastSig == lastLastSig && lastSig != lastLastSig;
+                    boolean insertedLeft;
+                    if (leftMatch && !rightMatch) insertedLeft = true;
+                    else if (rightMatch && !leftMatch) insertedLeft = false;
+                    else insertedLeft = !StockLanes.remains(f, 0, StockLanes.A_LEFT | StockLanes.A_UT);
+                    if (insertedLeft) {
+                        lockedPick = (lockedPick << 1) & all;
+                        if (sd == StockLanes.LEFT && !StockLanes.remains(f, 0, StockLanes.A_LEFT | StockLanes.A_UT)) {
+                            pocketOpened = true; pocketBit = 1;
+                        }
+                    } else {
+                        lockedPick &= all;
+                        if (sd == StockLanes.RIGHT && !StockLanes.remains(f, n - 1, StockLanes.A_RIGHT)) {
+                            pocketOpened = true; pocketBit = 1 << (n - 1);
+                        }
+                    }
+                    pendingPick = 0;
+                    pendingCount = 0;
+                    lastN = n;
+                    lastFirstSig = firstSig;
+                    lastLastSig = lastSig;
+                } else {
+                    reset();
+                    lastEv = ev; lastSd = sd; lastN = n; lastFirstSig = firstSig; lastLastSig = lastSig;
+                }
+            } else {
+                lastFirstSig = firstSig;
+                lastLastSig = lastSig;
             }
             // Track d(bd - dm)/dt stability
             if (bd > 0 && dm >= 0) {
@@ -183,7 +264,9 @@ public final class LaneEngineV2 {
             }
 
             // Hysteresis when switching from an already-locked pick during APPROACH / LOCKED
-            if (lockedPick != 0 && rawPick != lockedPick && (lockedPick & rawCand) == lockedPick) {
+            // (#59 pocketMode: if a dedicated turn pocket just opened on the maneuver side and is in rawPick, accept immediately)
+            boolean pocketImmediate = pocketOpened && (rawPick & pocketBit) != 0;
+            if (!pocketImmediate && lockedPick != 0 && rawPick != lockedPick && (lockedPick & rawCand) == lockedPick) {
                 int prevBest = laneSetMinCost(f, n, lockedPick, raw.rec.arrows, cur, next, gap, vMs, c);
                 boolean bigGain = raw.bestCost + c.hystCost <= prevBest;
                 if (!bigGain) {
@@ -387,7 +470,8 @@ public final class LaneEngineV2 {
                         return new Out(new StockLanes.Rec(0, 0, 0, "v2/ttc-before/" + kind + "-none"), elimMask, INF, ST_APPROACH);
                     }
                     int pick = 1 << StockLanes.end(straight, sd);
-                    return new Out(new StockLanes.Rec(straight, pick, StockLanes.A_ST, "v2/ttc-before/" + kind), elimMask, 10, ST_APPROACH);
+                    int effElim = cfg.greyMode >= 1 ? (elimMask | (all & ~straight)) : elimMask;
+                    return new Out(new StockLanes.Rec(straight, pick, StockLanes.A_ST, "v2/ttc-before/" + kind), effElim, 10, ST_APPROACH);
                 }
                 if (Math.abs(dt) > effWin) {
                     // Between window and before-turn: only proceed if topology confirms and close enough, else white
@@ -403,6 +487,8 @@ public final class LaneEngineV2 {
                         : Math.min(500.0, Math.max(150.0, vMs * 18.0));
                 if (bd > farLim && straight != 0) {
                     int pick = 1 << StockLanes.end(straight, sd);
+                    // Audit 12-22 (Opus D2): without 0x17e6 stock lane distance (dm < 0), do NOT grey out same-side turn lanes
+                    // because this frame may already belong to the upcoming turn rather than a preceding intersection.
                     return new Out(new StockLanes.Rec(straight, pick, StockLanes.A_ST, "v2/ttc-far/" + kind), elimMask, 10, ST_APPROACH);
                 }
             }
@@ -432,8 +518,9 @@ public final class LaneEngineV2 {
             return new Out(new StockLanes.Rec(left, pick, keep, "v2/elim/" + kind), elimMask, 20, ST_APPROACH);
         }
 
+        int stage2Elim = (cfg.greyMode >= 2 && cand != 0) ? (elimMask | (all & ~cand)) : elimMask;
         if (!narrow) {
-            return new Out(new StockLanes.Rec(cand, cand, usedArrows, "v2/" + usedKind), elimMask, 0, ST_LOCKED);
+            return new Out(new StockLanes.Rec(cand, cand, usedArrows, "v2/" + usedKind), stage2Elim, 0, ST_LOCKED);
         }
 
         int[] costs = new int[n];
@@ -453,7 +540,7 @@ public final class LaneEngineV2 {
             }
         }
         String why = "v2/" + usedKind + (pick != cand ? "/cost-narrow" : "/cost-all");
-        return new Out(new StockLanes.Rec(cand, pick, usedArrows, why), elimMask, minCost, ST_LOCKED);
+        return new Out(new StockLanes.Rec(cand, pick, usedArrows, why), stage2Elim, minCost, ST_LOCKED);
     }
 
     /** Stage 4: paint picked arrows blue (2), and optionally dim eliminated impossible lanes to grey (3). */

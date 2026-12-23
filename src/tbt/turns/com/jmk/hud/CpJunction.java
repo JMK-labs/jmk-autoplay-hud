@@ -76,6 +76,23 @@ public final class CpJunction {
 
     /** Minimum remaining distance (m) to open a new highway junction picture. */
     public static final int MIN_START_M = 30;
+    /** 0.8.4: signed server param hud_turn_cfg (26 B <= 31 B; 4th field = juncMinM 10..150) */
+    public static final String P_TURN_CFG = "persist.gen5w.hud.turn.cfg";
+
+    /** Runtime min-start distance from hud_turn_cfg (4th field, 10..150 m); default MIN_START_M (30). */
+    static int minStartM() {
+        try {
+            PropSource ps = propSource;
+            String raw = ps != null ? ps.get(P_TURN_CFG) : "";
+            if (raw == null || raw.length() == 0 || raw.length() > 64) return MIN_START_M;
+            String[] p = raw.trim().split(";");
+            if (p.length != 6) return MIN_START_M;
+            int v = Integer.parseInt(p[3].trim());
+            return v < 10 ? 10 : (v > 150 ? 150 : v);
+        } catch (Throwable ignored) {
+            return MIN_START_M;
+        }
+    }
     /** Maximum lanes supported in a CarPlay/cluster lane set. */
     public static final int MAX_LANES = 8;
 
@@ -524,7 +541,8 @@ public final class CpJunction {
             if (isOff()) return Selection.miss(WHY_OFF);
             if (routeState != ROUTE_ACTIVE) return Selection.miss(WHY_INACTIVE);
             if (!isSupportedType(maneuverType)) return Selection.miss(WHY_TYPE);
-            if (windowMeters < MIN_START_M || meters < MIN_START_M || meters > windowMeters) {
+            int minStart = minStartM();
+            if (windowMeters < minStart || meters < minStart || meters > windowMeters) {
                 return Selection.miss(WHY_DISTANCE);
             }
             if (lanes == null || lanes.length == 0) return Selection.miss(WHY_NOLANES);
@@ -749,9 +767,10 @@ public final class CpJunction {
             }
 
             int laneSig = laneSignature(lanes);
-            boolean near = meters >= 0 && meters < MIN_START_M;
+            int minStart = minStartM();
+            boolean near = meters >= 0 && meters < minStart;
             boolean linkOk = linkedLaneIndex <= 0 || linkedLaneIndex == laneSetIndex;
-            boolean withinWindow = meters >= 0 && windowMeters >= MIN_START_M && meters <= windowMeters;
+            boolean withinWindow = meters >= 0 && windowMeters >= minStart && meters <= windowMeters;
 
             if (shown && maneuverKey == shownKey) {
                 boolean setChanged = laneSetIndex != shownLaneSetIndex || laneSig != shownLaneSig;

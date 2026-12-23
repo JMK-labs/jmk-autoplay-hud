@@ -54,16 +54,36 @@ public final class Turns {
     static final int NEAR_TURN = 13, NEAR_EXIT_RIGHT = 17, NEAR_EXIT_LEFT = 18, NEAR_FORK = 25, NO_ICON = 8;
     /** the near roundabout of right-hand traffic (counter-clockwise; 33 is the clockwise one of left-hand traffic) */
     static final int NEAR_ROUND_CCW = 32;
+    /** 0.8.4: compiled default angle band thresholds (degrees) for angleFar / fallback; tunable via hud_turn_cfg (first 3 ints) */
+    static final int DEG_STR_DEFAULT = 22, DEG_SLIGHT_DEFAULT = 67, DEG_TURN_DEFAULT = 112;
+    private static volatile int degStr = DEG_STR_DEFAULT, degSlight = DEG_SLIGHT_DEFAULT, degTurn = DEG_TURN_DEFAULT;
+
+    static void applyTurnCfg(String raw) {
+        degStr = DEG_STR_DEFAULT; degSlight = DEG_SLIGHT_DEFAULT; degTurn = DEG_TURN_DEFAULT;
+        if (raw == null || raw.length() == 0 || raw.length() > 64) return;
+        String[] p = raw.trim().split(";");
+        if (p.length != 6) return;
+        try {
+            int s = Integer.parseInt(p[0].trim());
+            int sl = Integer.parseInt(p[1].trim());
+            int t = Integer.parseInt(p[2].trim());
+            if (s >= 5 && s <= 45 && sl >= 30 && sl <= 85 && t >= 80 && t <= 150 && s < sl && sl < t) {
+                degStr = s; degSlight = sl; degTurn = t;
+            }
+        } catch (NumberFormatException ignored) {
+            degStr = DEG_STR_DEFAULT; degSlight = DEG_SLIGHT_DEFAULT; degTurn = DEG_TURN_DEFAULT;
+        }
+    }
 
     /**
-     * 0.3.22: the far picture of a turn by the direction of its near layout (the angle rule of {@link #fallback}): up to 22 degrees straight (65), up to 67 slight 66 / 71 (right / left),
-     * up to 112 turn 67 / 70, past that sharp 68 / 69. e: the angle as -179..180 (right is +; the left side is negative).
+     * 0.3.22: the far picture of a turn by the direction of its near layout (the angle rule of {@link #fallback}): up to degStr (22) degrees straight (65),
+     * up to degSlight (67) slight 66 / 71 (right / left), up to degTurn (112) turn 67 / 70, past that sharp 68 / 69. e: the angle as -179..180 (right is +; the left side is negative).
      */
     static int angleFar(int e) {
         int d = Math.abs(e);
         if (d > 180) d = 360 - d;
-        if (d <= 22) return 65;
-        int sharp = d <= 67 ? 0 : d <= 112 ? 1 : 2;
+        if (d <= degStr) return 65;
+        int sharp = d <= degSlight ? 0 : d <= degTurn ? 1 : 2;
         return e < 0 ? 71 - sharp : 66 + sharp;
     }
 
@@ -265,8 +285,8 @@ public final class Turns {
             int deg = Math.abs(exit);
             if (deg > 180) deg = 360 - deg;
             if (deg >= 157) return side == 0 ? 72 : 73;
-            if (deg <= 22 && type != 1 && type != 2) return 65;
-            int sharp = deg <= 67 ? 0 : deg <= 112 ? 1 : 2;
+            if (deg <= degStr && type != 1 && type != 2) return 65;
+            int sharp = deg <= degSlight ? 0 : deg <= degTurn ? 1 : 2;
             return left ? 71 - sharp : 66 + sharp;
         }
         switch (type) {

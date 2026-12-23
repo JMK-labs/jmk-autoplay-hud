@@ -52,6 +52,10 @@ public final class HudList {
     static final String PROP_DIST2 = "persist.gen5w.hud.dist2.on";
     /** the keepalive: a frame is sent again at most once in this time (the owner's 2..3 s) */
     static final long KA_MS = 2500L;
+    /** 0.8.4: signed server param hud_turn_cfg (26 B <= 31 B; 5th field = f2KaMs 500..10000) */
+    static final String P_TURN_CFG = "persist.gen5w.hud.turn.cfg";
+    private static long kaCfgAt = -1;
+    private static long kaCfgMs = KA_MS;
     /** the switch is read again at most this often (TurnsOut.off's 3 s) */
     static final long PROP_MS = 3000L;
     /** the cluster service's coalescing window (ClusterService$NaviCluster.updateTPTurnListNew -> sendMessage(0x5a)) */
@@ -133,14 +137,33 @@ public final class HudList {
         }
     }
 
-    /** the keepalive (only when the switch is on): a frame is on the HUD and went out KA_MS or more ago */
+    /** the keepalive (only when the switch is on): a frame is on the HUD and went out kaMs() or more ago */
     private static boolean kaDue() {
         if (!showing || !on(0)) return false;
         if (phoneOff()) { offSeen(); return false; }
         long d = now() - sentAt;
-        if (d >= 0 && d < KA_MS) return false;
+        if (d >= 0 && d < kaMs()) return false;
         kaAsked = true;
         return true;
+    }
+
+    /** 0.8.4: keepalive interval (ms) from hud_turn_cfg (5th field, 500..10000); default KA_MS (2500). */
+    static long kaMs() {
+        long t = now();
+        if (kaCfgAt >= 0 && t - kaCfgAt >= 0 && t - kaCfgAt < PROP_MS) return kaCfgMs;
+        kaCfgAt = t;
+        kaCfgMs = KA_MS;
+        String raw = readProp(P_TURN_CFG);
+        if (raw.length() == 0 || raw.length() > 64) return kaCfgMs;
+        String[] p = raw.split(";");
+        if (p.length != 6) return kaCfgMs;
+        try {
+            long v = Long.parseLong(p[4].trim());
+            kaCfgMs = v < 500L ? 500L : (v > 10000L ? 10000L : v);
+        } catch (NumberFormatException ignored) {
+            kaCfgMs = KA_MS;
+        }
+        return kaCfgMs;
     }
 
     /** 0.7.1: the phone side is switched off (the HUD switch, or the stock navigation wins, PhoneGate): the keepalive never sends the phone's
@@ -253,7 +276,7 @@ public final class HudList {
             if (hudType < 64 || !showing || last == null || !on(0)) return null;
             if (phoneOff()) { offSeen(); return null; }
             long d = now() - sentAt;
-            if (d >= 0 && d < KA_MS) return null;
+            if (d >= 0 && d < kaMs()) return null;
             tickAsked = true;
             return last.clone();
         } catch (Throwable x) {
@@ -364,15 +387,11 @@ public final class HudList {
         return e != null ? e.now() : SystemClock.elapsedRealtime();
     }
 
-    /** switch i of KEYS, read at most every PROP_MS (SystemProperties by reflection; a failure is "off" for good) */
-    private static boolean on(int i) {
-        long t = now();
-        if (propAt[i] >= 0 && t - propAt[i] >= 0 && t - propAt[i] < PROP_MS) return propOn[i];
-        propAt[i] = t;
+    private static String readProp(String key) {
         String v = "";
         Env e = env;
         if (e != null) {
-            v = e.prop(KEYS[i]);
+            v = e.prop(key);
         } else if (!propFailed) {
             try {
                 Method m = propM;
@@ -380,13 +399,21 @@ public final class HudList {
                     m = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class);
                     propM = m;
                 }
-                Object r = m.invoke(null, KEYS[i], "");
+                Object r = m.invoke(null, key, "");
                 v = r == null ? "" : String.valueOf(r);
             } catch (Throwable x) {
                 propFailed = true;
             }
         }
-        v = v == null ? "" : v.trim();
+        return v == null ? "" : v.trim();
+    }
+
+    /** switch i of KEYS, read at most every PROP_MS (SystemProperties by reflection; a failure is "off" for good) */
+    private static boolean on(int i) {
+        long t = now();
+        if (propAt[i] >= 0 && t - propAt[i] >= 0 && t - propAt[i] < PROP_MS) return propOn[i];
+        propAt[i] = t;
+        String v = readProp(KEYS[i]);
         propOn[i] = "1".equals(v) || "true".equalsIgnoreCase(v);
         return propOn[i];
     }
@@ -412,6 +439,8 @@ public final class HudList {
             propOn[i] = false;
         }
         propFailed = false;
+        kaCfgAt = -1;
+        kaCfgMs = KA_MS;
         third = 0;
         thirdSent = 0;
         s3Sends = 0;

@@ -50,6 +50,7 @@ write_status() {   # write_status <state> <reason> [warn]
     conv=${conv#converter=}; conv=${conv%% *}
     {
         echo "ver=$VER"; echo "state=$1"; echo "set=$PROFILE"; echo "patched=$PATCHED"; echo "reason=$2"
+        if [ -n "$REPAIR_WAIT" ]; then echo "repair_wait=1"; else echo "repair_wait=0"; fi
         echo "knobs=$KNOBS"; echo "warn=$3"; echo "converter=${conv:-unknown}"; echo "vals=1"; echo "lhold=1"
         if [ "$1" = active ] && [ "$NAVI_PRI" = ok ]; then echo "navi_pri=ok"; else echo "navi_pri=no"; fi   # 6y: MAP shows its navi priority row only on ok
         if [ "$1" = active ] && [ "$STOCKOFF" = ok ]; then echo "stockoff=ok"; else echo "stockoff=no"; fi
@@ -400,9 +401,16 @@ repair_park() {   # 0 = P (park=p, exit 0); 1 = anything else: not P, or a gear 
     return 1
 }
 repair_once() {
-    local why=$1 b t0 t1 tr0 pid rc n secs busy last moved now c why2 said jobmode reqb nch0
+    local why=$1 b t0 t1 tr0 pid rc n secs busy last moved now c why2 said jobmode reqb nch0 rw_b rw_m
     b=$(boot_token)
-    if [ "$(cat "$STORE/repair-boot" 2>/dev/null)" = "$b" ]; then log "boot: the repair was asked in this boot already"; return 1; fi
+    if [ "$(cat "$STORE/repair-boot" 2>/dev/null)" = "$b" ]; then
+        if [ -f "$STORE/repair-wait" ]; then
+            read -r rw_b rw_m < "$STORE/repair-wait" 2>/dev/null
+            [ "$rw_b" = "$b" ] && [ -n "$rw_m" ] && REPAIR_WAIT=$rw_m
+        fi
+        log "boot: the repair was asked in this boot already"; return 1
+    fi
+    rm -f "$STORE/repair-wait"
     boot_token > "$STORE/repair-boot" 2>/dev/null || log "WARNING: the repair mark could not be written: a second repair in this boot is possible"
     mkdir -p "${REPAIR_RUN%/*}" 2>/dev/null; chmod 0700 "${REPAIR_RUN%/*}" 2>/dev/null
     t0=$(date +%s 2>/dev/null)
@@ -410,16 +418,17 @@ repair_once() {
         rm -f "$REPAIR_RUN.tmp"; log "WARNING: the repair-running mark could not be written: the repair waits for the next boot"; return 1
     fi
     if busy=$(repair_busy); then
-        rm -f "$REPAIR_RUN"; REPAIR_WAIT="busy: $busy"; log "boot: repair deferred to the next boot: $busy ($why)"
+        rm -f "$REPAIR_RUN"; REPAIR_WAIT="busy: $busy"; echo "$b $REPAIR_WAIT" > "$STORE/repair-wait" 2>/dev/null; log "boot: repair deferred to the next boot: $busy ($why)"
         report_line install "install: repair-deferred" "why=busy cause=$why what=$busy" "repair-deferred" || true; return 1
     fi
     if ! repair_park; then
-        rm -f "$REPAIR_RUN"; REPAIR_WAIT="P from the menu"; log "boot: repair deferred to the next boot: not in P, or the gear could not be read ($why)"
+        rm -f "$REPAIR_RUN"; REPAIR_WAIT="P from the menu"; echo "$b $REPAIR_WAIT" > "$STORE/repair-wait" 2>/dev/null; log "boot: repair deferred to the next boot: not in P, or the gear could not be read ($why)"
         report_line install "install: repair-deferred" "why=notp cause=$why" "repair-deferred" || true; return 1
     fi
+    rm -f "$STORE/repair-wait"
     repair_mark repairing "$why" "$b" "$t0" || log "WARNING: the repair mark could not say repairing (it still says checking)"
     if busy=$(repair_busy); then   # P can take seconds: busy once more AFTER our mark says repairing, right before the repair (AutoPlay the same: no gap between look and write)
-        rm -f "$REPAIR_RUN"; REPAIR_WAIT="busy: $busy"; log "boot: repair deferred to the next boot: $busy, seen after the P question ($why)"
+        rm -f "$REPAIR_RUN"; REPAIR_WAIT="busy: $busy"; echo "$b $REPAIR_WAIT" > "$STORE/repair-wait" 2>/dev/null; log "boot: repair deferred to the next boot: $busy, seen after the P question ($why)"
         report_line install "install: repair-deferred" "why=busy cause=$why what=$busy" "repair-deferred" || true; return 1
     fi
     log "boot: nemesis livepatch repair $ID ($why)"
@@ -523,7 +532,7 @@ stale_fixed() {
 }
 decide() {
     local prof rc a l apps libs miss= unm= t k st ts phr
-    STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=; LP_HEAD=; TARGETS=; TOGGLE=no
+    STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=; LP_HEAD=; TARGETS=; TOGGLE=no; REPAIR_WAIT=
     NAVI_PRI=no; STOCKOFF=no; SLANES=no
     LPST=$("$NEMESIS_BIN" livepatch status 2>/dev/null)
     local _rem=$LPST _nl='
@@ -579,11 +588,26 @@ decide() {
     # reinstall of the same version, so only `nemesis livepatch repair` (no cache) or a newer HUD version (a new tool md5 is a new cache key) rebuilds it. Judged once, at boot.
     st=$(sh "$PKG/tools/hud-step" stale 2>/dev/null); rc=$?
     if [ $rc -eq 12 ]; then
-        STATE=failed; REASON="mounted result is stale: ${st#stale=} is the stock file, not our build. Run nemesis livepatch repair $ID, or install a newer version"
-        [ "$DECIDE_REPAIR" = 1 ] && stale_repair "${st#stale=}"
-        return 0
+        local st_raw=${st#stale=} st_names st_bpopen=0
+        case "$st_raw" in
+            *" kind=bpopen") st_bpopen=1; st_names=${st_raw%" kind=bpopen"} ;;
+            *) st_names=$st_raw ;;
+        esac
+        if [ "$st_bpopen" = 1 ]; then
+            # Audit round2 #6: ONLY hud_bpopen-newly-stale bridge apps keep the already-mounted HUD active
+            # and fall through to compute TOGGLE / NAVI_PRI / STOCKOFF / SLANES (so MAP never drops hud_on,
+            # and a 2nd service start in the same boot stays active too).
+            STATE=active
+            REASON="bridge update waiting for repair: $st_names"
+            [ "$DECIDE_REPAIR" = 1 ] && stale_repair "$st_names"
+        else
+            STATE=failed; REASON="mounted result is stale: $st_names is the stock file, not our build. Run nemesis livepatch repair $ID, or install a newer version"
+            [ "$DECIDE_REPAIR" = 1 ] && stale_repair "$st_names"
+            return 0
+        fi
+    else
+        STATE=active; REASON=""
     fi
-    STATE=active; REASON=""
     phr=1; phone_reader_ok "$apps" && phr=0   # 6w / 6y: one judgement of the phone side for both lines
     [ $phr -eq 0 ] && TOGGLE=ok
     navi_pri_cap "$apps" $phr

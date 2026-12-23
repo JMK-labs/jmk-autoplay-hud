@@ -314,6 +314,17 @@ public final class BarTest {
         is("args: object copy keeps the other fields", i1.a == 5 && i1.z == 9);
         eq("args: the stock object keeps its bar", 30, i0.barGraphLevel);
 
+        // 0.8.4: hud_near_cfg runtime parameter tuning + malformed fallback
+        Near.applyNearCfg("1200;80;150;40;25;15;700");
+        boolean[] onCfg = new boolean[1];
+        eq("near_cfg: enters window at 350", 350, Near.window(onCfg, 350, 350));
+        eq("near_cfg: exit margin 80 holds 430 at 350", 350, Near.window(onCfg, 430, 350));
+        eq("near_cfg: above 350+80 exits", 431, Near.window(onCfg, 431, 350));
+        Near.applyNearCfg("bad;data");
+        onCfg[0] = true;
+        eq("near_cfg: malformed restores default exit margin 50", 401, Near.window(onCfg, 401, 350));
+        Near.nearCfgForget();
+
         System.out.println(bad == 0 ? "bar: all " + ok + " passed" : "bar: " + bad + " FAILED, " + ok + " passed");
         System.exit(bad == 0 ? 0 : 1);
     }

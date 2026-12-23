@@ -408,6 +408,17 @@ public final class CpJunctionTest {
         testRuntimeLatchReevalAndEpoch();
         testStockNaviGuard();
         testKillSwitchOff();
+        // 0.8.4 hud_turn_cfg 4th field (juncMinM) overrides MIN_START_M
+        CpJunction.setPropSource(new CpJunction.PropSource() {
+            public String get(String key) {
+                return CpJunction.P_TURN_CFG.equals(key) ? "22;67;112;60;2500;50" : "";
+            }
+        });
+        miss("turn_cfg juncMinM=60: 45 m rejected as WHY_DISTANCE", CpJunction.WHY_DISTANCE,
+                CpJunction.decide(1, 23, 3, 45, 350, -1, 1, new CpJunction.Lane[] { T(false), T(false), R(true) }));
+        hit("turn_cfg juncMinM=60: 65 m selected", 10193, 10194,
+                CpJunction.decide(1, 23, 3, 65, 350, -1, 1, new CpJunction.Lane[] { T(false), T(false), R(true) }));
+        CpJunction.setPropSource(null);
         System.out.println("cpjunction: " + ok + " ok, " + bad + " bad");
         System.exit(bad == 0 ? 0 : 1);
     }

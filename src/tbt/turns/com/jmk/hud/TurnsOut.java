@@ -70,6 +70,7 @@ public final class TurnsOut {
      * word switch on, the facility picture of Word.aaFacilityIcon replaces it (rule "facility", as TurnsOut.cpFar on CarPlay). Switch off: Turns.aaFar's number, as before.
      */
     public static int aaFar(int event, int side, int icon) {
+        syncTurnCfg();
         int r;
         try {
             r = Turns.aaFar(event, side, icon);
@@ -183,10 +184,39 @@ public final class TurnsOut {
      * the HUD list frame was not sent again for the new distance (sendHud's "same as last" test held it).
      */
     static final String P_KPDIST_ON = "persist.gen5w.hud.kpdist.on";
+    /** 0.8.4: signed server param hud_turn_cfg (26 B <= 31 B; first 3 ints feed Turns.applyTurnCfg) */
+    static final String P_TURN_CFG = "persist.gen5w.hud.turn.cfg";
     static final long PROP_MS = 3000L;
     private static volatile Method propM;
     private static volatile boolean propFailed;
     private static final java.util.HashMap<String, long[]> PROPS = new java.util.HashMap<String, long[]>();
+    private static long turnCfgAt = Long.MIN_VALUE;
+
+    static void syncTurnCfg() {
+        try {
+            long now = SystemClock.elapsedRealtime();
+            synchronized (PROPS) {
+                if (turnCfgAt != Long.MIN_VALUE && now - turnCfgAt >= 0 && now - turnCfgAt < PROP_MS) return;
+                turnCfgAt = now;
+            }
+            String v = "";
+            if (!propFailed) {
+                try {
+                    Method m = propM;
+                    if (m == null) {
+                        m = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class);
+                        propM = m;
+                    }
+                    Object r = m.invoke(null, P_TURN_CFG, "");
+                    v = r == null ? "" : String.valueOf(r).trim();
+                } catch (Throwable x) {
+                    propFailed = true;
+                }
+            }
+            Turns.applyTurnCfg(v);
+        } catch (Throwable ignored) {
+        }
+    }
 
     /** the switch's property is "1" / "true"; read at most every PROP_MS per name (an update comes a few times a second); no reading = on (the new rule) */
     static boolean off(String name) {
@@ -513,6 +543,7 @@ public final class TurnsOut {
      */
     public static int cpFar(Object u, Object id, Object c, int table, int icon) {
         if (PhoneGate.off()) return 0;   // 0.7.1 the HUD switch (6w): 0 = u.a sends no turn frame and nothing after it; the first off clears once
+        syncTurnCfg();
         try {
             int[] f = facts(u, id, c);
             cpFacts = f;

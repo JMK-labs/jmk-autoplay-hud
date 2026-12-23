@@ -50,7 +50,14 @@ public final class Out {
     /** next batch (rule C, the passed series): the shown series counts as passed when its last metres are at most this, or its projection from the time those metres first came
      *  is 0 m or less; then a new series' first update goes out at once (the same 50 m as Trig's jump rule: a rise from a few metres is the next maneuver). Switch: P_PASS_OFF */
     static final int PASS_NEAR = 50;
+    /** the longest gap between two updates counted at the speed of now (a phone silent through a stop must not count the stop at the speed after it) */
+    static final long PASS_GAP_MS = 5000L;
     static final String P_PASS_OFF = "persist.gen5w.hud.rulec.off";
+    /** 0.8.4: signed server param hud_rulec_cfg = "tolM;tolPct;aliveN;passNear;passGapMs" (27 B <= 31 B; empty = compiled defaults) */
+    static final String P_RULEC_CFG = "persist.gen5w.hud.rulec.cfg";
+    /** 0.8.4: signed server param hud_turn_cfg = "degStr;degSlight;degTurn;juncMinM;f2KaMs;nostepNear" (26 B <= 31 B; 6th field = Release nostepNear) */
+    static final String P_TURN_CFG = "persist.gen5w.hud.turn.cfg";
+    static final long FCLR_WINDOW_MS = 5000L;
     static final int SUM_EVERY = 500;
     static final int LOGS_MAX = 200, REJ_LOGS_MAX = 60;
     static final long LOG_WINDOW_MS = 300000L;
@@ -89,9 +96,61 @@ public final class Out {
     /** the maneuver (event and side) of the update being handled */
     private static int curKey = Integer.MIN_VALUE;
     private static boolean noSpeedLogged;
-    static int nRej, nLate, nPass;
-    /** the passed-series switch, read once per guidance (aaReset reads it again) */
-    private static boolean passRead, passOff;
+    static int nRej, nLate, nPass, nBack, nFclr;
+    /** 0.8.4: rule C runtime params loaded from P_RULEC_CFG once per guidance (clamped, offline defaults match constants above) */
+    private static int cfgTolM = TOL_M, cfgTolPct = TOL_PCT, cfgAliveN = ALIVE_N, cfgPassNear = PASS_NEAR;
+    private static long cfgPassGapMs = PASS_GAP_MS;
+    /** 0.8.4: false-clear tracking after Release.nostep() clears display: same maneuver resuming normally within FCLR_WINDOW_MS */
+    private static int fclrKey = Integer.MIN_VALUE;
+    private static long fclrAt = -1L;
+    /** the passed-series switch & rule C config, read once per guidance (aaReset reads them again) */
+    private static boolean passRead, passOff, cfgRead;
+
+    static int clampInt(int v, int lo, int hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    /** Parse hud_rulec_cfg ("tolM;tolPct;aliveN;passNear;passGapMs") into runtime fields; malformed/empty restores defaults. */
+    static void applyRuleCCfg(String raw) {
+        cfgRead = true;
+        cfgTolM = TOL_M; cfgTolPct = TOL_PCT; cfgAliveN = ALIVE_N; cfgPassNear = PASS_NEAR; cfgPassGapMs = PASS_GAP_MS;
+        if (raw == null || raw.length() == 0 || raw.length() > 64) return;
+        String[] p = raw.trim().split(";");
+        if (p.length != 5) return;
+        try {
+            int tm = Integer.parseInt(p[0].trim());
+            int tp = Integer.parseInt(p[1].trim());
+            int an = Integer.parseInt(p[2].trim());
+            int pn = Integer.parseInt(p[3].trim());
+            int pg = Integer.parseInt(p[4].trim());
+            cfgTolM = clampInt(tm, 30, 500);
+            cfgTolPct = clampInt(tp, 10, 200);
+            cfgAliveN = clampInt(an, 1, 10);
+            cfgPassNear = clampInt(pn, 10, 200);
+            cfgPassGapMs = clampInt(pg, 1000, 15000);
+        } catch (NumberFormatException ignored) {
+            cfgTolM = TOL_M; cfgTolPct = TOL_PCT; cfgAliveN = ALIVE_N; cfgPassNear = PASS_NEAR; cfgPassGapMs = PASS_GAP_MS;
+        }
+    }
+
+    /** Parse 6th field (nostepNear) of hud_turn_cfg ("degStr;degSlight;degTurn;juncMinM;f2KaMs;nostepNear"); default Release.NOSTEP_NEAR. */
+    static int parseNostepNear(String raw) {
+        if (raw == null || raw.length() == 0 || raw.length() > 64) return Release.NOSTEP_NEAR;
+        String[] p = raw.trim().split(";");
+        if (p.length != 6) return Release.NOSTEP_NEAR;
+        try {
+            int v = Integer.parseInt(p[5].trim());
+            return clampInt(v, 10, 200);
+        } catch (NumberFormatException ignored) {
+            return Release.NOSTEP_NEAR;
+        }
+    }
+
+    /** Release.nostep(): record that AA display was cleared so a same-maneuver normal continuation within FCLR_WINDOW_MS is counted in nFclr. */
+    static synchronized void noteNostepClear() {
+        fclrKey = (acc >= 0 && TR[acc].valid()) ? TR[acc].key : Integer.MIN_VALUE;
+        fclrAt = fclrKey != Integer.MIN_VALUE ? Trig.now() : -1L;
+    }
 
     /** the expected metres of a track now, and whether m fits it: [0] expected, [1] deviation, [2] tolerance */
     static long[] fit(Track tr, int m, long t, double v) {
@@ -99,22 +158,19 @@ public final class Out {
         double trav = v * dt / 1000.0;
         long exp = Math.round(tr.m - trav);
         long dev = Math.abs(m - exp);
-        long tol = Math.round(TOL_M + trav * TOL_PCT / 100.0);
+        long tol = Math.round(cfgTolM + trav * cfgTolPct / 100.0);
         return new long[] { exp, dev, tol };
     }
 
-    /** the longest gap between two updates counted at the speed of now (a phone silent through a stop must not count the stop at the speed after it) */
-    static final long PASS_GAP_MS = 5000L;
-
-    /** the passed-series projection of a track now: its metres minus the distance travelled since they first came (summed per update) and since its last update (at most PASS_GAP_MS) */
+    /** the passed-series projection of a track now: its metres minus the distance travelled since they first came (summed per update) and since its last update (at most cfgPassGapMs) */
     static long passProj(Track tr, long t, double v) {
-        return Math.round(tr.m - tr.trav - v * Math.min(PASS_GAP_MS, Math.max(0L, t - tr.t)) / 1000.0);
+        return Math.round(tr.m - tr.trav - v * Math.min(cfgPassGapMs, Math.max(0L, t - tr.t)) / 1000.0);
     }
 
     private static void take(Track tr, int key, int m, long t, double v) {
         if (tr.key != key || !tr.valid()) { tr.hits = 0; tr.waitHits = 0; tr.firstSeq = seqC; tr.lastSeq = seqC; }
         if (tr.key != key || !tr.valid() || tr.m != m) { tr.mt = t; tr.trav = 0; }
-        else tr.trav += v * Math.min(PASS_GAP_MS, Math.max(0L, t - tr.t)) / 1000.0;
+        else tr.trav += v * Math.min(cfgPassGapMs, Math.max(0L, t - tr.t)) / 1000.0;
         tr.key = key;
         tr.m = m;
         tr.t = t;
@@ -154,6 +210,7 @@ public final class Out {
      */
     static synchronized boolean decide(int key, int m, long t, int kmh) {
         seqC++;
+        ensureCfg();
         if (kmh < 0) {   // no speed reading: the rule is off (nothing guessed)
             if (!noSpeedLogged) { noSpeedLogged = true; log("Out: no speed reading, rule C off for now"); }
             clear();
@@ -180,9 +237,19 @@ public final class Out {
             if (f[1] <= f[2] && (f[1] < bestDev || (f[1] == bestDev && i == acc))) { best = i; bestDev = f[1]; bestFit = f; }
         }
         if (best == acc) {
+            if (fclrAt >= 0) {
+                long fdt = Trig.now() - fclrAt;
+                if (key == fclrKey && fdt >= 0 && fdt <= FCLR_WINDOW_MS && m <= a.m) nFclr++;
+                fclrAt = -1L;
+                fclrKey = Integer.MIN_VALUE;
+            }
             take(a, key, m, t, v);
             a.waitHits = 0;
             return true;
+        }
+        if (fclrAt >= 0 && (key != fclrKey || Trig.now() - fclrAt > FCLR_WINDOW_MS)) {
+            fclrAt = -1L;
+            fclrKey = Integer.MIN_VALUE;
         }
         if (best >= 0) {
             Track o = TR[best];
@@ -191,8 +258,8 @@ public final class Out {
             long[] now = fit(a, a.m, t, v);
             boolean pOn = !passOff();
             // next batch: a provisional series is not "coming", nor one whose projection from when its metres first came is 0 or less (a phone repeating them; review F / G)
-            boolean coming = a.lastSeq > o.firstSeq && a.lastSeq >= seqC - ALIVE_N && now[0] > 0 && !(pOn && (a.prov() || passProj(a, t, v) <= 0));
-            boolean both = o.lastSeq - o.prevSeq <= ALIVE_N;
+            boolean coming = a.lastSeq > o.firstSeq && a.lastSeq >= seqC - cfgAliveN && now[0] > 0 && !(pOn && (a.prov() || passProj(a, t, v) <= 0));
+            boolean both = o.lastSeq - o.prevSeq <= cfgAliveN;
             // 0.6.8 (h40): never switch back to a series whose own passed-series projection is 0 or less (prevents alternating every update when the phone repeats a passed turn's metres alongside the next turn)
             boolean oPassed = pOn && passProj(o, t, v) <= 0;
             if (o.hits >= 2 && !oPassed && (!coming || (both && m < now[0]))) {
@@ -203,6 +270,7 @@ public final class Out {
                     if (bpName != null) { carry = bpName; carryRaw = bpRaw; carryText = bpText; carryKey = key; }
                     acc = best;
                     o.waitHits = 0;
+                    nBack++;
                     rej("back", m, bestFit, kmh, 0);
                     return true;
                 }
@@ -228,7 +296,7 @@ public final class Out {
         // 0.6.9: guard against 10-20 ms dual-distance bursts firing provisional pass while a is still 16..50 m away (proj > 0).
         long proj = passProj(a, t, v);
         boolean burstNear = t - a.t >= 0 && t - a.t < 200L && a.m > 15 && proj > 0 && !a.prov();
-        if (!passOff() && !burstNear && (a.m <= PASS_NEAR || proj <= 0 || a.prov())) {
+        if (!passOff() && !burstNear && (a.m <= cfgPassNear || proj <= 0 || a.prov())) {
             n.pass = true;
             if (!a.prov()) { bpName = sentName; bpRaw = sentRaw; bpText = sentText; }   // the road name on the cluster before the provisional update (given back if the older series returns)
             acc = slot;
@@ -276,6 +344,9 @@ public final class Out {
         acc = -1;
         verdict = -1;
         passRead = false;
+        cfgRead = false;
+        cfgTolM = TOL_M; cfgTolPct = TOL_PCT; cfgAliveN = ALIVE_N; cfgPassNear = PASS_NEAR; cfgPassGapMs = PASS_GAP_MS;
+        fclrKey = Integer.MIN_VALUE; fclrAt = -1L;
         aaPending = null;
         carry = null;
         pendRaw = null;
@@ -294,9 +365,21 @@ public final class Out {
         line("EVT out-c res=" + res + " m=" + m + (f != null ? " exp=" + f[0] + " dev=" + f[1] + " tol=" + f[2] : "") + " kmh=" + kmh + " n=" + n);
     }
 
-    /** the passed-series switch (persist.gen5w.hud.rulec.off=1: rule C as before, the first update of a new series always waits) */
+    /** 0.8.4 (audit round2): load P_RULEC_CFG before the very first fit() check of a guidance session. */
+    private static void ensureCfg() {
+        if (!cfgRead) {
+            cfgRead = true;
+            applyRuleCCfg(prop(P_RULEC_CFG));
+        }
+    }
+
+    /** the passed-series switch (persist.gen5w.hud.rulec.off=1: rule C as before, the first update of a new series always waits) + 0.8.4 rule C params */
     private static boolean passOff() {
-        if (!passRead) { passRead = true; passOff = "1".equals(prop(P_PASS_OFF)); }
+        ensureCfg();
+        if (!passRead) {
+            passRead = true;
+            passOff = "1".equals(prop(P_PASS_OFF));
+        }
         return passOff;
     }
 
@@ -530,11 +613,11 @@ public final class Out {
 
     private static void sum(int p) {
         int[] c = CNT[p];
-        if (c[0] == 0 && c[4] == 0 && (p == 1 || (nRej == 0 && nLate == 0 && nPass == 0))) return;
+        if (c[0] == 0 && c[4] == 0 && (p == 1 || (nRej == 0 && nLate == 0 && nPass == 0 && nBack == 0 && nFclr == 0))) return;
         String s = "EVT out-sum proj=" + (p == 0 ? "aa" : "cp") + " frames=" + c[0] + " dir=" + c[1] + " hudpic=" + c[2] + " text=" + c[3] + " end=" + c[4]
-                + (p == 0 ? " rej=" + nRej + " late=" + nLate + " pass=" + nPass : " rej=0 late=0 pass=0");
+                + (p == 0 ? " rej=" + nRej + " late=" + nLate + " pass=" + nPass + " back=" + nBack + " fclr=" + nFclr : " rej=0 late=0 pass=0 back=0 fclr=0");
         for (int i = 0; i < c.length; i++) c[i] = 0;
-        if (p == 0) { nRej = 0; nLate = 0; nPass = 0; }
+        if (p == 0) { nRej = 0; nLate = 0; nPass = 0; nBack = 0; nFclr = 0; }
         line(s);
     }
 
@@ -643,6 +726,7 @@ public final class Out {
     /** the wait before the blank: 1 s by default; the HUD service writes the property from the server's preset flags (lp-settings.sh blank_ms) */
     static final long BLANK_MS_DEFAULT = 1000L, BLANK_MS_MAX = 10000L;
     private static long blankMs = BLANK_MS_DEFAULT;
+    private static int nostepNear = Release.NOSTEP_NEAR;
     private static String stepKey = "";
     private static int lastOrig = -1, lastP = -1, lastEv = -1, lastSide = -1;
     /** 0.6.9: separated main TBT slot (fresh 0x8006 step 0 and t2n orig step), independent of diagnostic/lane primaryIndex. */
@@ -860,6 +944,7 @@ public final class Out {
                     stepN36 = "1".equals(prop(P_STEP_N36));
                     blankOff = "1".equals(prop(P_BLANK_OFF));
                     blankMs = blankWait(prop(P_BLANK_MS));
+                    nostepNear = parseNostepNear(prop(P_TURN_CFG));
                 }
                 long nowStep = Trig.now();
                 int ev = lastEv >= 0 && nowStep - lastEvAt <= EV_FRESH_MS ? lastEv : -1;
@@ -985,6 +1070,16 @@ public final class Out {
     static long aaBlankMs() {
         synchronized (STEP_LOCK) {
             return blankMs;
+        }
+    }
+
+    /** 0.8.4: near-distance ceiling (m) for Release.nostep(), read from hud_turn_cfg (6th field) once per guidance; default Release.NOSTEP_NEAR (50). */
+    static int aaNostepNear() {
+        synchronized (STEP_LOCK) {
+            if (!stepRead) {
+                nostepNear = parseNostepNear(prop(P_TURN_CFG));
+            }
+            return nostepNear;
         }
     }
 
