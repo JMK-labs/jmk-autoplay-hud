@@ -133,7 +133,7 @@ FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '0.8.4'    # 0.8.4 (2026-12-22): LaneEngineV2 greyMode/pocketMode/D2/pocket-dir, general guidance server params (hud_rulec_cfg/hud_near_cfg/hud_turn_cfg/hud_blank_ms/hud_ar_*), EVT out-sum back/fclr, #61 callkey/aac kill-switches, LX2PE V040 infobank (krz3), audit #5/#8; set h53 / judge j46, AutoPlay floor 1.4.4.
+LP_VERSION = '0.8.5'    # 0.8.5 (2026-12-24): repair of 0.8.4: five table pieces made with another firmware's framework are gone, nport makes those files on the car (two new Navi rule files); nothing else. 0.8.4 (2026-12-22): LaneEngineV2 greyMode/pocketMode/D2/pocket-dir, general guidance server params (hud_rulec_cfg/hud_near_cfg/hud_turn_cfg/hud_blank_ms/hud_ar_*), EVT out-sum back/fclr, #61 callkey/aac kill-switches, LX2PE V040 infobank (krz3), audit #5/#8; set h53 / judge j46, AutoPlay floor 1.4.4.
 LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(\.\d+)?$')   # 0.3.20: a test build may carry a fourth number (0.3.19.1); a release has three
 
