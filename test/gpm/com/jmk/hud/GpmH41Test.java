@@ -355,6 +355,31 @@ public final class GpmH41Test {
         check("wrap active call blocks 0x10004", cm.sentCount == 1);
         fullSvc.btCallStatus = 0;
 
+        // audit D-09: the assistant is open: the stock's alone, on both sides of stepofspec 31
+        for (String spec : new String[] { "110", "19" }) {
+            P.put("ro.product.opt.stepofspec", spec);
+            fullSvc.gsaTerminated = false;
+            int o = orig.origCalls, sent = cm.sentCount;
+            nowNs += 5000000000L;
+            wrapped.onKeyForService(PhoneKey.ACTION_DOWN, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
+            nowNs += 100000000L;
+            wrapped.onKeyForService(PhoneKey.ACTION_UP, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
+            check("assistant open, spec " + spec + ": the stock gets both, we send nothing", orig.origCalls == o + 2 && cm.sentCount == sent);
+            nowNs += 5000000000L;
+            wrapped.onKeyForService(PhoneKey.ACTION_DOWN, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
+            fullSvc.gsaTerminated = true;   // the key closed it
+            nowNs += 100000000L;
+            wrapped.onKeyForService(PhoneKey.ACTION_UP, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
+            check("assistant closed between down and up, spec " + spec + ": no half tap", cm.sentCount == sent);
+            nowNs += 5000000000L;
+            wrapped.onKeyForService(PhoneKey.ACTION_DOWN, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
+            nowNs += 100000000L;
+            wrapped.onKeyForService(PhoneKey.ACTION_UP, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
+            check("assistant closed, spec " + spec + ": the next tap sends once, as before", cm.sentCount == sent + 1);
+            cm.sentCount = sent;
+        }
+        P.put("ro.product.opt.stepofspec", "110");
+
         // Off-switch bypasses wrapper gate (no 0x10004 sent, delegates to stock)
         P.put(PhoneKey.P_OFF, "1");
         int beforeOrig = orig.origCalls;

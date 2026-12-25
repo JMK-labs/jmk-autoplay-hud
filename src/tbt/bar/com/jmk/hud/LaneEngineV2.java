@@ -23,6 +23,19 @@ public final class LaneEngineV2 {
     /** Opt-in 3-tier grey dimming switch (27 B <= 31 B; server flag hud_slv2_grey, default OFF). */
     public static final String PROP_GREY = "persist.gen5w.hud.slv2.grey";
 
+    /**
+     * 0.8.5 (server flag hud_slpaint, ON as shipped; StockLanes sets it from its property): every picture is judged for itself. The stock sends one picture per junction (565,101 frames, 71 repeats),
+     * so a lane section that lies BEHIND the phone's turn is another junction's (white), and a choice made on another picture is no reason to keep a lane on this one. false = 0.8.4.
+     */
+    static volatile boolean perPicture = true;
+
+    /** the arrows of all lanes, whatever their colour: another value = another picture */
+    static int pictureSig(byte[] f, int n) {
+        int h = n;
+        for (int k = 0; k < n; k++) h = h * 31 + laneGlyphMask(f, k);
+        return h;
+    }
+
     static final int ST_IDLE = 0, ST_APPROACH = 1, ST_LOCKED = 2, ST_PASSING = 3, ST_CLEARED = 4;
     /** Sentinel high cost (never 0x7fffffff, which Android resource scanners treat as an R.* id). */
     static final int INF = 1000000;
@@ -142,7 +155,7 @@ public final class LaneEngineV2 {
     public static final class Session {
         int state = ST_IDLE;
         int lastEv = -1, lastSd = -1, lastN = -1, lastBd = -1;
-        int lastFirstSig = -1, lastLastSig = -1;
+        int lastFirstSig = -1, lastLastSig = -1, lastPic;
         int lockedPick = 0, lockedArrows = 0, lockedCost = INF;
         int pendingPick = 0, pendingCount = 0;
         // d(bd - dm)/dt stability tracker
@@ -212,9 +225,14 @@ public final class LaneEngineV2 {
                     lastEv = ev; lastSd = sd; lastN = n; lastFirstSig = firstSig; lastLastSig = lastSig;
                 }
             } else {
+                if (perPicture && pictureSig(f, n) != lastPic) {   // the next junction's picture for the same maneuver and as many lanes: its own choice
+                    reset();
+                    lastEv = ev; lastSd = sd; lastN = n;
+                }
                 lastFirstSig = firstSig;
                 lastLastSig = lastSig;
             }
+            lastPic = pictureSig(f, n);
             // Track d(bd - dm)/dt stability
             if (bd > 0 && dm >= 0) {
                 int diff = bd - dm;
@@ -472,6 +490,9 @@ public final class LaneEngineV2 {
                     int pick = 1 << StockLanes.end(straight, sd);
                     int effElim = cfg.greyMode >= 1 ? (elimMask | (all & ~straight)) : elimMask;
                     return new Out(new StockLanes.Rec(straight, pick, StockLanes.A_ST, "v2/ttc-before/" + kind), effElim, 10, ST_APPROACH);
+                }
+                if (perPicture && dt < -effWin) {   // the lanes are of a junction behind the turn: white, as v1's sectionAt; StockHold paints them when the turn is passed
+                    return new Out(new StockLanes.Rec(0, 0, 0, "v2/ttc-gap/" + kind + "-behind"), 0, INF, ST_APPROACH);
                 }
                 if (Math.abs(dt) > effWin) {
                     // Between window and before-turn: only proceed if topology confirms and close enough, else white

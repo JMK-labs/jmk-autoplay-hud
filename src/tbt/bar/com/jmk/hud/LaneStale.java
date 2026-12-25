@@ -80,6 +80,7 @@ public final class LaneStale {
     static synchronized void sent(int idx) {
         shown = true;
         shownIdx = idx;
+        shownMan = man;
         sentAt = now();
     }
 
@@ -89,8 +90,20 @@ public final class LaneStale {
         shownIdx = -1;
     }
 
+    /** 0.8.5: the maneuver index when the lanes on the cluster came (-1: before the first one) */
+    private static int shownMan = -1;
+    /**
+     * 0.8.5 (RawLanes, hud_cplanes): 1 = the phone says itself which lanes count and whether they are shown (0x5201 items 16 and 18): nothing here touches its lanes; 2 = it has said neither
+     * on this route: the lanes go with the maneuver they came under; 0 = switched off: the rule below, as before.
+     */
+    private static int phone;
+
+    static synchronized void phone(int mode) { phone = mode; }
+
     /** the route ended or is not "set": forget everything */
     static synchronized void reset() {
+        phone = 0;
+        shownMan = -1;
         shown = false;
         shownIdx = -1;
         man = -1;
@@ -106,6 +119,11 @@ public final class LaneStale {
                 old = man;
                 if (index < 0) return;
                 man = index;
+                if (phone == 1) return;
+                if (phone == 2) {
+                    if (shown && shownMan < 0) shownMan = index;
+                    if (old < 0 || !shown || shownMan == index) return;
+                } else
                 if (old < 0 || index <= old || !shown || shownIdx < 0 || shownIdx >= index) return;
                 Vals.L vl = Vals.l();
                 if (vl == null || !vl.stale) return;
@@ -130,8 +148,14 @@ public final class LaneStale {
             Vals.L vl = Vals.l();
             if (vl == null) return;
             synchronized (LaneStale.class) {
-                if (!shown || sentAt >= when - vl.lead || shownIdx >= index) return;   // a lane frame was sent since the change (or just before it, within the lead), or none is on the cluster
+                if (!shown || sentAt >= when - vl.lead || phone == 1 || (phone == 0 && shownIdx >= index)) return;   // a lane frame was sent since the change (or just before it, within the lead), or none is on the cluster
                 was = shownIdx;
+            }
+            // audit D-07: this comes a moment later on another thread: the HUD switch may be off, the stock navigation have the cluster, or Android Auto: then the lanes there are not ours
+            if (PhoneGate.offNoClear() || !MainOwner.canClear(MainOwner.ROLE_CP)) {
+                cleared();
+                log("cp lane: stale lanes of maneuver " + was + ": the cluster is not CarPlay's now, nothing cleared");
+                return;
             }
             boolean ok = clear();
             synchronized (LaneStale.class) {

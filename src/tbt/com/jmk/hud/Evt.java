@@ -149,6 +149,7 @@ public final class Evt {
                 rawLogged = false;
             }
             if (rest > 0) lanes(rest, app, "cp");
+            app = "?";   // the next session's app says its own name (hud_kkblue goes by it); not at a guidance end: whether the phone says it again for the next route is not known
         } catch (Throwable t) {
             err("evt", t);   // 0.3.8: never worth a failure, but counted (the capture trigger hook-error)
         }

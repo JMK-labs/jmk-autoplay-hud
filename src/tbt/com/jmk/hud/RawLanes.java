@@ -167,8 +167,167 @@ public final class RawLanes {
         else if (advanced && !replayed) notifyCurLane(v, false);
     }
 
+    // ------------------------------------------------------------------------------------------------ 0.8.5: the phone says how long its lanes live (hud_cplanes)
+    /**
+     * One switch (server flag hud_cplanes, ON as shipped; "1" = 0.8.4). The phone's route update (0x5201) says which lane set counts now (item 16) and whether lanes are shown now (item 18).
+     * Those two own the CarPlay lanes, nothing else:
+     *   shown = 0                    no lanes: what is on the cluster goes once, and no lane message is drawn, whatever its index (the phone passes a junction with 16 = 0, 18 = 0 and sends lane
+     *                                messages of index 0 meanwhile; 0.6.9 to 0.8.4 dropped the one that used to clear, and the passed junction's lanes stayed: 653 of 1,205 junctions longer than
+     *                                10 s, 12-23)
+     *   shown = 1, index v           the set v is drawn: the message of v that came just before this update, or the next one; another set on the cluster goes when v has not come yet
+     *   neither item ever            (no app seen in 100 cars) lanes are drawn as they come and go with the maneuver they came under (LaneStale); before the phone's first route update they wait for it
+     * A lane set's number is never compared with a maneuver's number: the two count different things (LaneStale did, and took away lanes the phone still showed, 45 times in 27 cars).
+     * A message that may not be drawn yet is kept, the newest of each index, without a time limit: the phone's word for that index brings it.
+     */
+    static final String P_OWN_OFF = "persist.gen5w.hud.cplanes.off";
+    /** tests: the property's value (null: SystemProperties) */
+    static String ownPropTest;
+    private static boolean ownRead, ownOn;
+    private static final int NONE = Integer.MIN_VALUE;
+    /** what the phone said last on this route (-1: not yet), its active route updates, the ones with a lane word */
+    private static int sayCur = -1, sayShow = -1, routes, words;
+    /** the lane set on the cluster, NONE: none of ours */
+    private static int onScreen = NONE;
+    private static Object lastMsg;
+    /** the thread that takes the lanes away now: only its decode is the empty frame */
+    private static volatile Thread clearing;
+    /** the number of lane words when the kept message came */
+    private static final int[] PEND_WORD = new int[PEND_MAX];
+
+    static synchronized boolean own() {
+        if (!ownRead) {
+            String v = ownPropTest;
+            if (v == null) {
+                try {
+                    v = String.valueOf(Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class).invoke(null, P_OWN_OFF, ""));
+                } catch (Throwable t) {
+                    v = "";
+                }
+            }
+            ownOn = !"1".equals(v.trim());
+            ownRead = true;
+        }
+        return ownOn;
+    }
+
+    private static boolean speaks() { return sayCur >= 0 || sayShow >= 0; }
+
+    /** may a lane message of index i be drawn now */
+    private static boolean mayDraw(int i) {
+        if (!speaks()) return routes > 0;
+        return sayShow != 0 && (i < 0 || sayCur < 0 || i == sayCur);
+    }
+
+    /** a message that may not be drawn now: the newest of its index is kept */
+    private static void keep(Object msg, int i) {
+        int slot = -1;
+        boolean again = false;
+        for (int s = 0; s < PEND_MAX && slot < 0; s++) if (PEND_MSG[s] != null && PEND_IDX[s] == i) { slot = s; again = true; }
+        for (int s = 0; s < PEND_MAX && slot < 0; s++) if (PEND_MSG[s] == null) slot = s;
+        if (slot < 0) {
+            slot = 0;
+            for (int s = 1; s < PEND_MAX; s++) if (PEND_AT[s] < PEND_AT[slot]) slot = s;
+            holdLog("expire", PEND_IDX[slot], sayCur, nowMs() - PEND_AT[slot]);
+        }
+        PEND_MSG[slot] = msg;
+        PEND_IDX[slot] = i;
+        PEND_AT[slot] = nowMs();
+        PEND_WORD[slot] = words;
+        if (!again) holdLog("held", i, sayCur, 0);   // the phone sends the same set every second
+    }
+
+    /** an active route update: items 16 and 18, -1 = not in it (the phone sends what changed) */
+    static void said(int cur, int show) {
+        Object m = null;
+        long age = 0;
+        int at = -1;
+        boolean gone = false, back = false;
+        synchronized (RawLanes.class) {
+            boolean before = speaks();
+            routes++;
+            int was = sayCur;
+            if (cur >= 0) sayCur = cur;
+            if (show >= 0) sayShow = show == 0 ? 0 : 1;
+            boolean first = !before && routes == 1;
+            int word = words;
+            if (cur >= 0 || show >= 0) words++;
+            Evt.laneEvent(7, speaks() ? 1 : 2, 0, false);   // at every update: a route reset of the stock side forgets it
+            if (sayShow == 0) {
+                gone = onScreen != NONE;
+                for (int s = 0; s < PEND_MAX; s++) {   // "none" ends what was kept before it, too: the next set to be shown is sent again before its word (a new route may count to the same number)
+                    if (PEND_MSG[s] == null || PEND_WORD[s] >= words) continue;
+                    holdLog("expire", PEND_IDX[s], sayCur, nowMs() - PEND_AT[s]);
+                    PEND_MSG[s] = null;
+                }
+            } else {
+                back = cur >= 0 && was >= 0 && cur < was;   // the sets are counted from the start again: a new route; only what came since the phone's last word is of it
+                for (int s = 0; s < PEND_MAX; s++) {
+                    if (PEND_MSG[s] == null) continue;
+                    int i = PEND_IDX[s];
+                    boolean of = !back || PEND_WORD[s] >= word;
+                    if (of && (speaks() ? (sayCur < 0 || i < 0 || i == sayCur) : first)) {
+                        m = PEND_MSG[s];
+                        at = i;
+                        age = nowMs() - PEND_AT[s];
+                        PEND_MSG[s] = null;
+                    } else if (!of || (sayCur >= 0 && i < sayCur)) {
+                        holdLog("expire", i, sayCur, nowMs() - PEND_AT[s]);
+                        PEND_MSG[s] = null;
+                    }
+                }
+                gone = m == null && onScreen != NONE && onScreen >= 0 && sayCur >= 0 && onScreen != sayCur;
+            }
+        }
+        if (back) notifyCurLane(sayCur, true);
+        if (gone) takeAway(sayShow == 0 ? "the phone shows no lanes now" : "the phone is at lanes " + sayCur + ", not here yet");
+        if (m == null) return;
+        try {
+            replaying = true;
+            Stock.applyLanes(m);
+            holdLog("replay", at, sayCur, age);
+        } catch (Throwable t) {
+            holdLog("expire", at, sayCur, age);
+            Evt.err("lane-replay", t);
+        } finally {
+            replaying = false;
+        }
+    }
+
+    /** the lanes on the cluster go, once, on the way every lane frame goes (applyLanes with no lane in it: Leafia's own books stay right) */
+    private static void takeAway(String why) {
+        Object m = lastMsg;
+        if (m == null) return;
+        int was = onScreen;
+        try {
+            clearing = Thread.currentThread();
+            Stock.applyLanes(m);
+            Log.i(TAG, "cp lane: lanes " + was + " taken away (" + why + ")");
+            holdLog("clear", was < 0 ? 0 : was, Math.max(0, sayCur), 0);
+        } catch (Throwable t) {
+            Evt.err("lane-clear", t);
+        } finally {
+            clearing = null;
+            onScreen = NONE;
+        }
+    }
+
+    /** tests: the lane set on the cluster, -1 none */
+    static synchronized int shownSet() { return onScreen == NONE ? -1 : Math.max(0, onScreen); }
+
+    /** the route is not active: its lanes go too */
+    private static void routeOver() {
+        if (own() && onScreen != NONE) takeAway("the route is not active");
+    }
+
     /** the guidance ended or the route is not set: nothing is kept */
     static synchronized void holdReset() {
+        sayCur = -1;
+        sayShow = -1;
+        routes = 0;
+        words = 0;
+        onScreen = NONE;
+        lastMsg = null;
+        ownRead = false;
         long now = nowMs();
         for (int s = 0; s < PEND_MAX; s++) {
             if (PEND_MSG[s] != null) {
@@ -383,10 +542,18 @@ public final class RawLanes {
             if (state != Integer.MIN_VALUE && state != 1) {
                 // Neon High + Carbon review fix: drop pending slots, cached lanes, Trig.curLane, Near.CP, and CpTurn.committed
                 // without calling CpNavBridge.onRouteReset() so CpJunction.shown remains intact for e/u.a clearJunction(ak) 65535 clear.
+                routeOver();   // 0.8.5
                 holdReset();
                 Evt.callNoArg("com.jmk.hud.Trig", "curReset");
                 Evt.callNoArg("com.jmk.hud.Near", "cpReset");
                 notifyCurLane(0, true);
+                return;
+            }
+            if (own()) {   // 0.8.5: the phone's two items decide (said); the numbers for the log lines first
+                if (laneCur >= 0) Evt.laneEvent(4, laneCur, 0, false);
+                if (laneCnt >= 0) Evt.laneEvent(5, laneCnt, 0, false);
+                if (laneShown >= 0) Evt.laneEvent(6, laneShown, 0, false);
+                said(laneCur, laneShown);
                 return;
             }
             if (laneCur >= 0) {
@@ -419,6 +586,11 @@ public final class RawLanes {
         int top = 0, items = 0, lanes = 0;
         String bad = null;
         la = false; lb = false;
+        if (clearing == Thread.currentThread()) {   // takeAway: the frame with no lane
+            lastHeld = false;
+            Evt.laneCleared();
+            return 0;
+        }
         try {
             Iap2NotiMsg.Iap2ObjGroup g = msg == null ? null : ((Iap2NotiMsg) msg).getItemGroup();
             if (g == null) {
@@ -456,6 +628,7 @@ public final class RawLanes {
             if (lanes > 0 && observe(lanes, rp)) {
                 lastHeld = true;
                 if (rp) replayHeld = true;
+                if (own()) { if (!rp) keep(msg, idx); } else
                 pend(msg, idx, Evt.curLane());   // 0.3.22 / 0.6.9: cache future maneuver lanes (8 slots), drop past ones
                 // 0.6.9: non-destructive hold/drop — return -1 so applyLanes exits without sending an empty 0xF1 clear frame
                 // and without touching CpNavBridge.lastLanes / CpJunction or LaneStale's active lane state.
@@ -468,6 +641,8 @@ public final class RawLanes {
             lastHeld = false;
             Log.i(TAG, "cp lanes: raw n=" + top + " items=" + items + " lanes=" + lanes + " layout=" + lay + (rp ? " sent again" : " sent"));
             if (!rp) Evt.raw(true, lay, null);
+            onScreen = lanes > 0 ? idx < 0 ? -1 : idx : NONE;
+            lastMsg = msg;
             if (lanes > 0) Evt.laneSent(idx);
             else Evt.laneCleared();
         } catch (Throwable t) {
@@ -498,7 +673,8 @@ public final class RawLanes {
                 if (nh == 0) hl.append('-');
             }
             long t = System.nanoTime() / 1000000L;
-            boolean far = Evt.holdFar(idx, cur), hold = far || (mismatch && Evt.holdOn());
+            boolean own = own();
+            boolean far = !own && Evt.holdFar(idx, cur), hold = own ? !again && !mayDraw(idx) : far || (mismatch && Evt.holdOn());
             if (again) return hold;   // played again: the lines and the counts of the first pass stand
             if (sig != lastSig || idx != lastIdx || cur != lastCur || cnt != lastCnt || shown != lastShown || t - lastLogAt >= 5000L) {
                 lastSig = sig; lastIdx = idx; lastCur = cur; lastCnt = cnt; lastShown = shown; lastLogAt = t;

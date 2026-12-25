@@ -98,6 +98,28 @@ hud_dirs_remove() {   # a real uninstall: run/, req/, the folder when only nothi
     rmdir "$HUD_DIR" 2>/dev/null
     return 0
 }
+md5_of() { set -- $(md5 "$1" 2>/dev/null); echo "$1"; }
+FW_TARGETS="/system/app/HKMC_GPM.odex /system/app/HKMC_DiPO.odex /system/app/Iap2ServerApp.odex /system/app/HKMC_Navi_ExSL.odex /system/app/PhoneProjection.odex /system/lib/libautoreceiver_infobank.so /system/lib/libCarPlayAudio.so /system/lib/libCarPlayCore.so /system/lib/libiap2session.so"
+# cache_fresh (batch audit 12-24 C2): NEMESIS keeps the outputs of a removed package in its cache (livepatch/cache/out/<stock md5>.<key>, 1.17.1 - 1.17.4) and gives them to an install of the same version without
+# running a step: no .ports line and no port record is written, and the server's switches, the canary and the stale look, which all go by those, did not see what is mounted. So an install that finds no record of ours
+# (the first one, or one after a removal), or an app that an install left undecided (STORE/no-answer), takes the kept outputs of our own stock files out of the cache before NEMESIS looks (the preinstall runs
+# first, pkg.c do_fresh_install): every step runs and writes its record. Only a cache: a file that is not there is made again (livepatch.c prepare: is_file first)
+cache_fresh() {
+    local d=$R/data/nemesis/livepatch/cache/out f=$R/data/local/tmp/$ID.stock.$$ t m x n=0 why=
+    for x in "$STORE/no-answer"/*; do [ ! -f "$x" ] || why="an app was left undecided"; done
+    [ -n "$why" ] || [ -s "$R/data/nemesis/$ID.ports" ] || why="no record of our ports"
+    [ -n "$why" ] || return 0
+    rm -rf "${R}/data/nemesis/livepatch/work/${ID:?}" 2>/dev/null   # what a stopped repair had finished: an install of the same version takes that over without a step as well
+    set -- "$d"/*; [ -f "$1" ] || return 0
+    for t in $FW_TARGETS; do
+        rm -f "${f:?}"; "$NEMESIS_BIN" livepatch stock "$t" "$f" > /dev/null 2>&1 && [ -s "$f" ] || continue
+        m=$(md5_of "$f"); [ ${#m} = 32 ] || continue
+        for x in "$d/$m".*; do [ -f "$x" ] && rm -f "${x:?}" 2>/dev/null && n=$((n + 1)); done
+    done
+    rm -f "${f:?}" 2>/dev/null
+    [ $n = 0 ] || log "cache: $n kept output(s) of our stock files taken out ($why): every step runs again"
+    return 0
+}
 store_remove() {   # 0.6.4 (uninstall parity): a real uninstall, after the service and the log reader stopped: everything of ours in STORE (evt/ day counters, guide, ring.*,
     # capture*, cap/, repair-boot, ...) and the .ports / .wanted lines; only the stopped list stays when an app could not be started again (release_stopped kept it). .log and .reported stay (outside.txt)
     local f n=0
@@ -107,6 +129,7 @@ store_remove() {   # 0.6.4 (uninstall parity): a real uninstall, after the servi
         rm -rf "$f" 2>/dev/null && n=$((n + 1))
     done
     rm -f "$R/data/nemesis/$ID.ports" "$R/data/nemesis/$ID.wanted" 2>/dev/null
+    rm -rf "$R/data/nemesis/$ID.ports".* 2>/dev/null   # its lock, and what a step left that was killed while it wrote
     rmdir "$STORE" 2>/dev/null
     if [ -d "$STORE" ]; then log "state: $n removed, the folder stays ($STORE)"; else log "state: $n removed, the folder is gone"; fi
     return 0
@@ -126,6 +149,8 @@ leftovers_clean() {
     for d in "$STORE/auto" "$STORE/build"; do [ -d "$d" ] && rm -rf "$d" && n=$((n + 1)) && log "leftover removed: $d/"; done
     # work folders of runs that ended (hud-step and the restore have finished before any postinstall)
     for d in "$R"/data/local/tmp/jmk-hud-step.* "$R"/data/local/tmp/$ID.restore.*; do [ -d "$d" ] && rm -rf "$d" && n=$((n + 1)) && log "leftover removed: $d/"; done
+    # what a killed step left of the port records' lock and of the files it was writing (audit D M1)
+    for d in "$R/data/nemesis/$ID.ports".* "$STORE"/bridge-off.[0-9]* "$STORE"/steps-refused.*; do [ -e "$d" ] && rm -rf "$d" && n=$((n + 1)) && log "leftover removed: $d"; done
     # the dalvik-cache entries the legacy HUD filled for its patched apks: unused when the app has its odex (the stock state; LivePatch mounts over the odex)
     for a in HKMC_GPM HKMC_DiPO Iap2ServerApp HKMC_Navi_ExSL PhoneProjection; do
         [ -f "$R/system/app/$a.odex" ] || continue
@@ -155,29 +180,72 @@ release_stopped() {
 # An UPDATE is `nemesis install --update`: NEMESIS runs the OLD version's preuninstall, removes it, and only then runs the new version's preinstall. The old preuninstall leaves this mark so the
 # new preinstall knows it is an update: a refusal there would leave NO version (the preflight, run by MAP before anything is removed, asked the same questions).
 UPDATE_MARK=$R/data/nemesis/$ID.update
-# is_update_cmd: the command that started this hook is `nemesis install --update` (the word --update in the parent's command line; works for an update FROM any older version).
-# /proc/<pid>/cmdline is NUL-separated: grep reads the file as it is (a shell's command substitution drops the NULs and glues the words together), and the word is found as a part of the text.
-is_update_cmd() {
-    local f
-    if [ -n "$R" ]; then f=$R/parent.cmdline; else f=/proc/$PPID/cmdline; fi
-    [ -r "$f" ] || return 1
-    grep -q -e '--update' "$f" 2>/dev/null
+# ---- hud_ev (PROCESS-FLOWS 6z.6; ships on, 0 or a damaged list = the old seconds): what happened decides, seconds are the last limit
+FLAG_READY=
+flag_ready() { [ -n "$FLAG_READY" ] || { [ -f "$PKG/tools/flag-off.sh" ] && . "$PKG/tools/flag-off.sh" && FLAG_READY=1; }; }   # the one reader of the switches (tools/flag-off.sh) is there
+ev_on() {
+    flag_ready || return 1
+    ! flag_is_off hud_ev
 }
-# fresh_update_mark: the mark the old preuninstall leaves ("<version> <epoch>") and it is not older than 15 minutes (a failed update's mark is not an update)
+# a process of this boot is told by its pid and its start time (field 22 of /proc/<pid>/stat, clock ticks since the boot): a pid that was given out again has another one
+proc_start() { local l; PST=; { read -r l < "$R/proc/$1/stat"; } 2>/dev/null || return 1; set -- ${l##*") "}; case "${20}" in ''|*[!0-9]*) return 1 ;; esac; PST=${20}; }   # PST
+proc_lives() { proc_start "$1" && [ "$PST" = "$2" ]; }   # proc_lives <pid> <start>
+# nem_job: the nemesis process whose hook this is, "<pid>.<start>" in NJOB (nemesis -> sh <hook>); 1 = not found
+nem_job() {
+    local p=$PPID l c n=0
+    NJOB=
+    while [ $n -lt 4 ]; do
+        case "$p" in ''|0|1|*[!0-9]*) return 1 ;; esac
+        { read -r l < "$R/proc/$p/stat"; } 2>/dev/null || return 1
+        c=${l#*"("}; c=${c%")"*}; set -- ${l##*") "}
+        if [ "$c" = nemesis ]; then case "${20}" in ''|*[!0-9]*) return 1 ;; esac; NJOB=$p.${20}; return 0; fi
+        p=$2; n=$((n + 1))
+    done
+    return 1
+}
+# update_mark_leave (the old version's preuninstall): "<version> <epoch>", as ever, and on a second line, which an older version's reader does not look at, the update itself: the NEMESIS process and the boot
+update_mark_leave() {
+    local b=
+    mkdir -p "${UPDATE_MARK%/*}" 2>/dev/null
+    { read -r b < "$R/proc/sys/kernel/random/boot_id"; } 2>/dev/null
+    { echo "$VER $(date +%s)"; [ -z "$b" ] || ! nem_job || echo "job=$NJOB boot=$b"; } > "$UPDATE_MARK" 2>/dev/null
+}
+# parent_args: NEMESIS's own arguments (/proc/<pid>/cmdline, NUL separated): POP = its argv[1], the one word it was started with (main.c: op = argv[1], on every route: the command line, the root daemon, a queue
+# job); PUPD = 1 when --update is one of the arguments. Only whole fields, never a word anywhere in the line: a zip in a folder named "uninstall", or with "--update" in its name, is still what its command says.
+parent_args() {
+    local a= n=0 f
+    POP=; PUPD=
+    if [ -n "$R" ]; then f=$R/parent.cmdline; else f=/proc/$PPID/cmdline; fi
+    [ -r "$f" ] || return 0
+    while IFS= read -r -d '' a || [ -n "$a" ]; do n=$((n + 1)); [ $n -ne 2 ] || POP=$a; [ $n -le 2 ] || [ "$a" != --update ] || PUPD=1; a=; done < "$f"
+}
+# is_update_cmd: the command that started this hook is `nemesis install --update` (works for an update FROM any older version)
+is_update_cmd() { parent_args; [ "$POP" = install ] && [ -n "$PUPD" ]; }
+# fresh_update_mark: the mark the old preuninstall leaves is this update's. Told by its second line: the same NEMESIS process of the same boot runs this hook (an update of an hour is one, a first
+# install a minute after a failed update is none). Without that line (an older version left it), or when our own process cannot be found: not older than 15 minutes, as before
 fresh_update_mark() {
-    local v t now
+    local v t now l2= b=
     [ -f "$UPDATE_MARK" ] || return 1
-    read -r v t < "$UPDATE_MARK" 2>/dev/null
+    { read -r v t; read -r l2; } < "$UPDATE_MARK" 2>/dev/null
+    case "$l2" in "job="*" boot="?*)
+        { read -r b < "$R/proc/sys/kernel/random/boot_id"; } 2>/dev/null
+        if ev_on && [ -n "$b" ] && nem_job; then
+            [ "$l2" = "job=$NJOB boot=$b" ] && return 0
+            log "update mark: another NEMESIS job's ($l2): not this one's (job=$NJOB)"; return 1
+        fi ;;
+    esac
     case "$t" in ''|*[!0-9]*) return 1 ;; esac
     now=$(date +%s)
     case "$now" in ''|*[!0-9]*) return 1 ;; esac
     [ $((now - t)) -ge 0 ] && [ $((now - t)) -le 900 ]
 }
-# real_uninstall: not the old package's uninstall step inside an update. The parent (nemesis) says "uninstall": real, whatever is staged; our package staged: an update; neither (or unreadable): real.
+# real_uninstall: NEMESIS runs the preuninstall for an update too, as the old version's step. Its argv[1] decides, the same rule as the menu, the Wi-Fi Driver and jmk-split: "install" = an update, "uninstall" and
+# "wipe" = a removal. Any other answer (NEMESIS is gone or not readable): a removal by mistake costs the records for good, the other way only leaves files, so the staged copy is asked: NEMESIS unpacks the new
+# version before it runs this step, so an update always has one naming this id. (Until 12-24 "uninstall" anywhere in the line was a removal, and a wipe after an update that was cut off passed for an update.)
 real_uninstall() {
-    local f st l
-    if [ -n "$R" ]; then f=$R/parent.cmdline; else f=/proc/$PPID/cmdline; fi
-    if [ -r "$f" ] && grep -q uninstall "$f" 2>/dev/null; then return 0; fi
+    local st l
+    parent_args
+    case "$POP" in install) return 1 ;; uninstall|wipe) return 0 ;; esac
     st=$R/data/local/tmp/nemesis/stage/$ID/NEMESIS.data
     if [ -f "$st" ]; then while IFS= read -r l || [ -n "$l" ]; do [ "$l" = "id=$ID" ] && return 1; done < "$st"; fi
     return 0

@@ -1,12 +1,12 @@
 #!/system/bin/sh
-# jmk-autoplay-hud (AGPL-3.0): the migration's first step (migrate.meta preflight). JMK Wireless AutoPlay must be installed and at least 1.0.0 (the first build that carries the patch set of this package: an older one does not know it, and hud-ask refuses).
-# Decided here, before the restore and the uninstall of a legacy HUD: NEMESIS would refuse the new HUD on the same rule (depends jmk-autoplay@>=1.0.0, exit 22), but only AFTER the old HUD was taken out.
+# jmk-autoplay-hud (AGPL-3.0): the migration's first step (migrate.meta preflight). JMK Wireless AutoPlay must be installed and at least FLOOR below (the first build that carries the patch set of this package: an older one does not know it, and hud-ask refuses).
+# Decided here, before the restore and the uninstall of a legacy HUD: NEMESIS would refuse the new HUD on the same rule (its depends line, exit 22), but only AFTER the old HUD was taken out.
 # 0.3.20: the questions the new package's own preinstall and its exec tool would refuse on are asked HERE too (scripts/lp-gates.sh): NEMESIS version,
 # LivePatch wrapper / safe mode, another projection package (exact ids), and `tools/hud-step unknown` (Wireless AutoPlay's hud-ask must ANSWER, and the codes must be known). After NEMESIS
 # removed the old add-on in an update a refusal there leaves NO add-on (preinstall) or fails the step (exit 26).
 # Reads the installed version from `nemesis pkg-list` (id|name|locked|types|package-version|...), else from the installed package's own NEMESIS.data. Writes nothing.
 # Exit 0 = go on; 1 = refused (the last line says why).
-FLOOR=1.4.4   # 0.8.4: AutoPlay 1.4.4 carries h53 / judge j46 (LX2PE V040 infobank + 0.8.4 packs + bp_none stale recovery).
+FLOOR=2.0.0   # next batch: AutoPlay 1.4.6 answers several questions in one VM and hands the stock facts on (hud-ask "# multi 1", "# facts 1"), waits for the repair after a firmware update (its 5f), and carries the canary's second chance.
 R=${JMK_HUD_TEST_ROOT:-}
 [ -n "$R" ] || export PATH=/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin
 [ -z "$JMK_LR_SHIMS" ] || . "$JMK_LR_SHIMS"
@@ -71,4 +71,4 @@ case "$legacy_below" in
 esac
 if [ $is_legacy = 1 ]; then GATE_NOTE="legacy HUD $JMK_LEGACY_VER installed: hud-ask is asked by the new preinstall after the restore"
 else GATE_NOTE=; gate_hud_unknown "$PWD/tools/hud-step" 1 || refuse; fi
-echo "preflight: jmk-autoplay $ver (1.3.1 or newer); ${GATE_NOTE:-gates ok}"; exit 0
+echo "preflight: jmk-autoplay $ver ($FLOOR or newer); ${GATE_NOTE:-gates ok}"; exit 0

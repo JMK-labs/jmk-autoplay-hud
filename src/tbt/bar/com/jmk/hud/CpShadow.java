@@ -26,6 +26,12 @@ import java.lang.reflect.Method;
  * Volatile RAM IPC props (written ONLY by DiPO while {@code slsh.on=1}, cleared on OFF or route end):
  * {@link #KEY_CPCUR} ({@code sys.jmk.hud.cpcur}, 17 B) and {@link #KEY_CPNEXT} ({@code sys.jmk.hud.cpnext}, 18 B).
  *
+ * <p>next batch: the app's lanes are read as three values from the finished frame: a lane with a blue arrow (2), with a white one and no blue (1), all grey
+ * (0). Its recommendation = the blue lanes, or, with no blue lane and at least one grey one, the white lanes ({@link #appRec}). The usable lanes are the
+ * lanes 1 and 2. Path A gives our calculation the picture with grey turned back to white ({@link #allWhite}): the app's grey is its answer. Every
+ * verdict line also carries the lanes counted apart ({@link #score}) and the branch of the calculation ({@link #branch}); only a recommended lane that
+ * the app marks 0 is "wrong".
+ *
  * <p>No location, GPS, or road names are ever logged or transmitted. Pure Java 7; nothing throws into callers.
  */
 public final class CpShadow {
@@ -35,7 +41,7 @@ public final class CpShadow {
     public static final String PROP_ON = "persist.gen5w.hud.slsh.on";
     /** Opt-in detailed offline replay log switch (26 B <= 31 B; server flag hud_slshadow_log, default OFF). */
     public static final String PROP_LOG = "persist.gen5w.hud.slsh.log";
-    /** Volatile RAM IPC: "1;<ms>;<app>;<ev>;<sd>;<bd>;<kmh>;<cpN>;<cpBlueMask>" (17 B <= 31 B). */
+    /** Volatile RAM IPC: "1;<ms>;<app>;<ev>;<sd>;<bd>;<kmh>;<cpN>;<the app's recommended lanes>;<its usable lanes>" (17 B <= 31 B; the last field next batch: absent = unknown). */
     public static final String KEY_CPCUR = "sys.jmk.hud.cpcur";
     /** Volatile RAM IPC: "1;<ms>;<nev>;<nsd>;<gapM>" (18 B <= 31 B). */
     public static final String KEY_CPNEXT = "sys.jmk.hud.cpnext";
@@ -117,9 +123,12 @@ public final class CpShadow {
     static final class CpState {
         final String app;
         final int ev, sd, bd, kmh, cpN, cpBlue;
+        /** the app's usable lanes, -1: not told */
+        final int cpUse;
         final long[] next; // {nev, nsd, gapM} or null
 
-        CpState(String app, int ev, int sd, int bd, int kmh, int cpN, int cpBlue, long[] next) {
+        CpState(String app, int ev, int sd, int bd, int kmh, int cpN, int cpBlue, int cpUse, long[] next) {
+            this.cpUse = cpUse;
             this.app = app; this.ev = ev; this.sd = sd; this.bd = bd; this.kmh = kmh; this.cpN = cpN; this.cpBlue = cpBlue; this.next = next;
         }
     }
@@ -216,6 +225,55 @@ public final class CpShadow {
         return m;
     }
 
+    /** The lanes the app calls usable (1 or 2): a drawn arrow that is not grey. */
+    static int usableMask(byte[] f, int n) {
+        int m = 0;
+        for (int k = 0; k < n; k++) {
+            int st = f[3 + k] & 0xff;
+            for (int j = 0; j < 3; j++) {
+                int c = (st >> (2 * j)) & 3;
+                if (c == 1 || c == 2) m |= 1 << k;
+            }
+        }
+        return m;
+    }
+
+    /** The app's recommendation: its blue lanes; no blue lane and at least one all-grey lane: its white lanes; else 0 (every lane the same: none). */
+    static int appRec(int blue, int usable, int n) {
+        return blue != 0 ? blue : usable != (1 << n) - 1 ? usable : 0;
+    }
+
+    /** A copy with every drawn arrow white: the grey ones too (what the stock navigation's picture would be, the app's answer taken out). */
+    static byte[] allWhite(byte[] f, int n) {
+        byte[] w = StockLanes.white(f);
+        for (int k = 0; k < n; k++) {
+            int st = w[3 + k] & 0xff;
+            for (int j = 0; j < 3; j++) if (((st >> (2 * j)) & 3) == 3) st = (st & ~(3 << (2 * j))) | (1 << (2 * j));
+            w[3 + k] = (byte) st;
+        }
+        return w;
+    }
+
+    /**
+     * One picture's lanes counted apart: "<usable>;<usable we make grey>;<not usable>;<not usable we leave white>;<1: we recommend a lane that is not usable>".
+     * pick = our blue lanes, grey = the lanes our calculation makes grey (a picked lane is never grey, LaneEngineV2.paintV2).
+     */
+    static String score(int n, int use, int pick, int grey) {
+        int all = (1 << n) - 1, not = all & ~use, g = grey & ~pick & all;
+        return Integer.bitCount(use) + ";" + Integer.bitCount(use & g) + ";" + Integer.bitCount(not) + ";" + Integer.bitCount(not & ~g & ~pick)
+                + ";" + ((pick & not) != 0 ? 1 : 0);
+    }
+
+    /** The calculation's branch as one short word: "v2/ttc-far/turn" -> ttc-far, "v2/turn/cost-narrow" -> cost-narrow, "turn/next-none" -> next-none, "uturn" -> all. */
+    static String branch(String why) {
+        String w = why == null ? "" : why.startsWith("v2/") ? why.substring(3) : why;
+        String[] a = w.split("/");
+        String b = a[0];
+        if (b.equals("turn") || b.equals("turn-any") || b.equals("straight") || b.equals("uturn") || b.equals("exit") || b.equals("fork")) b = a.length > 1 ? a[1] : "all";
+        else if (b.endsWith("-noside")) b = "noside";
+        return b.length() == 0 || b.length() > 16 ? "other" : b;
+    }
+
     /**
      * Compare our recommended lane bitmask against the CarPlay app's blue bitmask:
      * exact | wide | narrow | part | miss | none | nocmp.
@@ -298,7 +356,8 @@ public final class CpShadow {
             if (!isTargetApp(app) || frame == null || frame.length < StockLanes.FRAME_MIN) return;
             int n = frame[1] & 0xff;
             if (n <= 0 || n > StockLanes.MAX_LANES) return;
-            int cpBlue = extractBlueMask(frame, n);
+            int use = usableMask(frame, n);
+            int cpBlue = appRec(extractBlueMask(frame, n), use, n);
             if (cpBlue == 0) return;
             int[] cur = cpTypeToAa(curType);
             if (cur == null) return;
@@ -307,27 +366,27 @@ public final class CpShadow {
             int gap = nxAa != null && nextGap >= 0 ? nextGap : -1;
 
             long now = env.nowMs();
-            publishIpc(now, app, cur[0], cur[1], bd, kmh, n, cpBlue, nxAa, gap);
+            publishIpc(now, app, cur[0], cur[1], bd, kmh, n, cpBlue, use, nxAa, gap);
 
             int b = bucket(bd);
             if (!DEDUP_A.take(cur[0], cur[1], bd, b)) return;
 
-            byte[] white = StockLanes.white(frame);
+            byte[] white = allWhite(frame, n);
             StockLanes.Rec r1 = StockLanes.rule(white, n, cur, next, gap, bd,
                     StockLanes.NEAR_DEFAULT, StockLanes.NEARX_DEFAULT, StockLanes.FAR_DEFAULT, StockLanes.FARX_DEFAULT);
             LaneEngineV2.Out o2 = V2_A.eval(white, n, cur, next, gap, bd, kmh, -1, now, v2Cfg);
             String v1Res = classify(n, n, cpBlue, r1.pick);
             String v2Res = classify(n, n, cpBlue, o2.rec.pick);
 
-            emit("A", app, b, n, n, white, cur, bd, nxAa, gap, kmh, -1, cpBlue, r1, o2.rec, v1Res, v2Res);
+            emit("A", app, b, n, n, white, cur, bd, nxAa, gap, kmh, -1, cpBlue, use, r1, o2, v1Res, v2Res);
         } catch (Throwable ignored) {
         }
     }
 
-    private static synchronized void publishIpc(long now, String app, int ev, int sd, int bd, int kmh, int cpN, int cpBlue, int[] nxAa, int gap) {
+    private static synchronized void publishIpc(long now, String app, int ev, int sd, int bd, int kmh, int cpN, int cpBlue, int cpUse, int[] nxAa, int gap) {
         if (now <= 0) return;
         if (lastWriteAt != Long.MIN_VALUE && now >= lastWriteAt && now - lastWriteAt < MIN_WRITE_MS) return;
-        String curBody = app + ";" + ev + ";" + sd + ";" + bd + ";" + kmh + ";" + cpN + ";" + cpBlue;
+        String curBody = app + ";" + ev + ";" + sd + ";" + bd + ";" + kmh + ";" + cpN + ";" + cpBlue + ";" + cpUse;
         String nextBody = nxAa != null && gap >= 0 ? (nxAa[0] + ";" + nxAa[1] + ";" + gap) : "";
         if (curBody.equals(lastCurBody) && nextBody.equals(lastNextBody) && lastWriteAt != Long.MIN_VALUE && now - lastWriteAt < 3000L) {
             return;
@@ -358,6 +417,7 @@ public final class CpShadow {
             int kmh = Integer.parseInt(a[6]);
             int cpN = Integer.parseInt(a[7]);
             int cpBlue = Integer.parseInt(a[8]);
+            int cpUse = a.length > 9 ? Integer.parseInt(a[9]) : -1;
             long[] next = null;
             String nraw = env.getProp(KEY_CPNEXT);
             if (nraw != null && nraw.length() > 0 && nraw.length() <= 91) {
@@ -373,7 +433,7 @@ public final class CpShadow {
                     }
                 }
             }
-            return new CpState(app, ev, sd, bd, kmh, cpN, cpBlue, next);
+            return new CpState(app, ev, sd, bd, kmh, cpN, cpBlue, cpUse, next);
         } catch (Throwable t) {
             return null;
         }
@@ -415,24 +475,26 @@ public final class CpShadow {
             String v2Res = classify(cp.cpN, n, cp.cpBlue, o2.rec.pick);
 
             int[] nxArr = cp.next != null ? new int[] { (int) cp.next[0], (int) cp.next[1] } : null;
-            emit("B", cp.app, b, n, cp.cpN, white, cur, cp.bd, nxArr, gap, cp.kmh, dm, cp.cpBlue, r1, o2.rec, v1Res, v2Res);
+            emit("B", cp.app, b, n, cp.cpN, white, cur, cp.bd, nxArr, gap, cp.kmh, dm, cp.cpBlue, cp.cpUse, r1, o2, v1Res, v2Res);
         } catch (Throwable ignored) {
         }
     }
 
     private static void emit(String path, String app, int b, int n, int cpN, byte[] white, int[] cur, int bd,
-                             int[] nx, int gap, int kmh, int dm, int cpBlue, StockLanes.Rec r1, StockLanes.Rec r2,
+                             int[] nx, int gap, int kmh, int dm, int cpBlue, int cpUse, StockLanes.Rec r1, LaneEngineV2.Out o2,
                              String v1Res, String v2Res) {
-        env.log("SLSH: path=" + path + " eng=v1 app=" + app + " b=" + b + " r=" + v1Res);
-        env.log("SLSH: path=" + path + " eng=v2 app=" + app + " b=" + b + " r=" + v2Res);
+        StockLanes.Rec r2 = o2.rec;
+        boolean same = n == cpN && cpUse >= 0;   // the same lanes: they can be counted one by one (v1 makes no lane grey)
+        env.log("SLSH: path=" + path + " eng=v1 app=" + app + " b=" + b + " r=" + v1Res + (same ? " u=" + score(n, cpUse, r1.pick, 0) : "") + " br=" + branch(r1.why));
+        env.log("SLSH: path=" + path + " eng=v2 app=" + app + " b=" + b + " r=" + v2Res + (same ? " u=" + score(n, cpUse, r2.pick, o2.elimMask) : "") + " br=" + branch(r2.why));
         if (detailLog) {
             env.log("EVT sl-sh path=" + path + " app=" + app + " b=" + b
                     + " n=" + n + " cpn=" + cpN + " arrows=" + compactArrows(white, n)
                     + " cur=" + cur[0] + "/" + cur[1] + "/" + bd
                     + " next=" + (nx == null ? "none" : nx[0] + "/" + nx[1] + "/" + gap)
-                    + " kmh=" + kmh + " dm=" + dm + " cp=" + cpBlue
+                    + " kmh=" + kmh + " dm=" + dm + " cp=" + cpBlue + "/" + cpUse
                     + " v1=" + r1.pick + "/" + r1.why + " v2=" + r2.pick + "/" + r2.why
-                    + " r1=" + v1Res + " r2=" + v2Res);
+                    + " r1=" + v1Res + " r2=" + v2Res + " g=" + o2.elimMask);
         }
     }
 

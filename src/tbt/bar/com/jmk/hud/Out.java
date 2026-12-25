@@ -95,6 +95,209 @@ public final class Out {
     private static int verdict = -1;
     /** the maneuver (event and side) of the update being handled */
     private static int curKey = Integer.MIN_VALUE;
+    /**
+     * 0.8.5, one switch for the Android Auto turn and its metres (server flag hud_aapair, ON as shipped; "1" = 0.8.4): a turn waits for its own distance ({@link TurnWait}), a road name
+     * change (2) or straight on (14) does not pass Leafia's choice between two alternating maneuvers ({@link #aaIsCurrentMain}), a dropped update is not published ({@link #aaKeep}).
+     */
+    static final String P_PAIR_OFF = "persist.gen5w.hud.aapair.off";
+    private static volatile boolean pairRead, pairOff;
+    /** whose metres Leafia holds, whether the update waits, goes out with them or without */
+    private static final TurnWait WAIT = new TurnWait();
+    /** {@link #aaName} ran for the update being handled: it came from a turn message (a distance brings no road name) */
+    private static boolean turnMsg;
+    /** {@link #aaOwn} was asked in this update (the stock leaves Leafia's step out when its distance is below 0) */
+    private static boolean asked;
+    /** the update being handled is the limit's ({@link AaLimit}), on the manager's handler */
+    private static boolean limitNow, limitVoid;
+    /** the update being handled goes out without a distance ({@link #aaKeep}, {@link #aaDist}) */
+    private static boolean noDist;
+    private static AaLimit limit;
+    private static int waitCounted;
+    /** the departure (NextTurnEnum 1): the stock's manager sets its distance to -1 with it */
+    private static final int EV_DEPART = 1;
+    static int nWait;
+
+    static boolean pairOff() {
+        if (!pairRead) {
+            pairOff = "1".equals(prop(P_PAIR_OFF));
+            pairRead = true;
+        }
+        return pairOff;
+    }
+
+    /**
+     * Near.aa, before anything else: are the metres this turn's own? The phone tells a maneuver in two messages, the turn and then its distance (70 cars, 95,983 turns: each one had its own
+     * distance next, median 5 ms). Between the two the manager still holds the distance of the maneuver before; the frame made there was the new arrow with those metres, and it stayed when
+     * rule C then dropped the new distance (516 times in 111 of 177 cars, 12-23). {@link TurnWait} knows; false: Near gives Leafia no metres, and {@link #aaKeep} says what becomes of the update.
+     */
+    static synchronized boolean aaOwn(int event, int side, int meters) {
+        if (pairOff()) return true;
+        asked = true;
+        return ask(event * 16 + side, meters);
+    }
+
+    private static boolean ask(int key, int meters) {
+        curKey = key;
+        if (limitNow && WAIT.waiting() == 0) limitVoid = true;   // the wait ended (a reset on another thread) while its limit was on the way here: nothing goes out for it
+        return WAIT.update(key, turnMsg ? aaPending == null ? "" : aaPending : null, meters, limitNow);
+    }
+
+    /** the limit follows the owner: one for the wait there is, none without one; false: the wait there is can have none */
+    private static boolean limitFor(Object mgr) {
+        int w = WAIT.waiting();
+        if (limit != null && limit.wait == w) return true;
+        if (limit != null) limit.off();
+        limit = w != 0 ? AaLimit.begin(mgr, w) : null;
+        return w == 0 || limit != null;
+    }
+
+    /** the manager of the update being handled (kept weakly), for the road name at the arrival */
+    private static java.lang.ref.WeakReference<Object> mgrRef;
+
+    /**
+     * GpmNaviTBTManager.updateTBTInfo, after LeafiaTurn.standard (rule C has decided), on the manager's handler: false = neither Leafia's hint nor SlanesNext's records are written from this
+     * update: rule C dropped it, the turn waits, or the phone's guidance is not the one shown (the HUD switch, the stock navigation first).
+     */
+    public static boolean aaKeep(Object mgr) {
+        boolean off = false;
+        try {
+            off = !pairOff() && PhoneGate.offNoClear();   // before the lock, as aaGo
+        } catch (Throwable x) {
+            // as if on
+        }
+        try {
+            boolean alone = false;
+            int key;
+            synchronized (Out.class) {
+                if (mgr != null && (mgrRef == null || mgrRef.get() != mgr)) mgrRef = new java.lang.ref.WeakReference<Object>(mgr);
+                noDist = false;
+                boolean was = asked;
+                if (pairOff()) {
+                    turnMsg = asked = false;
+                    return true;
+                }
+                if (!was && mgr != null) {   // Leafia's step, and with it aaOwn, was left out: the stock's own distance is below 0, or Leafia has forgotten its turn (a release) and the phone goes on
+                    key = intField(mgr, "mEvent") * 16 + intField(mgr, "mTurnSide");
+                    java.lang.reflect.Field f = mgr.getClass().getDeclaredField("mChangedDistance");
+                    f.setAccessible(true);
+                    if (key >> 4 != EV_DEPART) ask(key, Math.round(Math.max(-1f, f.getFloat(mgr))));
+                    else {
+                        curKey = key;
+                        if (limitNow) limitVoid = true;   // (no turn waits for the departure)
+                        WAIT.without();   // no metres by nature
+                    }
+                }
+                turnMsg = asked = false;
+                if (limitVoid) {
+                    limitVoid = false;
+                    WAIT.end();
+                    limitFor(mgr);
+                    verdict = 0;
+                    return false;
+                }
+                if (curKey >> 4 != EV_DEPART) {
+                    int st = WAIT.settle(verdict != 0);
+                    if (st == TurnWait.WAIT && (limitNow || !limitFor(mgr))) {   // (the limit's update is the second in a row that rule C asks for: it lets it out)
+                        st = WAIT.cannot();
+                        if (st == TurnWait.GO) force(curKey);
+                    }
+                    if (st == TurnWait.WAIT) {
+                        if (WAIT.waiting() != waitCounted) nWait++;
+                        waitCounted = WAIT.waiting();
+                        verdict = 0;
+                    } else if (st == TurnWait.ALONE) {
+                        noDist = alone = true;
+                        verdict = -1;
+                        clear();   // rule C has no series of a turn without metres: its first distance is shown at once
+                        acc = -1;
+                    }
+                }
+                limitFor(mgr);
+                key = curKey;
+            }
+            if (alone) {
+                Near.aaAlone(key >> 4, key & 15);
+                java.lang.reflect.Field f = mgr.getClass().getDeclaredField("mChangedDistance");   // the later frames of this update (Leafia's hint, the HUD's distance) read the field
+                f.setAccessible(true);
+                f.setFloat(mgr, -1f);
+            }
+            synchronized (Out.class) { return verdict != 0 && !off; }
+        } catch (Throwable x) {
+            return true;
+        }
+    }
+
+    /** tests: a turn waits */
+    static synchronized boolean aaWaiting() { return WAIT.waiting() != 0; }
+
+    /** tests: the number of the wait now, 0 none */
+    static synchronized int aaWaitNo() { return WAIT.waiting(); }
+
+    private static int intField(Object o, String name) throws Exception {
+        java.lang.reflect.Field f = o.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.getInt(o);
+    }
+
+    /**
+     * The limit of one wait: on the manager's own handler (by name: this class is also compiled where there is no Android), so it stands in one row with the phone's messages. When the wait is still
+     * the same it hands the handler the message a distance would have made (3), at once and not as one more in the row: that update is the limit's and nobody else's.
+     */
+    private static final class AaLimit implements Runnable {
+        final int wait;
+        private final Object mgr, handler;
+
+        private AaLimit(Object mgr, Object handler, int wait) {
+            this.mgr = mgr;
+            this.handler = handler;
+            this.wait = wait;
+        }
+
+        static AaLimit begin(Object mgr, int wait) {
+            try {
+                java.lang.reflect.Field f = mgr.getClass().getDeclaredField("mClusterHandler");
+                f.setAccessible(true);
+                Object h = f.get(mgr);
+                AaLimit l = new AaLimit(mgr, h, wait);
+                return Boolean.TRUE.equals(h.getClass().getMethod("postDelayed", Runnable.class, long.class).invoke(h, l, TurnWait.LIMIT_MS)) ? l : null;
+            } catch (Throwable x) {
+                return null;
+            }
+        }
+
+        void off() {
+            try {
+                handler.getClass().getMethod("removeCallbacks", Runnable.class).invoke(handler, this);
+            } catch (Throwable x) {
+                // it finds another wait, or none
+            }
+        }
+
+        public void run() {
+            synchronized (Out.class) {
+                if (WAIT.waiting() != wait) return;
+                limitNow = true;
+            }
+            try {
+                Object m = handler.getClass().getMethod("obtainMessage", int.class, int.class, int.class).invoke(handler, 3, intField(mgr, "mEvent"), 0);
+                handler.getClass().getMethod("dispatchMessage", m.getClass()).invoke(handler, m);
+            } catch (Throwable x) {
+                // the phone's next message ends the wait
+            } finally {
+                synchronized (Out.class) { limitNow = limitVoid = false; }
+            }
+        }
+    }
+
+    /**
+     * updateTBTInfo, the turn frame's distance, its error value and its bar: a turn whose phone sends no distance goes out the way the stock sends one before its first distance (-1, -2, 0xfe),
+     * never with the metres of the maneuver before. No phone seen does it (12-23).
+     */
+    public static synchronized float aaDist(float d) { return noDist ? -1f : d; }
+
+    public static synchronized int aaDistErr(int e) { return noDist ? -2 : e; }
+
+    public static synchronized int aaDistBar(int b) { return noDist ? 0xfe : b; }
     private static boolean noSpeedLogged;
     static int nRej, nLate, nPass, nBack, nFclr;
     /** 0.8.4: rule C runtime params loaded from P_RULEC_CFG once per guidance (clamped, offline defaults match constants above) */
@@ -262,7 +465,10 @@ public final class Out {
             boolean both = o.lastSeq - o.prevSeq <= cfgAliveN;
             // 0.6.8 (h40): never switch back to a series whose own passed-series projection is 0 or less (prevents alternating every update when the phone repeats a passed turn's metres alongside the next turn)
             boolean oPassed = pOn && passProj(o, t, v) <= 0;
-            if (o.hits >= 2 && !oPassed && (!coming || (both && m < now[0]))) {
+            // 0.8.5 (hud_aapair): twice in a row, nothing of the shown one between: the phone is there now. Before, it took four updates, and a standing car, whose phone says little, kept the
+            // old arrow with its old metres up to 102 s once a turn no longer went out with the metres of the one before
+            boolean twice = !pairOff() && o.prevSeq > a.lastSeq;
+            if (o.hits >= 2 && (twice || (!oPassed && (!coming || (both && m < now[0]))))) {
                 boolean back = pOn && a.prov();
                 if (back) {
                     // the older series back after a provisional one (review: not counted late, nothing of it was dropped for the provisional one; the cluster gets back the
@@ -305,16 +511,54 @@ public final class Out {
             rej("pass", m, new long[] { proj, a.m, 0 }, kmh, 1);
             return true;
         }
+        // 0.8.5 (hud_aapair): a turn and its distance are one message in two pieces, so the first metres of another maneuver are no jump against the shown one's: it is shown at once. The metres of
+        // the same maneuver (one key and one road name) are compared as before; two maneuvers that keep coming by turns are both followed series from here on (above), and Leafia's own choice comes before all this.
+        if (!pairOff() && (a.key != key || otherName(key))) {
+            acc = slot;
+            n.waitHits = 0;
+            rej("pair", m, null, kmh, 1);
+            return true;
+        }
         n.waitHits = 1;
         nRej++;
         rej("reject", m, a.key == key ? fit(a, m, t, v) : null, kmh, 1);
         return false;
     }
 
+    /** the series the last update went into is the shown one from now on, whatever rule C said */
+    private static void force(int key) {
+        for (int i = 0; i < TR.length; i++) {
+            if (!TR[i].valid() || TR[i].key != key || TR[i].lastSeq != seqC) continue;
+            acc = i;
+            TR[i].waitHits = 0;
+            verdict = 1;
+        }
+    }
+
+    /** the turn told now has another road name than the one shown: another turn of the same kind (its name waits: it came with this update, or with the one that waited for the metres) */
+    private static boolean otherName(int key) {
+        String n = aaPending != null ? aaPending : carry != null && carryKey == key ? carry : null;
+        return n != null && !n.equals(sentName);
+    }
+
     /** GpmNaviTBTManager.updateTBTInfo, after LeafiaTurn.standard: false = this update is dropped as a whole (no road name, no turn frame, no HUD list, no HUD distance) */
     public static boolean aaGo() {
+        String n, raw, text;
+        int k;
+        boolean keep;
+        synchronized (Out.class) {
+            keep = !pairOff();   // read here: the clear below ends the guidance, and the switch is read again with the next one
+            n = aaPending != null ? aaPending : carryKey == curKey ? carry : null;
+            raw = aaPending != null ? pendRaw : carryRaw;
+            text = aaPending != null ? pendText : carryText;
+            k = curKey;
+        }
         boolean phoneOff = PhoneGate.off();   // 0.7.1 the HUD switch (6w): read outside the Out lock (its one clear runs releaseGuidance, which takes Leafia's locks)
-        return aaGo(phoneOff);
+        boolean go = aaGo(phoneOff);
+        synchronized (Out.class) {   // that clear forgets the road name of this very update: it waits with its maneuver as any dropped one's (0.8.5; the phone may not say it again)
+            if (phoneOff && keep && n != null && carry == null) { carry = n; carryRaw = raw; carryText = text; carryKey = k; }
+        }
+        return go;
     }
 
     /** aaGo with the HUD switch's answer: off drops the update as rule C's drop does (its road name waits with its maneuver) */
@@ -344,6 +588,14 @@ public final class Out {
         acc = -1;
         verdict = -1;
         passRead = false;
+        pairRead = false;
+        arrRead = false;
+        turnMsg = false;
+        asked = false;
+        noDist = false;
+        WAIT.end();
+        if (limit != null) limit.off();
+        limit = null;
         cfgRead = false;
         cfgTolM = TOL_M; cfgTolPct = TOL_PCT; cfgAliveN = ALIVE_N; cfgPassNear = PASS_NEAR; cfgPassGapMs = PASS_GAP_MS;
         fclrKey = Integer.MIN_VALUE; fclrAt = -1L;
@@ -396,19 +648,74 @@ public final class Out {
     /** GpmNaviTBTManager.updateTPCrossroadName (its whole body now): the joined text waits for the update's decision */
     public static synchronized void aaName(String text) {
         aaPending = text;
+        turnMsg = true;
+    }
+
+    /** 0.8.5 (server flag hud_aaarr, ON as shipped; "1" = 0.8.4): at the arrival the cluster gets the name the HUD has, not the road of the last turn */
+    static final String P_ARR_OFF = "persist.gen5w.hud.aaarr.off";
+    private static volatile boolean arrRead, arrOff;
+
+    /**
+     * The stock sends no road name with a destination (event 19) or an unknown event (0): its handler goes straight to the turn frame, and the cluster kept the last turn's road, with the
+     * word in front of it, beside the arrival flag (65 of 177 cars, 12-23). The first accepted update of such a maneuver, and any later one with another name, brings the name the manager
+     * holds now, the one sendHudList gives the HUD. An unreadable manager: nothing, as before.
+     */
+    private static void arrival() {
+        int ev, sd;
+        String sent;
+        synchronized (Out.class) {
+            ev = curKey >> 4;
+            sd = curKey & 15;
+            if (dropped || aaPending != null || (ev != 19 && ev != 0) || (carry != null && carryKey == curKey)) return;
+            if (!arrRead) {
+                arrOff = "1".equals(prop(P_ARR_OFF));
+                arrRead = true;
+            }
+            if (arrOff) return;
+            sent = sentName;
+        }
+        String road;
+        try {
+            Object m;
+            synchronized (Out.class) { m = mgrRef == null ? null : mgrRef.get(); }
+            if (m == null) return;
+            java.lang.reflect.Field f = m.getClass().getDeclaredField("mRoad");
+            f.setAccessible(true);
+            Object v = f.get(m);
+            road = v == null ? "" : String.valueOf(v);
+        } catch (Throwable x) {
+            return;
+        }
+        String text = Word.aa(ev, sd, road);
+        if (text == null || text.equals(sent)) return;   // the text the cluster has, word and all: the same road as the last turn's still loses that turn's word
+        synchronized (Out.class) { aaPending = text; }
     }
 
     /** GpmNaviTBTManager.updateTBTInfo, after an accepted decision: the waiting road name goes to the cluster first (the stock order: name, turn frame, HUD list, HUD distance) */
     public static void aaNameSend(Object cluster) {
+        try {
+            arrival();
+        } catch (Throwable x) {
+            Trig.err("out-arrive", x);
+        }
         String s;
+        boolean off;
         synchronized (Out.class) {
             s = aaPending;
             if (dropped) return;
+            off = noDist;
             String raw = pendRaw, txt = pendText;
             aaPending = null;
             if (s == null && carry != null && carryKey == curKey) { s = carry; raw = carryRaw; txt = carryText; }
             carry = null;   // a name of its own replaces the waiting one; an update of another maneuver drops it
             if (s != null) { clRaw = raw; clText = txt; sentName = s; sentRaw = raw; sentText = txt; }   // the HUD list frame of this update gets the text of the name that went out
+        }
+        if (off && cluster instanceof NavigationCluster) {
+            try {   // the HUD's own number: the manager sends none for a turn without metres, and the old one would stay: off, as the stock's clearHudExtras
+                ((NavigationCluster) cluster).updateTBTSubInfo2C(0, 0, 0, 0, 0, 0, 0, 0, 0);
+            } catch (Throwable x) {
+                Trig.err("out-nodist", x);
+            }
         }
         if (s == null || !(cluster instanceof NavigationCluster)) return;
         try {
@@ -436,6 +743,11 @@ public final class Out {
         clRaw = raw;
         clText = text;
         return text;
+    }
+
+    /** Word.cp of an update that waits (Near.cpWait): the text the cluster shows now (it gets it once more), the new name when nothing was sent yet */
+    static synchronized String cpNameKept(String name) {
+        return clText != null ? clText : name;
     }
 
     /** sendHud / sendHudList: the road text of the HUD list frame: the cluster's text of the same name (one text for both units), else the name as it came */
@@ -615,9 +927,9 @@ public final class Out {
         int[] c = CNT[p];
         if (c[0] == 0 && c[4] == 0 && (p == 1 || (nRej == 0 && nLate == 0 && nPass == 0 && nBack == 0 && nFclr == 0))) return;
         String s = "EVT out-sum proj=" + (p == 0 ? "aa" : "cp") + " frames=" + c[0] + " dir=" + c[1] + " hudpic=" + c[2] + " text=" + c[3] + " end=" + c[4]
-                + (p == 0 ? " rej=" + nRej + " late=" + nLate + " pass=" + nPass + " back=" + nBack + " fclr=" + nFclr : " rej=0 late=0 pass=0 back=0 fclr=0");
+                + (p == 0 ? " rej=" + nRej + " late=" + nLate + " pass=" + nPass + " back=" + nBack + " fclr=" + nFclr + " wait=" + nWait : " rej=0 late=0 pass=0 back=0 fclr=0");
         for (int i = 0; i < c.length; i++) c[i] = 0;
-        if (p == 0) { nRej = 0; nLate = 0; nPass = 0; nBack = 0; nFclr = 0; }
+        if (p == 0) { nRej = 0; nLate = 0; nPass = 0; nBack = 0; nFclr = 0; nWait = 0; }
         line(s);
     }
 
@@ -636,8 +948,10 @@ public final class Out {
     /** the left / right class of a near layout (display under 64 and its direction in degrees) */
     static int nearClass(int display, float dir) {
         switch (display) {
-            case 17: case 43: case 45: return RIGHT;
-            case 18: case 44: case 46: return LEFT;
+            case 17: return RIGHT;
+            case 18: return LEFT;
+            // 43..46 name the side the overpass / underpass is on; the way the car goes is their direction, as for the turn point (0.8.5: before, every beside-road picture was counted as a miss)
+            case 43: case 44: case 45: case 46:
             case 13: case 25: case 33: {
                 float a = ((dir % 360f) + 360f) % 360f;
                 if (a > 5f && a < 175f) return RIGHT;
@@ -861,9 +1175,16 @@ public final class Out {
         return step0 == 2 && stepOrig > 0 && !(stepOrig == 36 && n36) && nativeMatchesStep(stepOrig, ev, side);
     }
 
-    /** True when legacy (ev, side) matches the current fresh 0x8006 main TBT slot (step 0, or steps=[2, X] t2n). */
+    /**
+     * True when legacy (ev, side) matches the current fresh 0x8006 main TBT slot (step 0, or steps=[2, X] t2n).
+     * 0.8.5 (hud_aapair): only for what 0.6.9 was made for: ramp (7), exit (8), fork (9), merge (10). Some phones tell the next name change and the next real maneuver by turns, each one as
+     * "the first step" for 2 s; with everything passing here Leafia's own choice (LeafiaTurn: after two changes in 10 s only one of them, a real maneuver before 0 / 2 / 14) never began, and the
+     * arrow went to and fro: 10 to 18 times an hour since 0.6.9, 0.6 to 2 before; now 1.1 to 1.3 in the replay of 21 h. No ramp, exit, fork or merge is suppressed there; 4 of 8,171 messages of
+     * other turns are, for 2 to 4 s, 728 m and more before the turn.
+     */
     public static boolean aaIsCurrentMain(int ev, int side) {
         try {
+            if ((ev < 7 || ev > 10) && !pairOff()) return false;
             synchronized (STEP_LOCK) {
                 if (mainStep0 <= 0 || mainStepAt < 0 || Trig.now() - mainStepAt > MAIN_STEP_FRESH_MS) return false;
                 return aaMainMatches(mainStep0, mainStepOrig, ev, side, stepOff, stepN36);
@@ -1192,6 +1513,8 @@ public final class Out {
         nRej = 0;
         nLate = 0;
         nPass = 0;
+        nWait = 0;
+        mgrRef = null;
         noSpeedLogged = false;
         clRaw = null;
         clText = null;

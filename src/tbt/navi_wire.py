@@ -31,7 +31,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import h41_wire as w  # noqa: E402
 
 HUD = w.HUD
-NAVI_CLASSES = ('NaviPri', 'NaviBar', 'NaviJunctionGate', 'NaviTbtTrace', 'StockClusterRestore', 'StockLanes', 'LaneEngineV2', 'CpShadow')   # 0.8.3: LaneEngineV2 + CpShadow Path B
+NAVI_CLASSES = ('NaviPri', 'NaviBar', 'NaviJunctionGate', 'NaviTbtTrace', 'StockClusterRestore', 'StockLanes', 'StockHold', 'LaneEngineV2', 'CpShadow',   # 0.8.3: LaneEngineV2 + CpShadow Path B
+                'Alive', 'Bar', 'BarOut', 'MainOwner')   # hud_ev (6z.6): MainOwner too: its reader is here
 JAVA = [HUD / 'src/tbt/bar/com/jmk/hud' / (n + '.java') for n in NAVI_CLASSES]
 
 ROUTE_HEAD = '.method public static leafiaProjectionRoute()Z\n'

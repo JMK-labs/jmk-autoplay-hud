@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.IBinder;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -68,6 +69,11 @@ public final class NaviBar {
     private static int logs;
     private static long logWindow = -1000000L;
     private static volatile Handler handler;
+
+    /** this class's thread once it runs (null before the first trap frame): StockHold queues its check there */
+    static Handler thread() {
+        return handler;
+    }
 
     private NaviBar() {
     }
@@ -237,6 +243,63 @@ public final class NaviBar {
     }
 
     // ------------------------------------------------------------------------------------------------ the phone
+    /**
+     * 6z.6 (hud_ev): the process whose bar this is. linkToDeath: the system tells when it is gone; the bar then goes back at once and the restore looks (StockClusterRestore), as when it
+     * had said "none". No Binder in the broadcast (an older phone patch) or hud_ev=0: nobody tells, the 3 minutes stay. This class's thread only.
+     */
+    private static IBinder who;
+    private static IBinder.DeathRecipient death;
+
+    static void sender(IBinder w) {
+        if (!Alive.on()) w = null;
+        if (w == null || w != who) {
+            try {
+                if (who != null && death != null) who.unlinkToDeath(death, 0);
+            } catch (Throwable t) {
+                // it was gone already
+            }
+            who = null;
+            death = null;
+        }
+        if (w != null && who == null) {
+            final IBinder of = w;
+            IBinder.DeathRecipient d = new IBinder.DeathRecipient() {
+                @Override
+                public void binderDied() {   // a Binder thread: only hands it on
+                    Handler h = handler;
+                    if (h != null) h.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            gone(of);
+                        }
+                    });
+                }
+            };
+            try {
+                w.linkToDeath(d, 0);
+                who = w;
+                death = d;
+            } catch (Throwable t) {
+                // dead already, or it cannot be linked: as without it
+            }
+        }
+        synchronized (NAVI) {
+            NAVI.told(who != null);
+        }
+    }
+
+    /** the process that sent the last bar is gone (this class's thread) */
+    static void gone(IBinder w) {
+        if (w != who) return;   // another phone app has spoken since
+        who = null;
+        death = null;
+        synchronized (NAVI) {
+            NAVI.told(false);
+        }
+        log("the phone app of the bar is gone");
+        onBar(Bar.NONE);
+    }
+
     /** the phone's bar (broadcast, on this class's thread) */
     static void onBar(int bar) {
         boolean phone = bar != Bar.NONE && phoneGuiding();
@@ -251,6 +314,7 @@ public final class NaviBar {
             if (bar != Bar.NONE) h.postDelayed(EXPIRE, Bar.EXPIRE_MS + 500);
         }
         if (r != null) send();
+        if (bar == Bar.NONE) StockClusterRestore.onPhoneEnded();   // 6z.6: the phone's guidance is over: said here, in this process
     }
 
     private static final Runnable EXPIRE = new Runnable() {
@@ -265,6 +329,12 @@ public final class NaviBar {
                 log("phone bar expired or phone not guiding: stock bar goes back");
                 send();
             }
+            boolean again;
+            synchronized (NAVI) {
+                again = NAVI.told && NAVI.isOverriding();
+            }
+            Handler h = handler;
+            if (again && h != null) h.postDelayed(EXPIRE, Bar.EXPIRE_MS + 500);   // a quiet phone keeps its bar: the stock's own answer is asked again, for a "none" that got lost
         }
     };
 
@@ -357,6 +427,8 @@ public final class NaviBar {
                 @Override
                 public void onReceive(Context ctx, Intent i) {
                     try {
+                        android.os.Bundle b = i.getExtras();
+                        sender(b == null ? null : b.getBinder(Bar.EXTRA_WHO));
                         onBar(i.getIntExtra(Bar.EXTRA_BAR, Bar.NONE));
                     } catch (Throwable t) {
                         fail(t);

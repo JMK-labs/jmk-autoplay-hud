@@ -14,7 +14,7 @@ if real_uninstall; then REAL=1; rm -f "$UPDATE_MARK"; log "real uninstall"
         for f in "$R/data/data/$a/files/leafia-lane.log" "$R/data/data/$a/files/leafia-lane.log.1"; do [ -f "$f" ] && rm -f "$f" && log "removed $f"; done
     done
     hud_dirs_remove; log "removed our folders (run/, req/, ports/, ports-pass, outbox/; the menu's config stays with the menu)"
-else mkdir -p "${UPDATE_MARK%/*}" 2>/dev/null; echo "$VER $(date +%s)" > "$UPDATE_MARK" 2>/dev/null; log "update: mark left for the new preinstall"; fi
+else update_mark_leave; log "update: mark left for the new preinstall"; fi
 if [ -f "$STORE/svc.pid" ]; then
     read -r pid < "$STORE/svc.pid" || pid=
     case "$pid" in ''|*[!0-9]*) ;; *) grep -q 'svc/hud.sh' "/proc/$pid/cmdline" 2>/dev/null && kill "$pid" 2>/dev/null ;; esac
@@ -30,7 +30,7 @@ leafia_props_clear
 # navi_pri (PROCESS-FLOWS 6y): the navigation patch's published value (NaviPri) and its temporary file, AFTER the switches are cleared (the mounted
 # patch could write it again while pri.stock was still 1), on an update too (audit #3: an older version taken back by an update has no code that knows the name;
 # while the patch stays mounted it reads the cleared switch, so the readers see "phone" either way)
-for f in "$R/data/data/com.mnsoft.navi/files/jmk-navi-pri" "$R/data/data/com.mnsoft.navi/files/jmk-navi-pri.tmp"; do [ -f "$f" ] && rm -f "$f" && log "removed $f"; done
+for f in "$R/data/data/com.mnsoft.navi/files/jmk-navi-pri" "$R/data/data/com.mnsoft.navi/files/jmk-navi-pri.tmp" "$R/data/data/com.mnsoft.navi/files/jmk-navi-pri.who" "$R/data/data/com.mnsoft.navi/files/jmk-navi-pri.who.tmp"; do [ -f "$f" ] && rm -f "$f" && log "removed $f"; done
 # an update: the day counters stay (the new service sends them); only the reader goes. A real uninstall: all of STORE (0.6.4, store_remove; the stopped list only if still needed)
 rm -f "$STATUS" "$STATUS.tmp" "$BOOT_FILE"
 if [ -n "$REAL" ]; then store_remove; else rmdir "$STORE" 2>/dev/null; fi

@@ -10,7 +10,7 @@ DEX=${1:-${JMK_SL_DEX:-}}
 root="$(cd "$here/../../../.." && pwd)"
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}; platform=$sdk/platforms/android-19/android.jar; d8=$sdk/build-tools/35.0.0/d8
 jars=${SMALI_JARS:-$root/tools/bin}; [ -f "$jars/baksmali-2.5.2.jar" ] || jars=${JMK_MAIN_TREE:-/Users/jmk/dev/ioniq5-dev}/tools/bin
-[ -f "$DEX" ] || { echo "skip: no DiPO result dex (the connector test not run)"; exit 0; }
+[ -f "$DEX" ] || { echo "skip: the connector test not run, missing: ${DEX:-the DiPO result dex, argument 1}"; exit 0; }
 W=$(mktemp -d "${TMPDIR:-/tmp}/jmk-sl.XXXXXX"); trap 'rm -rf "$W"' EXIT
 PASS=0; FAILN=0
 ok() { echo "ok    $1"; PASS=$((PASS + 1)); }; fail() { echo "FAIL  $1"; FAILN=$((FAILN + 1)); }
@@ -29,7 +29,7 @@ site com/daudio/app/dipo/telechips/CarPlayService.smali "onScreenStarted()V" "Lc
 site com/daudio/app/dipo/telechips/CarPlayService.smali "onModeChanged(IIIIII)V" "Lcom/jmk/hud/Link;->owner(I)I" && ok "CarPlayService.onModeChanged calls Link.owner once" || fail "the owner call site"
 grep -q "^.method public static register(Landroid/content/Context;)V" "$T/com/jmk/hud/Link.smali" && grep -q "const-string v.*, \"com.jmk.hud.SL\"" "$T/com/jmk/hud/Link.smali" && grep -q "android.permission.WRITE_SECURE_SETTINGS" "$T/com/jmk/hud/Link.smali" && ok "the action com.jmk.hud.SL and the sender permission are in the class" || fail "action / permission strings"
 dev=$(adb devices 2>/dev/null | awk '/^emulator-[0-9]+\tdevice$/ {print $1}' | while read -r d; do [ "$(adb -s "$d" shell getprop ro.build.version.sdk 2>/dev/null </dev/null | tr -d '\r')" = 19 ] && { echo "$d"; break; }; done)
-if [ -z "$dev" ] || [ ! -f "$platform" ] || [ ! -x "$d8" ]; then echo "skip: no Android 19 emulator / SDK (the running part of the connector test not run)"; echo "$PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]; exit; fi
+if [ -z "$dev" ] || [ ! -f "$platform" ] || [ ! -x "$d8" ]; then echo "skip: the running part of the connector test not run, missing one of: an Android 19 emulator (${dev:-none in adb devices}), $platform, $d8"; echo "$PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]; exit; fi
 # the test: LinkTest + the double of the stock service, compiled against the dex's own Link (the real one is the dex's: not packed here)
 javac -source 7 -target 7 -Xlint:-options -encoding UTF-8 -d "$W/c0" $(find "$here/stub" -name '*.java') "$here/../../src/tbt/com/jmk/hud/Link.java" "$here/com/jmk/hud/LinkTest.java" || { echo "FAIL the test does not compile"; exit 1; }
 mkdir -p "$W/c1/com/jmk/hud" "$W/c1/com/daudio/app/dipo/telechips"

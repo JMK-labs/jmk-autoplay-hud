@@ -16,6 +16,8 @@ public final class AaStepTest {
 
     static void yes(String what, boolean b) { eq(what, true, b); }
 
+    static String pairOff = "1";
+
     static StringBuilder fresh() {
         Out.reset();
         P.clear();
@@ -40,7 +42,7 @@ public final class AaStepTest {
         Trig.clock = 0;
         Trig.env = new Trig.Env() {
             public int kmh() { return 50; }
-            public String prop(String k) { return P.get(k); }
+            public String prop(String k) { String v = P.get(k); return v == null && k.equals(Out.P_PAIR_OFF) ? pairOff : v; }   // hud_aapair: the older tests are what 0 (0.8.4) must still do; HudPairTest has the shipped state
         };
         // ---------------------------------------------------------------- the answer (Leafia's orig: what its own primaryIndex gave)
         fresh();
@@ -138,6 +140,19 @@ public final class AaStepTest {
         eq("0.6.9 currentMain rejects wrong side (ev=9 side=1)", false, Out.aaIsCurrentMainSig(sigEv9L));
         eq("0.6.9 currentMain rejects unrelated maneuver (ev=4 side=2)", false, Out.aaIsCurrentMainSig(sigEv4R));
         eq("0.6.9 currentMain rejects non-LeafiaTurn sig", false, Out.aaIsCurrentMainSig(0x12000203));
+        // 0.8.5, hud_aapair as shipped: name changes, straight on and plain turns are Leafia's choice again; a fork, a ramp, an exit that is the phone's first step still passes (what 0.6.9 was for)
+        pairOff = "";
+        Out.reset();
+        Trig.clock += 2000L;
+        ask(true, 1, 2, 26);
+        eq("hud_aapair: the name change is not passed", false, Out.aaIsCurrentMainSig(sigEv2));
+        eq("hud_aapair: the fork behind it is", true, Out.aaIsCurrentMainSig(sigEv9R));
+        ask(true, 1, 36, 4);
+        eq("hud_aapair: straight on is not passed", false, Out.aaIsCurrentMain(14, 3));
+        ask(true, 0, 8);
+        eq("hud_aapair: a right turn is Leafia's choice too", false, Out.aaIsCurrentMain(4, 2) || Out.aaIsCurrentMain(3, 2) || Out.aaIsCurrentMain(5, 2));
+        pairOff = "1";
+        Out.reset();
         // step 0 = 36 (STRAIGHT) and step 0 = 1 (DEPART) match ev=14 regardless of primaryIndex
         ask(true, 1, 36, 4);
         eq("0.6.9 step0=36 matches ev=14 as currentMain", true, Out.aaIsCurrentMain(14, 3));

@@ -46,6 +46,59 @@ public final class SlanesNextTest {
 
     static String next(Fake f) { String v = f.props.get(SlanesNext.KEY_NEXT); return v == null ? "(none)" : v; }
 
+    static String turn(Fake f) { String v = f.props.get(SlanesNext.KEY_TURN); return v == null ? "(none)" : v; }
+
+    static void say(Fake f, Mgr m, int ev, int sd, int bt, int metres) {
+        m.mEvent = ev;
+        m.mTurnSide = sd;
+        m.mDisplayType = bt;
+        f.props.put(SlanesNext.KEY_HINT, "1;5;1;0;0;" + bt + ";" + metres + ";0;0;-1;0;9");
+        f.now += 1000;
+        SlanesNext.cur(m);
+    }
+
+    /** next batch (6y.7): one number per turn, for StockHold; written with slanes.on, whatever slanes.rec says, not with slhold 0;0 */
+    static void turnNumber() {
+        Fake f = new Fake();
+        SlanesNext.reset(f);
+        Mgr m = new Mgr();
+        eq("key length", true, SlanesNext.KEY_TURN.length() <= 31);
+        say(f, m, 4, 2, 67, 100);
+        eq("slanes.on not 1: no number", "(none)", turn(f));
+        f.props.put(SlanesNext.PROP_ON, "1");
+        f.props.put(SlanesNext.PROP_HOLD, "0;0");
+        say(f, m, 4, 2, 67, 100);
+        eq("slhold 0;0: no number, nothing written", "(none) 0", turn(f) + " " + f.sets.size());
+        f.props.put(SlanesNext.PROP_HOLD, "");
+        say(f, m, 4, 2, 67, 100);
+        eq("on without slanes.rec: the number = when the turn began; the two other keys stay unwritten", "1;13000;13000 (none)", turn(f) + " " + cur(f));
+        say(f, m, 4, 2, 67, 60);
+        say(f, m, 4, 2, 67, 75);
+        eq("nearer, a little farther: the same turn, nothing written within 5 s", "1;13000;13000", turn(f));
+        for (int i = 0; i < 4; i++) say(f, m, 4, 2, 67, 30);
+        eq("the same number again after 5 s", "1;18000;13000", turn(f));
+        say(f, m, 4, 2, 67, 0);
+        eq("no metres: the same turn", "1;18000;13000", turn(f));
+        say(f, m, 4, 2, 67, 50);
+        eq("20 m above the least: the same", "1;18000;13000", turn(f));
+        say(f, m, 4, 2, 67, 51);
+        eq("21 m above: the next right turn, told at once", "1;22000;22000", turn(f));
+        f.now -= 900;
+        say(f, m, 4, 1, 66, 51);
+        eq("another turn 100 ms later: told at once too", "1;22100;22100", turn(f));
+        SlanesNext.status(3);
+        eq("rerouting: gone", "", turn(f));
+        say(f, m, 4, 1, 66, 51);
+        eq("the same words after a reroute: another number", "1;23100;23100", turn(f));
+        SlanesNext.release();
+        eq("released: gone", "", turn(f));
+        say(f, m, 4, 1, 66, 51);
+        f.props.put(SlanesNext.PROP_HOLD, "0;0");
+        say(f, m, 4, 1, 66, 50);
+        eq("switched off: gone", "", turn(f));
+        eq("metres of a hint", "11000 0 0 0", SlanesNext.metres("1;6573087;1;0;0;65;11000;0;0;-1;0;2400") + " " + SlanesNext.metres("1;1;1;0;0;-1;-1;0;0;-1;0;1") + " " + SlanesNext.metres("") + " " + SlanesNext.metres(null));
+    }
+
     public static void main(String[] args) {
         Fake f = new Fake();
         SlanesNext.reset(f);
@@ -178,6 +231,7 @@ public final class SlanesNextTest {
         eq("audit #6: v2 OFF -> dedup holds within 5 s (zero extra setprop)", setsBefore, f.sets.size());
         eq("audit #6: PROP_V2_ON <= 31B and matches LaneEngineV2.PROP_ON", true,
                 SlanesNext.PROP_V2_ON.length() <= 31 && SlanesNext.PROP_V2_ON.equals(LaneEngineV2.PROP_ON));
+        turnNumber();
         System.out.println("SlanesNextTest: " + ok + " ok, " + bad + " bad");
     }
 }

@@ -448,8 +448,7 @@ public final class Turns {
      * 0.7.1 (field report #8: a CarPlay roundabout at junction 1 whose cluster picture showed no exit; the cause is a hypothesis: the near layout 32 / 33 goes out with
      * side-street 0). The near frame {display 32 | 33, direction, bar, side-street} as the candidate encoding mode sends it; a new array, the input is not changed.
      * exit: the phone's exit angle (hasExit false: the phone gave none -> modes 1 and 2 give null, no bit and no icon is made up):
-     *   1 (a)  side-street = one bit for the exit angle, bit k = k x 22.5 degrees clockwise from straight ahead (the nearest). HYPOTHESIS: the stock Java holds only the 16
-     *          one-bit names (Navigation$SideStreet SIDE_STREET0..15), not which bit is which direction (the cluster firmware draws them); a parked car photo decides.
+     *   1 (a)  side-street = one bit for the exit angle ({@link #sideBit}); an exit straight back has no bit: the frame stays as it is.
      *   2 (b)  the roundabout exit icon instead of the near layout, as another package's CarPlay near for a junction-1 roundabout exit (KP 1.8.0, AGPL-3.0, its near is the
      *          exit icon): roundabout(side, exit) (the A family; left-hand traffic the stock B family through cpStock), the direction kept, side-street 0xffff (as every far icon).
      *   3 (c)  32 / 33 kept, side-street 0xffff, as another model's Korean stock Android Auto manager sends every frame, its roundabouts included.
@@ -463,7 +462,7 @@ public final class Turns {
             case 1:
                 if (!hasExit) return null;
                 r[3] = sideBit(e);
-                return r;
+                return r[3] == 0 ? null : r;
             case 2:
                 if (!hasExit) return null;
                 r[0] = cpStock(type, side, 1, roundabout(side, e));
@@ -478,13 +477,33 @@ public final class Turns {
     }
 
     /**
-     * The one side-street bit of a road at angle degrees (clockwise from straight ahead; any int, taken mod 360): bit k = k x 22.5 degrees, the nearest
-     * (k = round(angle / 22.5) mod 16). Shared by ring8 mode (a) and sideBits (hud_side). HYPOTHESIS: which bit the cluster draws as which road is not known
-     * (the stock Java has only the names SIDE_STREET0..15 = 1 << k); a parked car photo decides.
+     * The one side-street bit of a road at angle degrees (clockwise from straight ahead; any int, taken mod 360), the nearest of the 15 the stock navigation uses: bits 0..7 = 0..157.5 degrees,
+     * bits 8..14 = 202.5..337.5, none for the road the car comes from (180) and bit 15 never. From the stock's own frames (12-23): the bit of the exit's own direction is in the field in 299 of 299
+     * turn frames of 34 cars this way; with 16 bits of 22.5 degrees each (0.7.1 to 0.8.4) in 188, and in none of the 111 to the left. Shared by ring8 mode (a) and sideBits (hud_side).
      */
     static int sideBit(int angle) {
+        int k = step(angle);
+        return k == 8 ? 0 : 1 << (k < 8 ? k : k - 1);
+    }
+
+    /** the nearest of the 16 steps of 22.5 degrees (0..15; any int, taken mod 360): the one rounding of sideBit's road and ringDir's arrow */
+    static int step(int angle) {
         int e = ((angle % 360) + 360) % 360;
-        return 1 << (((e * 2 + 22) / 45) % 16);
+        return ((e * 2 + 22) / 45) % 16;
+    }
+
+    /**
+     * 1.0.0 (hud_ringdir, GitHub #71): the near roundabout (32 / 33) of a CarPlay frame at the step of its road (sideBit): the stock navigation's directions are always steps of 22.5 degrees, phones also
+     * give 30 / 60 / 120. In whole degrees (22, 337), as the frame's int is: the cluster service writes round(direction / 7.5), the same byte as for 22.5 / 337.5. Straight back (180, no
+     * road bit) stays as it is. The same array when nothing changes, else a new one.
+     */
+    static int[] ringDir(int[] near) {
+        if (near == null || near.length < 4 || (near[0] != NEAR_ROUND_CCW && near[0] != NEAR_ROUND_CCW + 1)) return near;
+        int k = step(near[1]);
+        if (k == 8 || Math.round(near[1] / 7.5f) == k * 3) return near;   // 180, or the byte is the step's already
+        int[] r = near.clone();
+        r[1] = k * 45 / 2;
+        return r;
     }
 
     /** a junction element angle further than this from 0 is not an angle (iAP2 gives -180..180; 1000 is a "none" value in the lane items) */
@@ -493,7 +512,7 @@ public final class Turns {
     /**
      * 0.7.1 (opt-in hud_side): the side-street bits of a CarPlay junction's other roads: one sideBit per JunctionElementAngle (item 10 of the maneuver), the exit road
      * left out (an element equal to the exit angle is skipped and the exit's own bit is cleared). 0: no angles (null / empty), none left after the exit, or only values
-     * outside +-SIDE_ANGLE_MAX. hasExit false: no exit angle came, every element counts. The layout is the HYPOTHESIS of sideBit.
+     * outside +-SIDE_ANGLE_MAX. hasExit false: no exit angle came, every element counts. The layout is sideBit's.
      */
     static int sideBits(int[] angles, int exit, boolean hasExit) {
         if (angles == null || angles.length == 0) return 0;

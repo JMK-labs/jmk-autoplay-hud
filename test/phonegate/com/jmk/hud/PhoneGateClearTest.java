@@ -211,7 +211,7 @@ public final class PhoneGateClearTest {
         Trig.clock = 0;
         Trig.env = new Trig.Env() {
             public int kmh() { return 36; }
-            public String prop(String k) { return null; }
+            public String prop(String k) { return k.equals(Out.P_PAIR_OFF) ? "1" : null; }   // hud_aapair at 0 (0.8.4): this script needs rule C to drop another maneuver's first update
         };
         Out.reset();
         NavigationCluster nc = new NavigationCluster();

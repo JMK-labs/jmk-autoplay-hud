@@ -408,7 +408,10 @@ public final class CpNavBridge {
             if (angleMap == null) {
                 anglePresence = CpTurn.ANGLE_ERROR;
             } else {
-                Object raw = angleMap.get(man);
+                Object raw;
+                synchronized (fLeafiaAngle.getDeclaringClass()) {   // audit D-01: LeafiaCpStandard changes its WeakHashMap under its class lock (get() too: it drops dead keys); taken as TurnsOut.facts and projection() take it here: e/u, then this one
+                    raw = angleMap.get(man);
+                }
                 if (raw instanceof Integer) {
                     anglePresence = (((Integer) raw).intValue() == du)
                             ? CpTurn.ANGLE_PRESENT : CpTurn.ANGLE_ERROR;

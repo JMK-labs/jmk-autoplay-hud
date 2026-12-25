@@ -49,6 +49,82 @@ public final class TurnsOutTest {
 
     static String frame(int[] a) { return a[0] + "/" + a[1] + "/" + a[2] + "/0x" + Integer.toHexString(a[3]); }
 
+    /** ClusterService$NaviCluster.updateTBTInfo: byte 3 of the turn frame, from the float NavigationCluster passes on */
+    static int dirByte(float dir) { return Math.round(dir % 360f / 7.5f); }
+
+    /** the step (0..15) of a road bit of sideBit's layout */
+    static int roadStep(int bit) {
+        int k = Integer.numberOfTrailingZeros(bit);
+        return k < 8 ? k : k + 1;
+    }
+
+    static int[] ringFrame(int display, int exit, boolean hasExit) {
+        int[] n = TurnsOut.cpNear(new int[] { display, ((exit % 360) + 360) % 360 }, new int[] { 47, 0, 1, exit, hasExit ? 1 : 0, 1, 200 });
+        return TurnsOut.cpNearOut(new int[] { n[0], n[1], 50, 0 });
+    }
+
+    /** 1.0.0 hud_ringdir (on as shipped, GitHub #71): the near roundabout's arrow at the step of its road; off = the frame as before */
+    static void ringDir() {
+        for (String mode : new String[] { "1", "" }) for (int display = 32; display <= 33; display++) for (int a = -360; a <= 360; a++) {
+            android.os.SystemProperties.VALUES.put(TurnsOut.P_RING8, mode);
+            android.os.SystemProperties.VALUES.put(TurnsOut.P_RINGDIR_OFF, "1");
+            TurnsOut.propsForget();
+            int[] was = ringFrame(display, a, true);
+            android.os.SystemProperties.VALUES.remove(TurnsOut.P_RINGDIR_OFF);
+            TurnsOut.propsForget();
+            int[] now = ringFrame(display, a, true);
+            int e = ((a % 360) + 360) % 360, road = Turns.sideBit(a);
+            String w = "ring dir mode " + mode + " " + display + " @" + a;
+            boolean said = a % 15 == 0;
+            if (was[1] != e) eq(w + ": off = the phone's angle", e, was[1]);
+            if (was[0] != now[0] || was[2] != now[2] || was[3] != now[3]) eq(w + ": only the direction differs", frame(was), frame(now));
+            if (road == 0) {
+                if (said || !frame(was).equals(frame(now))) eq(w + ": straight back as before", frame(was), frame(now));
+                continue;
+            }
+            int step = roadStep(road);
+            if (said || dirByte(now[1]) != step * 3) eq(w + ": the arrow's byte is the road's step, as the stock's float gives it", step * 3 + "/" + dirByte(step * 22.5f), dirByte(now[1]) + "/" + step * 3);
+            if (mode.length() == 1 && (said || now[3] != road)) eq(w + ": the road bit", road, now[3]);
+            if (dirByte(was[1]) == step * 3 && was[1] != now[1]) eq(w + ": on a step already: not touched", was[1], now[1]);
+        }
+        int[][] some = { { 0, 0 }, { 15, 22 }, { 30, 22 }, { 45, 45 }, { 60, 67 }, { 75, 67 }, { 90, 90 }, { 105, 112 }, { 120, 112 }, { 135, 135 }, { 150, 157 }, { 165, 157 }, { 180, 180 }, { 195, 202 }, { 210, 202 },
+            { 225, 225 }, { 240, 247 }, { 255, 247 }, { 270, 270 }, { 285, 292 }, { 300, 292 }, { 315, 315 }, { 330, 337 }, { 345, 337 }, { -30, 337 }, { -90, 270 }, { -180, 180 }, { -15, 337 } };
+        for (int[] s : some) eq("ring dir: " + s[0] + " -> " + s[1], s[1], ringFrame(32, s[0], true)[1]);
+        // the line: the direction that went out, "+step" only when it was moved
+        android.os.SystemProperties.VALUES.put(TurnsOut.P_RING8, "1");
+        TurnsOut.propsForget();
+        int[] f = ringFrame(32, 30, true);
+        TurnsOut.cpSent(97, f[0], f[1]);
+        eq("ring dir: the line of a moved arrow", true, last("Turn: cp").endsWith("/ near 32 @22 (leafia+step)"));
+        f = ringFrame(32, 90, true);
+        TurnsOut.cpSent(99, f[0], f[1]);
+        eq("ring dir: the line of an arrow on its step", true, last("Turn: cp").endsWith("/ near 32 @90 (leafia)"));
+        // no angle: the frame as before; an update without the angle keeps the committed near (CpTurn), whose direction is the phone's: the same step, no jump back
+        int[] none = { 32, 0, 50, 0 };
+        TurnsOut.cpNear(new int[] { 32, 0 }, ring(0, 0, false));
+        eq("ring dir, no angle: the same array", true, TurnsOut.cpNearOut(none) == none && none[1] == 0);
+        int[] back = { 32, 180, 50, 0 };
+        eq("ring dir, no angle, a turn back (180): the same array", true, TurnsOut.cpNearOut(back) == back);
+        eq("ring dir, a kept near without a new angle: the same step", 22, TurnsOut.cpNearOut(new int[] { 32, 30, 50, 0 })[1]);
+        int[] in = { 32, 30, 50, 0 };
+        TurnsOut.cpNearOut(in);
+        eq("ring dir: the input untouched", 30, in[1]);
+        for (int d : new int[] { 13, 25, 43, 65, 97 }) {
+            int[] o = { d, 30, 50, 0 };
+            eq("ring dir: display " + d + " is no near roundabout: the same array", true, TurnsOut.cpNearOut(o) == o);
+        }
+        android.os.SystemProperties.VALUES.put(TurnsOut.P_RING8, "2");
+        TurnsOut.propsForget();
+        eq("ring dir: ring8 b's icon keeps the phone's direction", 30, ringFrame(32, 30, true)[1]);
+        android.os.SystemProperties.VALUES.put(TurnsOut.P_RING8, "3");
+        TurnsOut.propsForget();
+        eq("ring dir: ring8 c", "32/22/50/0xffff", frame(ringFrame(32, 30, true)));
+        eq("ring dir: Android Auto's near roundabout as before", 30, Turns.aaRound(13, 30, 100, 300)[1]);
+        eq("ring dir: prop name <= 31", true, TurnsOut.P_RINGDIR_OFF.length() <= 31);
+        android.os.SystemProperties.VALUES.remove(TurnsOut.P_RING8);
+        TurnsOut.propsForget();
+    }
+
     /** the facts of a junction-0 turn: {type, side, junction, exit, hasExit, maneuver, distance} */
     static int[] turn(int exit, boolean hasExit) {
         return new int[] { 2, 0, 0, exit, hasExit ? 1 : 0, 1, 200 };
@@ -70,21 +146,25 @@ public final class TurnsOutTest {
         }
         eq("side off: no side line", lines0, count("Turn: side"));
         // Turns.sideBit is ring8 (a)'s mapping (shared, not a copy)
-        int[][] bits = { { 0, 0x1 }, { 11, 0x1 }, { 12, 0x2 }, { 90, 0x10 }, { 180, 0x100 }, { -180, 0x100 }, { 270, 0x1000 }, { -90, 0x1000 }, { -23, 0x8000 }, { 359, 0x1 }, { 45, 0x4 } };
+        int[][] bits = { { 0, 0x1 }, { 11, 0x1 }, { 12, 0x2 }, { 90, 0x10 }, { 157, 0x80 }, { 180, 0 }, { -180, 0 }, { 202, 0x100 }, { 270, 0x800 }, { -90, 0x800 }, { -23, 0x4000 }, { 359, 0x1 }, { 45, 0x4 } };
         for (int[] b : bits) eq("sideBit " + b[0], b[1], Turns.sideBit(b[0]));
+        // the stock navigation's own turn frames (12-23, the most frequent of 299 of 34 cars: side-street field, direction x 10): the way the car goes is in the field, its own bit by this table
+        int[][] stock = { { 0x3, 225 }, { 0x811, 2700 }, { 0x811, 900 }, { 0x810, 900 }, { 0x11, 900 }, { 0x4001, 3375 }, { 0x801, 2700 }, { 0x3, 0 }, { 0x810, 2700 }, { 0x4003, 225 } };
+        for (int[] b : stock) eq("the stock's frame 0x" + Integer.toHexString(b[0]) + " at " + b[1] / 10.0, true, (b[0] & Turns.sideBit((b[1] + 5) / 10)) != 0);
+        eq("a crossroads, straight on, a road left and right: the stock's 0x811", 0x811, Turns.sideBit(0) | Turns.sideBit(90) | Turns.sideBit(270));
         android.os.SystemProperties.VALUES.put(TurnsOut.P_SIDE, "1");
         TurnsOut.propsForget();
         eq("side on: sideOn", true, TurnsOut.sideOn());
         // a crossroads, the exit straight ahead: left and right roads -> bits 12 and 4, the exit (0) left out
         int[] in = { 13, 90, 50, 0 };
         int[] o = TurnsOut.cpNearOut(in);
-        eq("side on: left + right roads, exit 0 left out", "13/90/50/0x1010", frame(o));
+        eq("side on: left + right roads, exit 0 left out", "13/90/50/0x810", frame(o));
         eq("side on: the input untouched", 0, in[3]);
-        eq("side on: the line", "Turn: side bits=0x1010 from angles -90,0,90 exit 0 n=1 near 13 @90", last("Turn: side"));
+        eq("side on: the line", "Turn: side bits=0x810 from angles -90,0,90 exit 0 n=1 near 13 @90", last("Turn: side"));
         // the exit is the right road: straight + left drawn
         TurnsOut.cpNear(new int[] { 13, 90 }, turn(90, true));
         TurnsOut.cpAngles(new int[] { -90, 0, 90, 180 });
-        eq("side on: exit 90 left out, the road behind (180) counts", "0x1101", "0x" + Integer.toHexString(TurnsOut.cpNearOut(new int[] { 13, 90, 50, 0 })[3]));
+        eq("side on: exit 90 left out, the road behind (180) counts", "0x801", "0x" + Integer.toHexString(TurnsOut.cpNearOut(new int[] { 13, 90, 50, 0 })[3]));
         // no exit angle given: every element counts
         TurnsOut.cpNear(new int[] { 13, 0 }, turn(0, false));
         TurnsOut.cpAngles(new int[] { 0, 90 });
@@ -118,7 +198,7 @@ public final class TurnsOutTest {
         eq("side + ring8 a: no side line for ring8's frame", sides, count("Turn: side"));
         // ring8 (a) without an exit angle leaves the frame: hud_side gives it the roads
         TurnsOut.cpNear(new int[] { 32, 0 }, ring(0, 0, false));
-        eq("side + ring8 a, no exit angle: the side bits", "32/0/50/0x1011", frame(TurnsOut.cpNearOut(new int[] { 32, 0, 50, 0 })));
+        eq("side + ring8 a, no exit angle: the side bits", "32/0/50/0x811", frame(TurnsOut.cpNearOut(new int[] { 32, 0, 50, 0 })));
         android.os.SystemProperties.VALUES.remove(TurnsOut.P_RING8);
         android.os.SystemProperties.VALUES.remove(TurnsOut.P_SIDE);
         TurnsOut.propsForget();
@@ -665,6 +745,7 @@ public final class TurnsOutTest {
         Word.aafac = 0;
         eq("aafac back off: the fork's own layout again", "13/22/3", arr5(TurnsOut.aaNear(9, 2, TurnsOut.aaFar(9, 2, 173), 22, 200)));
 
+        android.os.SystemProperties.VALUES.put(TurnsOut.P_RINGDIR_OFF, "1");   // ring8 alone: the made-up directions (77, 33) stay
         // ---- 0.7.1 #8 hud_ring8 (opt-in): the candidate encodings of a near 32 / 33 frame; off (absent / other values) = the same array, untouched, no line
         TurnsOut.cpNear(new int[] { 32, 90 }, ring(0, 90, true));
         int lines0 = count("Turn: ring8");
@@ -677,7 +758,7 @@ public final class TurnsOutTest {
         eq("ring8 off: no ring8 line", lines0, count("Turn: ring8"));
         android.os.SystemProperties.VALUES.put(TurnsOut.P_RING8, "1");
         TurnsOut.propsForget();
-        int[][] bits = { { 0, 0x1 }, { 11, 0x1 }, { 12, 0x2 }, { 90, 0x10 }, { 180, 0x100 }, { -180, 0x100 }, { 270, 0x1000 }, { -90, 0x1000 }, { -23, 0x8000 }, { 359, 0x1 }, { 45, 0x4 } };
+        int[][] bits = { { 0, 0x1 }, { 11, 0x1 }, { 12, 0x2 }, { 90, 0x10 }, { 157, 0x80 }, { 180, 0 }, { -180, 0 }, { 202, 0x100 }, { 270, 0x800 }, { -90, 0x800 }, { -23, 0x4000 }, { 359, 0x1 }, { 45, 0x4 } };
         for (int[] b : bits) {
             TurnsOut.cpNear(new int[] { 32, 0 }, ring(0, b[0], true));
             int[] in = { 32, 77, 50, 0 };
@@ -685,7 +766,7 @@ public final class TurnsOutTest {
             eq("ring8 a: exit " + b[0] + " -> bit 0x" + Integer.toHexString(b[1]) + ", the rest kept", "32/77/50/" + b[1], o[0] + "/" + o[1] + "/" + o[2] + "/" + o[3]);
             eq("ring8 a: the input untouched", 0, in[3]);
         }
-        eq("ring8 a: one line per frame", lines0 + bits.length, count("Turn: ring8 enc=a"));
+        eq("ring8 a: one line per frame, an exit straight back has no bit (enc=none, the frame as before)", (lines0 + bits.length - 2) + "/2", count("Turn: ring8 enc=a") + "/" + count("Turn: ring8 enc=none"));
         eq("ring8 a: the line", "Turn: ring8 enc=a mode=1 n=" + bits.length + " type 30 side 0 junction 1 exit 45 near 32 @77 side 0x0 -> 32 @77 side 0x4", last("Turn: ring8"));
         eq("ring8 a: 33 too", 0x4, TurnsOut.cpNearOut(new int[] { 33, 315, 50, 0 })[3]);
         int[] t13 = { 13, 90, 50, 0 };
@@ -718,6 +799,9 @@ public final class TurnsOutTest {
         eq("ring8 back off: the same array", true, TurnsOut.cpNearOut(back) == back);
         eq("ring8 prop name <= 31", true, TurnsOut.P_RING8.length() <= 31);
         side();
+        android.os.SystemProperties.VALUES.remove(TurnsOut.P_RINGDIR_OFF);
+        TurnsOut.propsForget();
+        ringDir();
         aaPe14();
 
         if (bad == 0) System.out.println("turnsout: all " + ok + " passed");

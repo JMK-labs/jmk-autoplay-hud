@@ -86,8 +86,37 @@ public final class LaneFarTest {
 
     static final List<Runnable> queued = new ArrayList<Runnable>();
 
+    static final java.util.HashMap<String, String> OWN = new java.util.HashMap<String, String>();
+
+    /** CarPlay has drawn its turn (MainOwner: its receipt is the one in the property) */
+    static void owner(boolean cp) {
+        OWN.clear();
+        MainOwner.env = new MainOwner.Env() {
+            public String getProp(String key) { String v = OWN.get(key); return v == null ? "" : v; }
+            public boolean setProp(String key, String value) { OWN.put(key, value); return true; }
+            public long nowMs() { return 100000L; }
+            public int pid() { return 4242; }
+        };
+        MainOwner.sink = new StringBuilder();
+        MainOwner.resetForTest();
+        if (cp) MainOwner.commitSent(MainOwner.ROLE_CP);
+        phoneOff(false);
+    }
+
+    static void phoneOff(final boolean off) {
+        PhoneGate.env = new PhoneGate.Env() {
+            public String getProp(String key) { return off && PhoneGate.PROP_USER_OFF.equals(key) ? "1" : ""; }
+            public String readHead(String path, int max) { return null; }
+            public long nowMs() { return 0L; }
+            public long bootSec() { return 1765000000L; }
+            public void log(String line) { }
+        };
+        PhoneGate.resetForTest();
+    }
+
     static void freshStale() {
         LaneStale.forget();
+        owner(true);
         queued.clear();
         LaneStale.sink = new StringBuilder();
         LaneStale.sched = new LaneStale.Sched() { public void post(Runnable r, long ms) { queued.add(r); } };
@@ -97,6 +126,7 @@ public final class LaneFarTest {
     static int count(String s, String k) { int n = 0, i = 0; while ((i = s.indexOf(k, i)) >= 0) { n++; i += k.length(); } return n; }
 
     public static void main(String[] a) {
+        RawLanes.ownPropTest = "1";   // hud_cplanes: the older tests are what 0 (0.8.4) must still do; CpLaneLifeTest has the shipped state
         Vals.set(null, SL, null, null, null, null);
         Trig.env = new Trig.Env() {
             public int kmh() { return 81; }
@@ -207,6 +237,18 @@ public final class LaneFarTest {
         LaneStale.clock = 11000L; LaneStale.maneuver(3);
         LaneStale.clock = 12000L; queued.get(0).run();
         check("a lane shown 10 s before the passing (the Kakao order): cleared after the wait", u.Ak.calls == 1);
+        // audit D-07: when the check comes, the cluster is not CarPlay's any more: Android Auto drew, CarPlay drew nothing yet, the HUD switch is off: its lanes stay, and ours are forgotten
+        for (int k = 0; k < 3; k++) {
+            freshStale(); u = new FakeU(); LaneStale.seen(u);
+            LaneStale.clock = 1000L; LaneStale.sent(3); LaneStale.maneuver(3);
+            LaneStale.clock = 11000L; LaneStale.maneuver(4);
+            if (k == 0) OWN.put(MainOwner.PROP_MAIN, MainOwner.format(MainOwner.ROLE_AA, 4300, 1L, 100000L, true));
+            if (k == 1) MainOwner.resetForTest();
+            phoneOff(k == 2);
+            LaneStale.clock = 12000L; queued.get(0).run();
+            check("stale lanes, " + (k == 0 ? "Android Auto has the cluster" : k == 1 ? "nothing of CarPlay's is up" : "the HUD switch is off") + ": nothing cleared", u.Ak.calls == 0 && !LaneStale.laneShown());
+            phoneOff(false);
+        }
         // just inside and just outside the lead
         freshStale(); u = new FakeU(); LaneStale.seen(u);
         LaneStale.clock = 1000L; LaneStale.sent(3); LaneStale.maneuver(3);

@@ -16,7 +16,12 @@ import java.lang.reflect.Method;
  *                       sendClusterAhead where the stock sets mHudNext; a list without entry 0 clears it ({@link #list(int)}): no next turn = no value; so do
  *                       an ahead list that ends with no entry (onAheadEnd(n <= 0)) and one with no ok entry (sendClusterAhead's early return)
  *
- * Written only while persist.gen5w.hud.slanes.rec = "1" (lp-settings.sh: hud_slanes, slanes_on, slanes_rec and the kill switch hud_slrec; read at most once a second);
+ *   {@link #KEY_TURN} = "1;<elapsedRealtime ms>;<the ms this turn began>"    next batch (PROCESS-FLOWS 6y.7): one number that is the same for one turn and never again. A new one when the
+ *                       event, side or icon changes, the metres rise more than {@link #RISE_M} above the least seen (two right turns in a row look the same otherwise), and after a clear.
+ *                       The metres are the ones StockLanes reads (the hint's bd; the hint key is only read here, never written). Written while persist.gen5w.hud.slanes.on = "1" and
+ *                       persist.gen5w.hud.slhold is not "0;0" (StockHold), whatever slanes.rec says; cleared with the other two
+ *
+ * The first two written only while persist.gen5w.hud.slanes.rec = "1" (lp-settings.sh: hud_slanes, slanes_on, slanes_rec and the kill switch hud_slrec; read at most once a second);
  * off: nothing written, a value of ours cleared once. A record is written when it changes or 5 s after its last write, never twice within 250 ms. Both cleared at a
  * status other than ACTIVE (onStatus: rerouting 3, inactive) and when the guidance is released (releaseGuidance). The fields are read by name (a missing field: nothing
  * written). Any Throwable: nothing. No thread, handler or timer.
@@ -24,6 +29,12 @@ import java.lang.reflect.Method;
 public final class SlanesNext {
     static final String KEY_CUR = "sys.jmk.hud.aacur";
     static final String KEY_NEXT = "sys.jmk.hud.aanext";
+    /** next batch: the turn's own number, for StockHold (18 B) */
+    static final String KEY_TURN = "sys.jmk.hud.aaturn";
+    /** the hint StockLanes takes the metres from: read only */
+    static final String KEY_HINT = "sys.leafia.aa";
+    static final String PROP_ON = "persist.gen5w.hud.slanes.on", PROP_HOLD = "persist.gen5w.hud.slhold";
+    static final int RISE_M = 20;
     static final String PROP_REC = "persist.gen5w.hud.slanes.rec";
     static final String PROP_V2_ON = "persist.gen5w.hud.slv2.on";
     static final long PROP_MS = 1000L;
@@ -106,7 +117,12 @@ public final class SlanesNext {
     }
 
     static Env env = new AndroidEnv();
-    private static final Slot CUR = new Slot(KEY_CUR), NEXT = new Slot(KEY_NEXT);
+    private static final Slot CUR = new Slot(KEY_CUR), NEXT = new Slot(KEY_NEXT), TURN = new Slot(KEY_TURN);
+    private static boolean turnOn;
+    /** the turn now: its number (0: none yet), what it is, its least metres */
+    private static long turnId;
+    private static String turnWhat;
+    private static int turnLeast;
     private static long propAt = Long.MIN_VALUE;
     private static boolean on;
     private static boolean v2On;
@@ -120,7 +136,9 @@ public final class SlanesNext {
             propAt = now;
             on = "1".equals(env.get(PROP_REC));
             v2On = on && "1".equals(env.get(PROP_V2_ON));
+            turnOn = "1".equals(env.get(PROP_ON)) && !"0;0".equals(env.get(PROP_HOLD));
         }
+        if (!turnOn) noTurn();
         if (!on) {
             clear(CUR);
             clear(NEXT);
@@ -152,8 +170,12 @@ public final class SlanesNext {
     public static synchronized void cur(Object mgr) {
         try {
             long now = env.nowMs();
-            if (mgr == null || !on(now)) return;
+            if (mgr == null) return;
+            boolean rec = on(now);
+            if (!rec && !turnOn) return;
             String body = env.field(mgr, "mEvent", -1) + ";" + env.field(mgr, "mTurnSide", -1) + ";" + env.field(mgr, "mDisplayType", -1);
+            if (turnOn) turn(now, body);
+            if (!rec) return;
             if (v2On) {
                 int kmh = readKmh();
                 if (kmh >= 0) body = body + ";" + kmh;
@@ -161,6 +183,34 @@ public final class SlanesNext {
             write(CUR, now, body);
         } catch (Throwable t) {
             // nothing
+        }
+    }
+
+    /** the turn's number, a new one when it is another turn */
+    private static void turn(long now, String what) {
+        int m = metres(env.get(KEY_HINT));
+        if (turnId == 0 || !what.equals(turnWhat) || (m > 0 && turnLeast > 0 && m > turnLeast + RISE_M)) {
+            turnId = Math.max(now, turnId + 1);
+            turnWhat = what;
+            turnLeast = m;
+            TURN.at = Long.MIN_VALUE;   // another turn is told at once, not after MIN_MS
+        } else if (m > 0 && (turnLeast <= 0 || m < turnLeast)) turnLeast = m;
+        write(TURN, now, String.valueOf(turnId));
+    }
+
+    private static void noTurn() {
+        clear(TURN);
+        turnWhat = null;   // the number itself stays: the next turn's is higher
+        turnLeast = 0;
+    }
+
+    /** the hint's metres (its 7th of 12 fields), 0: none */
+    static int metres(String hint) {
+        try {
+            String[] a = hint.split(";", -1);
+            return a.length == 12 ? Math.max(0, Integer.parseInt(a[6])) : 0;
+        } catch (Throwable t) {
+            return 0;
         }
     }
 
@@ -205,6 +255,7 @@ public final class SlanesNext {
             if (st != ACTIVE) {
                 clear(CUR);
                 clear(NEXT);
+                noTurn();
             }
         } catch (Throwable t) {
             // nothing
@@ -216,6 +267,7 @@ public final class SlanesNext {
         try {
             clear(CUR);
             clear(NEXT);
+            noTurn();
         } catch (Throwable t) {
             // nothing
         }
@@ -226,8 +278,11 @@ public final class SlanesNext {
         env = e;
         propAt = Long.MIN_VALUE;
         on = false;
-        v2On = false;
-        for (Slot s : new Slot[] { CUR, NEXT }) {
+        v2On = turnOn = false;
+        turnId = 0;
+        turnWhat = null;
+        turnLeast = 0;
+        for (Slot s : new Slot[] { CUR, NEXT, TURN }) {
             s.last = null;
             s.at = Long.MIN_VALUE;
             s.written = false;

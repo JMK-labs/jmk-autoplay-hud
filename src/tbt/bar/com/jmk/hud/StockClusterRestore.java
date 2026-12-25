@@ -231,6 +231,15 @@ public final class StockClusterRestore {
             return true;
         }
 
+        /** 6z.6: the phone's guidance is said to be over: true = the one restore of this projection is still due and none is on its way. */
+        synchronized boolean onPhoneEnded() {
+            if (!projObserved || restoredForEpisode || restoreScheduled) {
+                return false;
+            }
+            restoreScheduled = true;
+            return true;
+        }
+
         /** Builds the stock 0x08 idle compass TBT_INFO int[8] frame with the remembered heading index. */
         static int[] buildIdleTbt(int headingIdx) {
             return new int[] { DISPLAY_IDLE, 0, headingIdx, 0, 0, 0, BAR_NONE_SENTINEL, 0 };
@@ -562,6 +571,23 @@ public final class StockClusterRestore {
     public static void onRouteEnded() {
         try {
             if (ENGINE.forgetRoute()) log("StockRestore: the hidden stock route ended: its frames are forgotten");
+        } catch (Throwable t) {
+            // nothing
+        }
+    }
+
+    /**
+     * 6z.6 (hud_ev): the phone's app said its guidance is over (its bar: none), or that app is gone (NaviBar, on its thread, this process). The look that is due now is made after
+     * SETTLE_MS, whatever the poll of 6 s after the sound event had seen: it had given up by then, and the cluster stayed empty until the stock sent something. If the stock's own
+     * answer still says "a phone guides" at that moment, the poll goes on from there as before.
+     */
+    static void onPhoneEnded() {
+        try {
+            if (isOff() || !Alive.on() || handler == null) return;
+            if (ENGINE.onPhoneEnded()) {
+                log("StockRestore: the phone's guidance is over: looking now");
+                scheduleRestore(WHY_EDGE, SETTLE_MS);
+            }
         } catch (Throwable t) {
             // nothing
         }

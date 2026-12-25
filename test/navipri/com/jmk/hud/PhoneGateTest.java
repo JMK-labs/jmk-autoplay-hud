@@ -82,7 +82,7 @@ public final class PhoneGateTest {
             f.now += 100;
         }
         check("nothing set: off() is false at every call (10 s)", sendAll);
-        check("  at most one property read and one file look a second", f.propReads <= 11 && f.fileReads <= 11);
+        check("  at most one property read and two file looks a second (6z.6: who says it, then its line)", f.propReads <= 11 && f.fileReads <= 22);
         check("  one log line only (the first answer)", f.logs.size() == 1 && f.logs.get(0).equals("PhoneGate: navi says phone"));
 
         // --- user.off

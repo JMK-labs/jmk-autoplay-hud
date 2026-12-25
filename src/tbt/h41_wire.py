@@ -98,6 +98,25 @@ def copy_smali_classes(src_dir, dst_dir, prefixes):
     return copied
 
 
+# the client of the local JMK service (src/callout), in both DiPO packs: the classes edited since the base packs were made (test_class_lists.py pins the rest)
+LINK_CLASSES = ('HookClient', 'android/LocalSockets')
+
+
+def copy_link_classes(src_dir, dst_dir):
+    """each of LINK_CLASSES with its inner classes takes the place of the pack's; a pack without it, or with other inner classes, stops the wiring"""
+    for c in LINK_CLASSES:
+        rel = Path('jmkhud/link') / c
+        def both(root):
+            d = Path(root) / rel.parent
+            return {p.name: p for p in d.glob('*.smali') if p.stem == rel.name or p.stem.startswith(rel.name + '$')}
+        new, old = both(src_dir), both(dst_dir)
+        if not new or set(new) != set(old):
+            raise SystemExit(f'h41_wire: jmkhud/link/{c}: the pack has {sorted(old)}, the source gives {sorted(new)}')
+        for n in new:
+            shutil.copy2(new[n], old[n])
+    print(f'  DiPO copied link classes: {LINK_CLASSES}')
+
+
 def ndz_to_dex(dz_path, dex_path):
     raw = Path(dz_path).read_bytes()
     assert raw[:4] == b'NDZ1', f'not NDZ1: {dz_path}'
@@ -281,6 +300,37 @@ def wire_phone_gate_dipo(smali_dir, tbt):
         pg_label_guide(smali_dir, 'DiPO LeafiaGuide.label PhoneGate')
 
 
+# ---------------------------------------------------------------------------------------------- the reconnect guard (AaReady, PROCESS-FLOWS 6z.1)
+AA_READY = 'Lcom/jmk/hud/AaReady;->unanswered(Ljava/lang/Object;Ljava/lang/String;)Z'
+_AA_WE = 'Lcom/google/android/projection/protocol/WirelessExplorer;'
+
+
+def wire_aa_ready(smali_dir):
+    """WirelessExplorer.connectWireless (head) and handleStartRequest (after its own ready check): a phone that has not answered the version request yet is left alone.
+    Both stock methods must be there once, else the wiring stops; a method that asks AaReady already stays as it is (the assembler renames labels, so the call is the mark)."""
+    f = Path(smali_dir) / 'com/google/android/projection/protocol/WirelessExplorer.smali'
+    s = f.read_text(encoding='utf-8')
+    sig = '.method public connectWireless(Ljava/lang/String;)V'
+    i, e = pg_body(s, sig)
+    if AA_READY not in s[i:e]:
+        s = pg_head(s, sig,
+                    f'    invoke-static {{p0, p1}}, {AA_READY}\n\n'
+                    '    move-result v0\n\n'
+                    '    if-eqz v0, :cond_jmk_aaready\n\n'
+                    '    return-void\n\n'
+                    '    :cond_jmk_aaready\n', 'GPM connectWireless AaReady')
+    i, e = pg_body(s, '.method private handleStartRequest(Ljava/lang/String;)V')
+    body = s[i:e]
+    if AA_READY not in body:
+        body = pg_sub(body,
+                      r'(    invoke-virtual \{p0, p1\}, ' + re.escape(_AA_WE + '->isReadyWirelessConnect(Ljava/lang/String;)Z') + r'\n\n'
+                      r'    move-result v0\n\n(?:    \.line \d+\n)?    if-eqz v0, (:\w+)\n)',
+                      lambda m: m.group(1) + f'\n    invoke-static {{p0, p1}}, {AA_READY}\n\n    move-result v0\n\n    if-nez v0, {m.group(2)}\n',
+                      'GPM handleStartRequest AaReady')
+        s = s[:i] + body + s[e:]
+    f.write_text(s, encoding='utf-8')
+
+
 def wire_gpm(smali_dir, new_smali_dir):
     copied = copy_smali_classes(new_smali_dir, smali_dir, (
         'MainOwner', 'AaStopCleanup', 'HudF2Nul', 'Out', 'Turns', 'Near', 'CpDist', 'Release', 'AaProto',
@@ -290,8 +340,14 @@ def wire_gpm(smali_dir, new_smali_dir):
         'LaneStale',   # 0.7.1 late: LaneStale.u() for Release's clear
         'CpJunction',  # 0.7.1 (hud_aape14): TurnsOut.aaJunction uses the CarPlay PE14 rule on Android Auto
         'SlanesNext',  # 0.8.0 6y.4: the turn now and the next for StockLanes' recommended lane (GPM only)
+        'AaReady',     # 6z.1: the reconnect guard (GPM only)
+        'Alive', 'Bar', 'BarOut',   # hud_ev (6z.6): the process of a record or a bar; Bar and BarOut came with the older sets
+        'PhoneKey', 'Trig',   # 0.8.5 (audit D-09, D-08): both came with the older sets and no wire compiled them: an edit of theirs reached no car
+        'TextLog',     # 0.8.5: the text compare's false diff lines; as Trig
+        'TurnWait', 'FrameWait',   # 0.8.5 (6z.7): the owners of the two waits; Out and Near name them in both packs
     ))
     print(f'  GPM copied smali: {copied}')
+    wire_aa_ready(smali_dir)
     f = Path(smali_dir) / 'com/google/android/projection/sink/navigation/GpmNaviTBTManager.smali'
     s = f.read_text(encoding='utf-8')
 
@@ -454,6 +510,42 @@ def wire_gpm(smali_dir, new_smali_dir):
             '    invoke-static {v0, v1, v4, v7}, Lcom/leafia/kr/LeafiaGuide;->aaTbt(Ljava/lang/Object;IFI)V\n\n'
             '    invoke-static {p0}, Lcom/jmk/hud/SlanesNext;->cur(Ljava/lang/Object;)V\n',
             'GPM updateTBTInfo SlanesNext.cur',
+        )
+
+    # 6a2. (0.8.5) updateTBTInfo: Leafia's hint (aaTbt) and SlanesNext.cur after LeafiaTurn.standard, where rule C has decided, and only when Out.aaKeep says the update is shown:
+    #      an update that rule C drops, or a turn that waits for its distance, is not told to the other processes either. v0 v1 v4 v7 still hold the frame's values there, v5 is standard's
+    #      result (not touched), v6 is set again right after by Out.aaGo.
+    if 'Out;->aaKeep' not in s:
+        s = replace_once(
+            s,
+            '    invoke-static {v0, v1, v4, v7}, Lcom/leafia/kr/LeafiaGuide;->aaTbt(Ljava/lang/Object;IFI)V\n\n'
+            '    invoke-static {p0}, Lcom/jmk/hud/SlanesNext;->cur(Ljava/lang/Object;)V\n\n'
+            '    invoke-static {v1, v3, v4, v7}, Lcom/leafia/kr/LeafiaTurn;->standard(IFFI)[I\n\n'
+            '    move-result-object v5\n\n',
+            '    invoke-static {v1, v3, v4, v7}, Lcom/leafia/kr/LeafiaTurn;->standard(IFFI)[I\n\n'
+            '    move-result-object v5\n\n'
+            '    invoke-static {p0}, Lcom/jmk/hud/Out;->aaKeep(Ljava/lang/Object;)Z\n\n'
+            '    move-result v6\n\n'
+            '    if-eqz v6, :cond_jmk_keep\n\n'
+            '    invoke-static {v4}, Lcom/jmk/hud/Out;->aaDist(F)F\n\n'
+            '    move-result v4\n\n'
+            '    invoke-static {v0, v1, v4, v7}, Lcom/leafia/kr/LeafiaGuide;->aaTbt(Ljava/lang/Object;IFI)V\n\n'
+            '    invoke-static {p0}, Lcom/jmk/hud/SlanesNext;->cur(Ljava/lang/Object;)V\n\n'
+            '    :cond_jmk_keep\n',
+            'GPM updateTBTInfo Out.aaKeep',
+        )
+    # 6a3. (0.8.5) the same frame, right before BarOut.aa: the error and the bar of a turn that has no distance (the stock's own values for "no distance"); its distance itself (aaDist, v4) is
+    #      taken in 6a2, before Leafia's hint is written from it: never the metres of the turn before
+    if 'Out;->aaDistErr(I)I' not in s:
+        s = replace_once(
+            s,
+            '    invoke-static {v5}, Lcom/jmk/hud/BarOut;->aa([I)V\n\n',
+            '    invoke-static {v9}, Lcom/jmk/hud/Out;->aaDistErr(I)I\n\n'
+            '    move-result v9\n\n'
+            '    invoke-static {v8}, Lcom/jmk/hud/Out;->aaDistBar(I)I\n\n'
+            '    move-result v8\n\n'
+            '    invoke-static {v5}, Lcom/jmk/hud/BarOut;->aa([I)V\n\n',
+            'GPM updateTBTInfo Out.aaDistErr / aaDistBar',
         )
 
     # 6b. setTurnDisplayType(II)V: hook TurnsOut.aaFar so AA_MERGE (ev=10) LEFT/RIGHT updates far/HUD icon (matching aaNear)
@@ -785,9 +877,14 @@ def wire_dipo(smali_dir, new_smali_dir):
         'HudList',   # h44 (HUD 0.7.1): as wire_gpm
         'PhoneGate', 'TbtClear',          # 0.7.1: the HUD switch (6w)
         'CpFields',   # h44: LeafiaCpStandard.field through the stock accessors (opt-in hud_v040facts; the V040 DiPO's renamed fields)
-        'Lanes', 'StockLanes', 'LaneEngineV2', 'CpShadow',  # 0.8.3: Path A CarPlay shadow + DiPO->Navi IPC
+        'Trig',       # 0.8.5 (audit D-08): as wire_gpm
+        'Alive', 'Bar', 'BarOut',   # hud_ev (6z.6): as wire_gpm
+        'TextLog',    # 0.8.5: as wire_gpm
+        'TurnWait', 'FrameWait',   # 0.8.5: as wire_gpm
+        'Lanes', 'StockLanes', 'StockHold', 'LaneEngineV2', 'CpShadow',  # 0.8.3: Path A CarPlay shadow + DiPO->Navi IPC; next batch: StockHold because StockLanes names it (never used here)
     ))
     print(f'  DiPO copied smali: {copied}')
+    copy_link_classes(new_smali_dir, smali_dir)
 
     # 1. LeafiaCpStandard.smali: hook cpNear after nativeTurn (before TurnsOut.cpNear)
     lf = Path(smali_dir) / 'com/leafia/kr/LeafiaCpStandard.smali'
@@ -1231,8 +1328,9 @@ def wire_dipo(smali_dir, new_smali_dir):
 
 
 def wire_dipo_tbt(smali_dir, new_smali_dir):
-    copied = copy_smali_classes(new_smali_dir, smali_dir, ('Evt', 'PhoneGate', 'TbtClear'))   # 0.7.1: PhoneGate / TbtClear for the HUD switch (6w)
+    copied = copy_smali_classes(new_smali_dir, smali_dir, ('Evt', 'PhoneGate', 'TbtClear', 'TextLog', 'Alive'))   # 0.7.1: PhoneGate / TbtClear for the HUD switch (6w)
     print(f'  DiPO.tbt copied smali: {copied}')
+    copy_link_classes(new_smali_dir, smali_dir)
     wire_phone_gate_dipo(smali_dir, tbt=True)
 
 
@@ -1371,10 +1469,18 @@ def main():
     with tempfile.TemporaryDirectory(prefix='h41-newsmali-') as ntd:
         java_files = [
             HUD / 'src/tbt/bar/com/jmk/hud/AaProto.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/AaReady.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/Alive.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/Bar.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/BarOut.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/PhoneKey.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/Trig.java',
             HUD / 'src/tbt/bar/com/jmk/hud/MainOwner.java',
             HUD / 'src/tbt/bar/com/jmk/hud/AaStopCleanup.java',
             HUD / 'src/tbt/bar/com/jmk/hud/Out.java',
             HUD / 'src/tbt/bar/com/jmk/hud/Near.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/TurnWait.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/FrameWait.java',
             HUD / 'src/tbt/bar/com/jmk/hud/CpDist.java',
             HUD / 'src/tbt/bar/com/jmk/hud/Release.java',
             HUD / 'src/tbt/bar/com/jmk/hud/LaneStale.java',
@@ -1395,10 +1501,13 @@ def main():
             HUD / 'src/tbt/com/jmk/hud/TbtClear.java',
             HUD / 'src/tbt/turns/com/jmk/hud/CpFields.java',
             HUD / 'src/tbt/com/jmk/hud/Lanes.java',
+            HUD / 'src/tbt/com/jmk/hud/TextLog.java',
             HUD / 'src/tbt/bar/com/jmk/hud/StockLanes.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/StockHold.java',
             HUD / 'src/tbt/bar/com/jmk/hud/LaneEngineV2.java',
             HUD / 'src/tbt/bar/com/jmk/hud/CpShadow.java',
         ]
+        java_files += [HUD / 'src/callout/jmkhud/link' / (c + '.java') for c in LINK_CLASSES]
         compile_java_to_smali(java_files, ntd)
         which = set(sys.argv[1:]) or {'HKMC_GPM', 'HKMC_DiPO.bridge', 'HKMC_DiPO.tbt'}
         if 'HKMC_GPM' in which:

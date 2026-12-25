@@ -176,10 +176,48 @@ for SH in $SHELLS; do
     check "$SH: the daily reports of guidance seconds and stale clears" bash -c "grep -q '\"msg\":\"hud guidance: seconds\"' $OUT/jmk-autoplay-hud-hud-20261128-gdur.json && grep -qF 'proj=cp s=5' $OUT/jmk-autoplay-hud-hud-20261128-gdur.json && grep -qF 'proj=aa s=2' $OUT/jmk-autoplay-hud-hud-20261128-gdur.json && grep -q '\"msg\":\"cp lane: stale clears\"' $OUT/jmk-autoplay-hud-hud-20261128-lstale.json && grep -qF 'proj=cp n=2' $OUT/jmk-autoplay-hud-hud-20261128-lstale.json"
     # 0.3.22: the lane hold with a lead: "cp lane: hold <held|replay|expire|drop> idx= cur= age=" log lines, one count per word (lstale.<word>); a repeated or older line and another word count nothing
     car t6h; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
-    run $SH "evt_line '12-06 08:53:47.880 I/JMKHUD(1114): cp lane: hold held idx=5 cur=4 age=0'; evt_line '12-06 08:53:48.400 I/JMKHUD(1114): cp lane: hold replay idx=5 cur=5 age=520'; evt_line '12-06 08:53:48.400 I/JMKHUD(1114): cp lane: hold replay idx=5 cur=5 age=520'; evt_line '12-06 08:54:10.000 I/JMKHUD(1114): cp lane: hold held idx=8 cur=7 age=0'; evt_line '12-06 08:54:12.100 I/JMKHUD(1114): cp lane: hold expire idx=8 cur=8 age=2100'; evt_line '12-06 08:54:20.000 I/JMKHUD(1114): cp lane: hold drop idx=3 cur=9 age=0'; evt_line '12-06 08:54:30.000 I/JMKHUD(1114): cp lane: hold other idx=1 cur=1 age=0'; evt_line '12-06 08:40:00.000 I/JMKHUD(1114): cp lane: hold held idx=2 cur=1 age=0'"
-    check "$SH: lane hold counts: held 2, replay 1 (the repeated line counts once), expire 1, drop 1; an unknown word and an older line nothing" test "$(count 20261128 lstale.held)" = 2 -a "$(count 20261128 lstale.replay)" = 1 -a "$(count 20261128 lstale.expire)" = 1 -a "$(count 20261128 lstale.drop)" = 1
+    run $SH "evt_line '12-06 08:53:47.880 I/JMKHUD(1114): cp lane: hold held idx=5 cur=4 age=0'; evt_line '12-06 08:53:48.400 I/JMKHUD(1114): cp lane: hold replay idx=5 cur=5 age=520'; evt_line '12-06 08:53:48.400 I/JMKHUD(1114): cp lane: hold replay idx=5 cur=5 age=520'; evt_line '12-06 08:54:10.000 I/JMKHUD(1114): cp lane: hold held idx=8 cur=7 age=0'; evt_line '12-06 08:54:12.100 I/JMKHUD(1114): cp lane: hold expire idx=8 cur=8 age=2100'; evt_line '12-06 08:54:20.000 I/JMKHUD(1114): cp lane: hold drop idx=3 cur=9 age=0'; evt_line '12-06 08:54:25.000 I/JMKHUD(1114): cp lane: hold clear idx=5 cur=0 age=0'; evt_line '12-06 08:54:30.000 I/JMKHUD(1114): cp lane: hold other idx=1 cur=1 age=0'; evt_line '12-06 08:40:00.000 I/JMKHUD(1114): cp lane: hold held idx=2 cur=1 age=0'"
+    check "$SH: lane hold counts: held 2, replay 1 (the repeated line counts once), expire 1, drop 1, clear 1; an unknown word and an older line nothing" test "$(count 20261128 lstale.held)" = 2 -a "$(count 20261128 lstale.replay)" = 1 -a "$(count 20261128 lstale.expire)" = 1 -a "$(count 20261128 lstale.drop)" = 1 -a "$(count 20261128 lstale.clear)" = 1
     echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
     check "$SH: the report lines of the lane hold: what= n= (the stale clear keeps proj=cp)" bash -c "grep -qF 'what=replay n=1' $OUT/jmk-autoplay-hud-hud-20261128-lstale.json && grep -qF 'what=held n=2' $OUT/jmk-autoplay-hud-hud-20261128-lstale.json"
+    # 0.8.3 / next batch: the CarPlay lane comparison (SLSH): the verdict keys as before, the lanes counted apart (u=) and the branches (br=) in one file each per path, engine and app
+    car t6s; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
+    sl() { echo "evt_line '12-06 08:53:$1 I/JMKHUD(1114): SLSH: path=$2 eng=v2 app=x06e80903 b=$3 r=$4$5';"; }
+    run $SH "$(sl 47.880 A 300 narrow ' u=2;0;2;1;0 br=ttc-far') $(sl 48.880 A 300 narrow ' u=3;1;1;0;0 br=cost-narrow') $(sl 48.880 A 300 narrow ' u=3;1;1;0;0 br=cost-narrow') $(sl 49.880 A 40 miss ' u=1;0;3;2;1 br=ttc-far') $(sl 49.980 A 40 exact '') $(sl 50.880 B 40 nocmp ' br=elim') $(sl 51.880 B 40 nocmp ' u=9;9;9;9;9;9 br=Bad/Br')"
+    check "$SH: SLSH verdicts counted as before (the repeated line once; a line of the package before without u= / br= too)" test "$(count 20261128 slsh.A.v2.x06e80903.300.narrow)" = 2 -a "$(count 20261128 slsh.A.v2.x06e80903.40.miss)" = 1 -a "$(count 20261128 slsh.A.v2.x06e80903.40.exact)" = 1 -a "$(count 20261128 slsh.B.v2.x06e80903.40.nocmp)" = 2
+    check "$SH: SLSH lanes: 3 pictures, 1 wrong, 6 usable (1 grey), 6 not usable (3 left white); a bad u= or br= adds nothing" test "$(cat "$EV/20261128/slsh+.s.A.v2.x06e80903")" = "3 1 6 1 6 3" -a ! -e "$EV/20261128/slsh+.s.B.v2.x06e80903" -a "$(cat "$EV/20261128/slsh+.w.B.v2.x06e80903")" = "elim:1:0"
+    check "$SH: SLSH branches: ttc-far 2 (1 narrow), cost-narrow 1 (1 narrow)" test "$(cat "$EV/20261128/slsh+.w.A.v2.x06e80903")" = "ttc-far:2:1 cost-narrow:1:1"
+    echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
+    f=$OUT/jmk-autoplay-hud-hud-20261128-slsh.json
+    check "$SH: SLSH report: the old lines and one new line per path, engine and app" bash -c "grep -qF 'path=A eng=v2 app=x06e80903 b=300 r=narrow n=2' $f && grep -qF 'path=A eng=v2 app=x06e80903 s=3;1;6;1;6;3 w=ttc-far:2:1,cost-narrow:1:1' $f && grep -qF 'path=B eng=v2 app=x06e80903 w=elim:1:0' $f && grep -q '\"msg\":\"hud slanes shadow\"' $f && python3 -c \"import json;json.load(open('$f'))\""
+    run $SH "rm -f $OUT/*.json; evt_flush"
+    check "$SH: SLSH: taken by the menu: every counter file of the day gone" test ! -e "$EV/20261128"
+    # Gemini's audit 12-23 L3: a broken branch file (a * is no file name and no branch), and lanes without a branch are reported
+    car t6b; mkdir -p "$EV/20261128"; echo '*:1:0 elim:2:1 x:y:0 a:1:2:3' > "$EV/20261128/slsh+.w.A.v2.tmap"; echo '1 0 3 0 1 1' > "$EV/20261128/slsh+.s.B.v2.tmap"; echo '1 0 3 *' > "$EV/20261128/slsh+.s.A.v1.tmap"
+    run $SH "cd $EV/20261128; evt_slsh_branch $EV/20261128/slsh+.w.A.v2.tmap elim narrow; evt_slsh_more $EV/20261128"
+    check "$SH: SLSH broken files: only whole items stay; lanes alone are a line; broken lanes are none" test "$(cat "$EV/20261128/slsh+.w.A.v2.tmap")|$(tr '\n' '|' < "$WORK/out")" = "elim:3:2|path=A eng=v2 app=tmap w=elim:3:2|path=B eng=v2 app=tmap s=1;0;3;0;1;1|"
+    # next batch 6y.7: the lane hold, one count per end and kind (a repeated line, an unknown end: nothing)
+    car t6k; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
+    sh_() { echo "evt_line '12-06 08:53:$1 I/JMKHUD(1114): SLanes: hold end=$2 ms=2400 m=30->4 got=2 last=$3';"; }
+    run $SH "$(sh_ 47.880 passed clear) $(sh_ 47.880 passed clear) $(sh_ 48.880 passed clear) $(sh_ 49.880 cap pic) $(sh_ 50.880 nothread -) $(sh_ 51.080 new clear) $(sh_ 51.880 Odd clear) evt_line '12-06 08:53:52.880 I/JMKHUD(1114): SLanes: hold end=err RuntimeException'"
+    check "$SH: lane hold counts" test "$(count 20261128 slhold.passed.clear)$(count 20261128 slhold.cap.pic)$(count 20261128 slhold.nothread.none)$(count 20261128 slhold.err.none)$(count 20261128 slhold.new.clear)" = 21111 -a "$(ls "$EV/20261128" | grep -c '^slhold')" = 5
+    echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
+    check "$SH: lane hold report" bash -c "grep -q '\"msg\":\"hud lane hold\"' $OUT/jmk-autoplay-hud-hud-20261128-slhold.json && grep -qF 'end=passed last=clear n=2' $OUT/jmk-autoplay-hud-hud-20261128-slhold.json"
+    # the report is at most twice the old one: a day with one picture, and a full day (120 verdict keys, 12 path / engine / app with 14 branches each)
+    size() { wc -c < "$OUT/jmk-autoplay-hud-hud-20261128-slsh.json" | tr -d ' '; }
+    car t6s1; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
+    run $SH "$(sl 47.880 A 300 narrow ' u=2;0;2;1;0 br=ttc-far')"
+    echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"; a1=$(size)
+    run $SH "rm -f $OUT/*.json $EV/20261128/.sent-slsh $EV/20261128/slsh+.*; evt_flush"; a0=$(size)
+    car t6s2; mkdir -p "$EV/20261128"; k=0
+    for q in A B; do for g in v1 v2; do for c in tmap x51ada357 x06e80903; do
+        for b in 40 70 150 300; do for r in exact narrow none miss wide; do [ $k -lt 120 ] && echo 25 > "$EV/20261128/slsh.$q.$g.$c.$b.$r"; k=$((k + 1)); done; done
+        echo "250 25 700 60 500 300" > "$EV/20261128/slsh+.s.$q.$g.$c"
+        echo "ttc-far:25:12 ttc-before:25:12 ttc-gap:25:0 elim:25:12 elim-none:9:0 fork-straight:9:3 cost-narrow:25:9 cost-all:25:9 all:9:0 noside:2:0 pass-lock:25:9 hyst-hold:9:2 no-cand:9:0 white-kind:9:0" > "$EV/20261128/slsh+.w.$q.$g.$c"
+    done; done; done
+    echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"; b1=$(size)
+    run $SH "rm -f $OUT/*.json $EV/20261128/.sent-slsh $EV/20261128/slsh+.*; evt_flush"; b0=$(size)
+    check "$SH: SLSH report size: one picture $a0 -> $a1 bytes, a full day $b0 -> $b1 bytes, at most twice" test "$a1" -le $((a0 * 2)) -a "$b1" -le $((b0 * 2)) -a "$b1" -gt "$b0"
     # 0.3.17: the value slots read (EVT vals): counted per slot and answer; a slot or answer that is not one counts nothing
     car t6v; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
     run $SH "evt_line 'I/JMKHUD  ( 1950): EVT vals slot=a got=1 seq=1 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT vals slot=a got=1 seq=2 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT vals slot=l got=0 seq=3 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT vals slot=q got=1 seq=4 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT vals slot=w got=2 seq=5 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT vals slot=x got=1 seq=6 pid=1950'"
@@ -218,6 +256,19 @@ for SH in $SHELLS; do
     check "$SH: guide: an unknown kind, phone, metres or exit never reaches the file" bash -c "grep -qx 'kind=roundabout' '$G' && grep -qx 'm=120' '$G'"
     gl "state=ended proj=aa seq=9"
     check "$SH: guide: state=ended leaves v, state and t only" test "$(cat "$G")" = "$(printf 'v=1\nstate=ended\nt=1795000000')"
+    # hud_ev (6z.6): the app that guides is written with its start time; it dies -> "ended" at the next look, not after 20 s
+    mkdir -p "$T/proc/1697"; pst() { echo "1697 (com.google.android.projection.sink) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 $1 0 0" > "$T/proc/1697/stat"; }; pst 5005
+    gl "state=guiding proj=aa kind=right m=300 exit=0 seq=10"
+    check "$SH: guide: the app that said it: pid and start time, after the lines the menu knows" test "$(tail -1 "$G")" = app=1697.5005
+    run $SH "guide_expire"; check "$SH: guide: it lives, the line is new: it stays" grep -qx state=guiding "$G"
+    pst 9009; run $SH "guide_expire"; check "$SH: guide: its pid belongs to another process now: ended" grep -qx state=ended "$G"
+    pst 5005; gl "state=guiding proj=aa kind=right m=300 exit=0 seq=11"; rm -rf "$T/proc/1697"; run $SH "guide_expire"; check "$SH: guide: it is gone: ended at once" grep -qx state=ended "$G"
+    mkdir -p "$T/proc/1697"; pst 5005; gl "state=guiding proj=aa kind=right m=300 exit=0 seq=12"; rm -rf "$T/proc/1697"; mkdir -p "$T/data/nemesis/jmk-updates"; printf '# jmk flags seq=1\nhud_ev=0\n' > "$T/data/nemesis/jmk-updates/flags"
+    run $SH "guide_expire"; check "$SH: guide: hud_ev=0: only the 20 s, as before" grep -qx state=guiding "$G"; rm -rf "$T/data/nemesis/jmk-updates"
+    mkdir -p "$T/proc/1697"; pst 5005; printf 'v=1\nstate=guiding\nproj=aa\nkind=right\nm=300\nexit=0\nt=%s\napp=1697.5005\n' 1794999970 > "$G"; run $SH "guide_expire"; check "$SH: guide: it lives but has said nothing for 30 s: ended (the last limit)" grep -qx state=ended "$G"
+    mkdir -p "$T/proc/1697"; pst 5005; run $SH "guide_write guiding aa right 300 0 1697; guide_write ended; printf '1697 (x) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 9009 0 0\\n' > '$T/proc/1697/stat'; guide_write guiding aa right 300 0 1697"
+    check "$SH: guide: after an end the same pid is looked up afresh (it may be another process's)" grep -qx app=1697.9009 "$G"
+    rm -rf "$T/proc/1697"
     check "$SH: guide: it is no daily count (no evt files, no report)" bash -c "[ -z \"\$(ls '$T/data/nemesis/jmk-autoplay-hud/evt' 2>/dev/null | grep -v seen)\" ]"
     printf 'v=1\nstate=guiding\nproj=cp\nkind=left\nm=50\nexit=0\nt=1794999990\n' > "$G"; run $SH "guide_expire"
     check "$SH: guide: a 10 s old guiding file stays" grep -qx 'state=guiding' "$G"
@@ -352,8 +403,8 @@ F
     check "$SH: stock service report: the msg, the product line and the res d n lines" bash -c "grep -q '\"msg\":\"hud cluster text check\"' $OUT/jmk-autoplay-hud-hud-20261128-xchk.json && grep -qF 'product=NEEV.KOR.0000.V039.001.260902' $OUT/jmk-autoplay-hud-hud-20261128-xchk.json && grep -qF 'res=eq d=0 n=1' $OUT/jmk-autoplay-hud-hud-20261128-xchk.json"
     # 0.3.21: the frame record's sums: each number added per projection and what; a wrong number or projection adds nothing; the report lines
     car t6o; echo "Sat Nov 28 14:33:12 +09:00 2026" > "$T/date"
-    run $SH "evt_line 'I/JMKHUD  ( 1950): EVT out-sum proj=cp frames=120 dir=0 hudpic=1 text=2 end=0 rej=0 late=0 seq=1 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT out-sum proj=cp frames=30 dir=0 hudpic=0 text=0 end=1 rej=0 late=0 seq=2 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT out-sum proj=cp frames=30 dir=0 hudpic=0 text=0 end=1 rej=0 late=0 seq=2 pid=1950'; evt_line 'I/JMKHUD  ( 1951): EVT out-sum proj=aa frames=500 dir=0 hudpic=0 text=0 end=0 rej=7 late=3 pass=2 back=4 fclr=1 seq=1 pid=1951'; evt_line 'I/JMKHUD  ( 1951): EVT out-sum proj=xx frames=5 seq=2 pid=1951'; evt_line 'I/JMKHUD  ( 1951): EVT out-sum proj=aa frames=1x rej=1234567 seq=3 pid=1951'; evt_line 'I/JMKHUD  ( 1951): EVT out proj=aa idx=- far=67 near=none m=10 txt=-/-1 hudtxt=-/-1 cl=sent hud=same mis=- seq=4 pid=1951'"
-    check "$SH: out sums: added per projection and what, a replayed line once, a bad number or projection nothing, the EVT out line not counted" test "$(count 20261128 out.cp.frames)" = 150 -a "$(count 20261128 out.cp.text)" = 2 -a "$(count 20261128 out.cp.end)" = 1 -a "$(count 20261128 out.aa.rej)" = 7 -a "$(count 20261128 out.aa.late)" = 3 -a "$(count 20261128 out.aa.pass)" = 2 -a "$(count 20261128 out.aa.back)" = 4 -a "$(count 20261128 out.aa.fclr)" = 1 -a "$(count 20261128 out.aa.frames)" = 500 -a "$(count 20261128 out.cp.dir)" = none -a "$(ls "$EV/20261128" | grep -c '^out')" = 10
+    run $SH "evt_line 'I/JMKHUD  ( 1950): EVT out-sum proj=cp frames=120 dir=0 hudpic=1 text=2 end=0 rej=0 late=0 seq=1 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT out-sum proj=cp frames=30 dir=0 hudpic=0 text=0 end=1 rej=0 late=0 seq=2 pid=1950'; evt_line 'I/JMKHUD  ( 1950): EVT out-sum proj=cp frames=30 dir=0 hudpic=0 text=0 end=1 rej=0 late=0 seq=2 pid=1950'; evt_line 'I/JMKHUD  ( 1951): EVT out-sum proj=aa frames=500 dir=0 hudpic=0 text=0 end=0 rej=7 late=3 pass=2 back=4 fclr=1 wait=6 seq=1 pid=1951'; evt_line 'I/JMKHUD  ( 1951): EVT out-sum proj=xx frames=5 seq=2 pid=1951'; evt_line 'I/JMKHUD  ( 1951): EVT out-sum proj=aa frames=1x rej=1234567 seq=3 pid=1951'; evt_line 'I/JMKHUD  ( 1951): EVT out proj=aa idx=- far=67 near=none m=10 txt=-/-1 hudtxt=-/-1 cl=sent hud=same mis=- seq=4 pid=1951'"
+    check "$SH: out sums: added per projection and what, a replayed line once, a bad number or projection nothing, the EVT out line not counted" test "$(count 20261128 out.cp.frames)" = 150 -a "$(count 20261128 out.cp.text)" = 2 -a "$(count 20261128 out.cp.end)" = 1 -a "$(count 20261128 out.aa.rej)" = 7 -a "$(count 20261128 out.aa.late)" = 3 -a "$(count 20261128 out.aa.pass)" = 2 -a "$(count 20261128 out.aa.back)" = 4 -a "$(count 20261128 out.aa.fclr)" = 1 -a "$(count 20261128 out.aa.wait)" = 6 -a "$(count 20261128 out.aa.frames)" = 500 -a "$(count 20261128 out.cp.dir)" = none -a "$(ls "$EV/20261128" | grep -c '^out')" = 11
     echo "Sun Nov 29 00:01:02 +09:00 2026" > "$T/date"; run $SH "evt_flush"
     check "$SH: out report: the msg and the proj what n lines" bash -c "grep -q '\"msg\":\"hud out checks\"' $OUT/jmk-autoplay-hud-hud-20261128-out.json && grep -qF 'proj=cp what=frames n=150' $OUT/jmk-autoplay-hud-hud-20261128-out.json && grep -qF 'proj=aa what=late n=3' $OUT/jmk-autoplay-hud-hud-20261128-out.json && grep -qF 'proj=aa what=back n=4' $OUT/jmk-autoplay-hud-hud-20261128-out.json && grep -qF 'proj=aa what=fclr n=1' $OUT/jmk-autoplay-hud-hud-20261128-out.json"
     # 0.6.5: Leafia's primary step (aastep: one count per why), what the legacy events met (aastep-sum: numbers added, gapd as a bucket), the phone fingerprint (aafp: one count)

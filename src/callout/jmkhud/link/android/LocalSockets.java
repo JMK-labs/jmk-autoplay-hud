@@ -95,13 +95,13 @@ public final class LocalSockets {
                 }
                 if (have >= Wire.MAX_LINE) throw new IOException("line too long");
                 int n;
-                long t0 = System.currentTimeMillis();
+                long t0 = System.nanoTime();   // not the wall clock: the head unit sets it after the boot
                 try {
                     n = in.read(buf, have, buf.length - have);
                 } catch (SocketTimeoutException e) {
                     throw e;
                 } catch (IOException e) {
-                    throw ReadTimeout.map(e, System.currentTimeMillis() - t0, timeoutMs);
+                    throw ReadTimeout.map(e, (System.nanoTime() - t0) / 1000000L, timeoutMs);
                 }
                 if (n < 0) return null;
                 have += n;

@@ -92,6 +92,7 @@ public final class LaneHoldTest {
     }
 
     public static void main(String[] x) {
+        RawLanes.ownPropTest = "1";   // hud_cplanes: the older tests are what 0 (0.8.4) must still do; CpLaneLifeTest has the shipped state
         errHold();
         Vals.set(null, SL, null, null, null, null);
         Trig.env = new Trig.Env() {

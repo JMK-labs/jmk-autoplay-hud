@@ -242,6 +242,14 @@ public final class TrigTest {
         eq("idle: nothing live, nothing fires", 0, b.length());
 
         Trig.sink = null; Trig.clock = -1L; Trig.reset();
+        // audit D-08: every trigger's off switch has a name Android 4.4 can set (31 at most), no two the same, and it works
+        java.util.HashSet<String> offs = new java.util.HashSet<String>();
+        String[] codes = { "jump", "step", "type-unknown", "flicker", "stuck-near", "frozen", "drop-moving", "end-moving", "lane-hold", "lane-grey", "lane-flip", "hook-error" };
+        boolean fits = true;
+        for (String cd : codes) { String k = Trig.key(cd, "off"); offs.add(k); fits &= k.length() <= 31; }
+        eq("the off switches: at most 31, all different", true, fits && offs.size() == codes.length);
+        eq("the tunables keep their names", true, Trig.key("flicker", "n").equals("persist.gen5w.hud.tr.flicker.n") && Trig.key("drop-moving", "s").equals("persist.gen5w.hud.tr.dmove.s"));
+
         System.out.println(ok + " ok, " + bad + " bad");
         if (bad > 0) System.exit(1);
     }

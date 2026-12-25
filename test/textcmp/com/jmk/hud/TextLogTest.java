@@ -38,11 +38,11 @@ public final class TextLogTest {
         eq("same: one line", 1, c.size());
         eq("same: shape", "EVT text-cmp res=same hl=3 cl=3 cap=0 hr=0 cr=0 hb=0 cb=0", c.size() > 0 ? c.get(0).replaceAll(" seq=[0-9]+ pid=4242$", "") : null);
 
-        // the maneuver word in front on the cluster side only (hud first, then cross)
+        // the maneuver word in front on the cluster side only
         fresh();
-        TextLog.hud("예단포1로", 10);
-        t += 10;
         TextLog.cross("우회전 예단포1로");
+        t += 10;
+        TextLog.hud("예단포1로", 10);
         c = cmp();
         eq("prefix: one line", 1, c.size());
         eq("prefix: shape", "EVT text-cmp res=prefix hl=5 cl=9 cap=0 hr=0 cr=0 hb=0 cb=0", c.size() > 0 ? c.get(0).replaceAll(" seq=[0-9]+ pid=4242$", "") : null);

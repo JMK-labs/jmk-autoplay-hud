@@ -82,8 +82,12 @@ final class Trig {
     /** Android 4.4 refuses a property name of 32 characters or more (PROP_NAME_MAX): the codes whose full name would be too long use these short forms in the name (the trigger names in the log are unchanged) */
     private static final String[][] SHORT = { {"dropmoving", "dmove"}, {"stucknear", "snear"}, {"endmoving", "emove"} };
 
+    /** audit D-08: the same for the off switch alone, whose name is too long for these: they had none (a name of 32 or more could never be set, so there is no old one to clear) */
+    private static final String[][] SHORT_OFF = { {"flicker", "flick"}, {"lanehold", "lhold"}, {"lanegrey", "lgrey"}, {"laneflip", "lflip"}, {"hookerror", "hook"}, {"typeunknown", "utype"} };
+
     static String key(String code, String name) {
         String c = code.replace("-", "");
+        if ("off".equals(name)) for (int i = 0; i < SHORT_OFF.length; i++) if (SHORT_OFF[i][0].equals(c)) { c = SHORT_OFF[i][1]; break; }
         for (int i = 0; i < SHORT.length; i++) if (SHORT[i][0].equals(c)) { c = SHORT[i][1]; break; }
         return "persist.gen5w.hud.tr." + c + "." + name;
     }
@@ -372,6 +376,7 @@ final class Trig {
         else if (what == 4) curSet(a);
         else if (what == 5) curCount = a >= 0 && a < 65536 ? a : -1;
         else if (what == 6) curShown = a == 0 ? 0 : a > 0 && a < 256 ? 1 : -1;
+        else if (what == 7) try { LaneStale.phone(a); } catch (Throwable t) { /* no LaneStale in this build */ }
     }
 
     // ------------------------------------------------------------------------------------------------ the current lane index (CarPlay)

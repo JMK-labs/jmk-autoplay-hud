@@ -50,5 +50,7 @@ if [ "$LEFTOVER_RC" = 22 ]; then
     else log "FAIL: 차가 P단이 아니어서 예전 HUD를 되돌리지 않았습니다. P단에서 다시 설치해 주세요."; exit 1; fi
 fi
 gate gate_hud_unknown "$PKG/tools/hud-step" 0
+cache_fresh   # after a removal, or with an app left undecided: the steps run, so that their records are there (lp-common.sh)
+rm -f "$STORE/na-asked" 2>/dev/null   # a new install: its own tries
 rm -f "$STORE/bridge-off" "$STORE/bridge-half" 2>/dev/null   # 0.8.3 audit #3: fresh install/update starts with a clean bridge state
 exit 0

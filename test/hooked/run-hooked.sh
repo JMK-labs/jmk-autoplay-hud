@@ -10,7 +10,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 HOOK=${1:-${JMK_HOOK_DEX:-}}; BASE=${2:-${JMK_BASE_DEX:-}}
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}; platform=$sdk/platforms/android-19/android.jar; d8=$sdk/build-tools/35.0.0/d8
 dev=$(adb devices 2>/dev/null | awk '/^emulator-[0-9]+\tdevice$/ {print $1; exit}')
-[ -n "$dev" ] && [ -f "$platform" ] && [ -x "$d8" ] && [ -f "$HOOK" ] && [ -f "$BASE" ] || { echo "skip: no emulator / SDK / result dex (hooked-applyLanes test not run)"; exit 0; }
+miss=; [ -n "$dev" ] || miss=" an emulator (adb devices shows none)"
+for f in "$platform" "$d8" "${HOOK:-the hooked result dex, argument 1}" "${BASE:-the 0.3.2 result dex, argument 2}"; do [ -f "$f" ] || miss="$miss, $f"; done
+[ -z "$miss" ] || { echo "skip: hooked-applyLanes test not run, missing:${miss#,}"; exit 0; }
 W=$(mktemp -d "${TMPDIR:-/tmp}/jmk-hooked.XXXXXX"); trap 'rm -rf "$W"' EXIT
 javac -source 7 -target 7 -Xlint:-options -bootclasspath "$platform" -d "$W/c" $(find "$here/src" -name '*.java') || { echo "FAIL the doubles do not compile"; exit 1; }
 javac -source 7 -target 7 -Xlint:-options -bootclasspath "$platform" -d "$W/n" $(find "$here/nullleafia" -name '*.java') || { echo "FAIL the null LeafiaLane does not compile"; exit 1; }

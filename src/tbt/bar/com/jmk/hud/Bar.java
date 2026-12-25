@@ -26,6 +26,8 @@ public final class Bar {
     /** the broadcast (value only: the int extra "bar") */
     public static final String ACTION = "com.jmk.hud.BAR";
     public static final String EXTRA_BAR = "bar";
+    /** 6z.6: a Binder of the sending process that does nothing: the navigation process is told by the system when that process is gone */
+    public static final String EXTRA_WHO = "who";
     /** the phone sets no bar (guidance ended, nothing to show): the stock bar goes out */
     public static final int NONE = -1;
     /** the same value is sent again after this while a bar is shown (the navigation process may start later) */
@@ -119,9 +121,11 @@ public final class Bar {
         /** the last bar the stock navigation sent (what goes back) */
         int stockBar;
         boolean seen;
+        /** 6z.6: the system tells when the sender of the bar dies: its silence says nothing then */
+        boolean told;
 
         boolean active(boolean phone, long now) {
-            return phone && phoneBar != NONE && now - barAt < EXPIRE_MS;
+            return phone && phoneBar != NONE && (told || now - barAt < EXPIRE_MS);
         }
 
         /** a stock trap-info call: the bar to send really (the phone's or the stock one) */
@@ -156,6 +160,10 @@ public final class Bar {
         /** the bar the cluster should have now */
         public int current() {
             return overriding ? phoneBar : stockBar;
+        }
+
+        public void told(boolean v) {
+            told = v;
         }
 
         public boolean isOverriding() {

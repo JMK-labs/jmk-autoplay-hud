@@ -252,7 +252,8 @@ public final class Word {
     // ------------------------------------------------------------------------------------------------ the hooks
     /** DiPO bridge build: the road name of the cluster interface, with the stock update's own arguments (u, key, message). */
     public static String cp(Object u, Object a, Object b, String name) {
-        return Out.clText(name, cp0(u, a, b, name, shortName(name, "cp")));   // 0.3.21: the HUD list frame gets the same text for the same name (Out.hudText); 0.7.1: shortName
+        String text = cp0(u, a, b, name, shortName(name, "cp"));
+        return Near.cpWaiting() ? text : Out.clText(name, text);   // 0.3.21: the HUD list frame gets the same text for the same name (Out.hudText); 0.7.1: shortName
     }
 
     /** raw = the name as the phone sent it (the facility rule and the counters read it), name = the text to show (raw, or shortName's) */
@@ -263,6 +264,7 @@ public final class Word {
             String text = lastDescText;
             lastDescText = null;
             facIcon = 0;
+            if (Near.cpWait(u, a, b, f)) return Out.cpNameKept(name);   // 0.8.5: the next maneuver without its own distance: the shown road name stays, TurnsOut.cpFar sends no frame
             if (f == null || f.length < 6) {
                 lastDesc = null;
                 return name;

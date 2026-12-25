@@ -227,6 +227,7 @@ public final class Release {
         if (phoneOff(p)) return;   // 0.7.1: the phone side is off (PhoneGate): its picture is not ours to clear, the stock one stays
         try {
             boolean doIt = rr.on;
+            if (doIt && notOwner(p)) return;
             boolean done = doIt && act.clear();
             String rel = doIt && done ? "done" : "would";
             int lane = 0;   // 0.3.13: a lane picture is shown (CarPlay): with the switch on it is cleared with the rest, off it is only counted
@@ -264,6 +265,7 @@ public final class Release {
         if (phoneOff("aa")) return true;   // 0.7.1 (as above)
         try {
             boolean doIt = !Out.aaBlankOff();
+            if (doIt && notOwner("aa")) return true;
             boolean done = doIt && act.clear();
             if (done) {
                 synchronized (Release.class) { fired = true; }   // review: only a real clear stops the speed rule for this maneuver (off / a failed call leave it as it was)
@@ -334,6 +336,18 @@ public final class Release {
 
     private static boolean gateLogged;
 
+    /** audit D-07: what is on the cluster is another owner's (MainOwner): not ours to clear. Asked only when we would clear, without our lock. */
+    private static boolean notOwner(String role) {
+        if (MainOwner.canClear("cp".equals(role) ? MainOwner.ROLE_CP : MainOwner.ROLE_AA)) return false;
+        if (!ownerLogged) {
+            ownerLogged = true;
+            log("Release: the cluster is not this side's (MainOwner): no clear");
+        }
+        return true;
+    }
+
+    private static boolean ownerLogged;
+
     private static boolean clearCluster() {
         if (!relhud()) return clearCluster071();
         try {
@@ -356,8 +370,7 @@ public final class Release {
             if (mgr != null && hudBlank(mgr)) return true;   // Android Auto: the manager's own HUD blank (the list blank, the sub info, the lanes, the reset)
             Method list = k.getMethod("updateTPTurnListNew", byte[].class);
             Method sub = k.getMethod("updateTBTSubInfo2C", int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class);
-            info.invoke(c, 8, 0, 0f, 0f, 0, -1, 0, 0, -1);
-            list.invoke(c, (Object) new byte[] { (byte) 0xF2, 0 });
+            list.invoke(c, (Object) new byte[] { (byte) 0xF2, 0 });   // the no-picture call went out above, once (audit D-07: it went twice here)
             sub.invoke(c, 0, 0, 0, 0, 0, 0, 0, 0, 0);
             hudForget(mgr != null ? mgr : u);   // the frame record the stock "same as last" test reads: as its sendHudBlank leaves it
             return true;
@@ -420,6 +433,7 @@ public final class Release {
 
     /** tests: forget everything */
     static synchronized void forget() {
+        ownerLogged = false;
         aaMgrRef = null;
         synchronized (RELHUD_LOCK) { relhudAt = Long.MIN_VALUE; relhudOn = false; }
         live = false;

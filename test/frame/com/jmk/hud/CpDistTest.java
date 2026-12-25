@@ -57,6 +57,7 @@ public final class CpDistTest {
     }
 
     static void resetAll() {
+        Near.cpWaitForget();   // these updates do not come by Word.cp: hud_cpd0's own hold, as in 0.8.4
         P.clear();
         CpDist.reset();
         CpDist.setPropSource(new CpDist.PropSource() {

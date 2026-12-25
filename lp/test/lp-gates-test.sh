@@ -42,7 +42,7 @@ check "  reason" has "converter"
 check "  report written: install: needs-converter" test -f "$T/data/local/tmp/jmk-map-menu/outbox/jmk-autoplay-hud-install-needs-converter.json"
 car j FAIL; pre; check "preinstall: cannot tell -> refused" test $RC = 1
 check "  report converter-check-failed" test -f "$T/data/local/tmp/jmk-map-menu/outbox/jmk-autoplay-hud-install-converter-check-failed.json"
-car j2 FAIL; echo "nemesis install --update x.zip" > "$T/parent.cmdline"; pre; check "0.6.4 preinstall in an update: a converter check that cannot run is logged, not refused (a refusal would leave no add-on)" test $RC = 0
+car j2 FAIL; printf 'nemesis\0install\0--update\0x.zip\0' > "$T/parent.cmdline"; pre; check "0.6.4 preinstall in an update: a converter check that cannot run is logged, not refused (a refusal would leave no add-on)" test $RC = 0
 check "  the log says so" has "the converter state could not be checked"
 car k NATIVE 1.16.2; pre; check "preinstall: NEMESIS 1.16.2 refused" test $RC = 1
 car k2 NATIVE 1.17.0; pre; check "preinstall: NEMESIS 1.17.0 refused (1.17.1 is the floor)" test $RC = 1 -a "$(ls "$T/data/local/tmp/jmk-map-menu/outbox" | grep -c nemesis-too-old)" = 1
@@ -103,7 +103,7 @@ N
 }
 for PF_SH in sh $(command -v mksh); do
     s=${PF_SH##*/}
-    pf "usb-handler|USB|1|service|1.17.1|x"; check "preflight($s): AutoPlay absent -> refused, one line" test "$RC" = 1 -a "$OUT" != "${OUT#Wireless AutoPlay 1.4.4 이상이 먼저 필요합니다}"
+    pf "usb-handler|USB|1|service|1.17.1|x"; check "preflight($s): AutoPlay absent -> refused, one line" test "$RC" = 1 -a "$OUT" != "${OUT#Wireless AutoPlay 2.0.0 이상이 먼저 필요합니다}"
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.5.9|x"; check "preflight($s): 0.5.9 -> refused" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.11|x"; check "preflight($s): 0.6.11 -> refused" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.12|x"; check "preflight($s): 0.6.12 -> refused (no h19 set)" test "$RC" = 1
@@ -111,7 +111,7 @@ for PF_SH in sh $(command -v mksh); do
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.15|x"; check "preflight($s): 0.6.15 -> refused (it carries the h19 set only)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.17|x"; check "preflight($s): 0.6.17 -> refused" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.17|x"; check "preflight($s): the LAST line of a refusal is the sentence (MAP shows it)" test "${OUT##*
-}" = "Wireless AutoPlay 1.4.4 이상이 먼저 필요합니다 (jmk-autoplay 0.6.17 is older than 1.4.4)"
+}" = "Wireless AutoPlay 2.0.0 이상이 먼저 필요합니다 (jmk-autoplay 0.6.17 is older than 2.0.0)"
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.18|x"; check "preflight($s): 0.6.18 -> refused (it carries the sets up to h24, not this package's h26)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.6.19|x"; check "preflight($s): 0.6.19 -> refused (below 1.0.0)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.99.9|x"; check "preflight($s): 0.99.9 -> refused" test "$RC" = 1
@@ -123,22 +123,26 @@ for PF_SH in sh $(command -v mksh); do
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.1|x"; check "preflight($s): 1.4.1 -> refused (0.8.2: it carries h50, not h52)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.2|x"; check "preflight($s): 1.4.2 -> refused (0.8.4: it carries h51, not h53)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.3|x"; check "preflight($s): 1.4.3 -> refused (0.8.4: it carries h52 / j45, not h53 / j46)" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.4|x"; check "preflight($s): 1.4.4 -> go on (it carries h53 with j46: 0.8.4's pair)" test "$RC" = 0
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.4|x"; check "preflight($s): 1.4.4 -> refused (0.8.4's pair)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.5|x"; check "preflight($s): 1.4.5 -> refused, the last line is the sentence, nothing written" test "$RC$WROTE${OUT##*
+}" = "10Wireless AutoPlay 2.0.0 이상이 먼저 필요합니다 (jmk-autoplay 1.4.5 is older than 2.0.0)"
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|2.0.0|x"; check "preflight($s): 2.0.0 -> go on" test "$RC" = 0
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.5|x"; check "preflight($s): 1.3.5 -> refused (= 1.3.5.0: it carries up to h43)" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.5.9|x"; check "preflight($s): 1.3.5.9 -> refused (four parts, under 1.4.4)" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.9.9|x"; check "preflight($s): 1.3.9.9 -> refused (four parts, under 1.4.4)" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4|x"; check "preflight($s): 1.4 -> refused (= 1.4.0: a missing part is 0, under 1.4.4)" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.0.10|x"; check "preflight($s): 1.4.0.10 -> refused (four parts, under 1.4.4)" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.1.10|x"; check "preflight($s): 1.4.1.10 -> refused (four parts, under 1.4.4)" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.2.10|x"; check "preflight($s): 1.4.2.10 -> refused (four parts, under 1.4.4)" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.3.10|x"; check "preflight($s): 1.4.3.10 -> refused (four parts, under 1.4.4)" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.4.10|x"; check "preflight($s): 1.4.4.10 -> go on (numeric fourth part)" test "$RC" = 0
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.5.9|x"; check "preflight($s): 1.3.5.9 -> refused (four parts, under 2.0.0)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.9.9|x"; check "preflight($s): 1.3.9.9 -> refused (four parts, under 2.0.0)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4|x"; check "preflight($s): 1.4 -> refused (= 1.4.0: a missing part is 0, under 2.0.0)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.0.10|x"; check "preflight($s): 1.4.0.10 -> refused (four parts, under 2.0.0)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.1.10|x"; check "preflight($s): 1.4.1.10 -> refused (four parts, under 2.0.0)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.2.10|x"; check "preflight($s): 1.4.2.10 -> refused (four parts, under 2.0.0)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.3.10|x"; check "preflight($s): 1.4.3.10 -> refused (four parts, under 2.0.0)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.5.10|x"; check "preflight($s): 1.4.5.10 -> refused (four parts, under 2.0.0)" test "$RC" = 1
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|2.0.0.10|x"; check "preflight($s): 2.0.0.10 -> go on (numeric fourth part)" test "$RC" = 0
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3.0|x"; check "preflight($s): 1.3.0 -> refused (it carries h35, not this package's h36)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.2.9|x"; check "preflight($s): 1.2.9 -> refused (it carries h34, not this package's h35)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.2.5|x"; check "preflight($s): 1.2.5 -> refused (void, never published; no job.lock check in its repair guard)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.2.4|x"; check "preflight($s): 1.2.4 -> refused (void, never published; its canary repair has no repair guard)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.2.3|x"; check "preflight($s): 1.2.3 -> refused (no --result: its boot check cannot read our port records)" test "$RC" = 1
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.10.0|x"; check "preflight($s): 1.10.0 -> go on (numeric compare)" test "$RC" = 0
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|2.10.0|x"; check "preflight($s): 2.10.0 -> go on (numeric compare)" test "$RC" = 0
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.0|x"; check "preflight($s): 1.0 -> refused (= 1.0.0)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.2|x"; check "preflight($s): 1.2 -> refused (= 1.2.0, under 1.2.1)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.2.0|x"; check "preflight($s): 1.2.0 -> refused (0.6.4 needs set h32)" test "$RC" = 1
@@ -147,7 +151,8 @@ for PF_SH in sh $(command -v mksh); do
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.3|x"; check "preflight($s): 1.3 -> refused (= 1.3.0, under 1.3.1)" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application||x"; check "preflight($s): no version in the list -> refused" test "$RC" = 1
     pf "" 0.6.11; check "preflight($s): no list, installed NEMESIS.data 0.6.11 -> refused" test "$RC" = 1
-    pf "" 1.4.4; check "preflight($s): no list, installed NEMESIS.data 1.4.4 -> go on" test "$RC" = 0
+    pf "" 2.0.0; check "preflight($s): no list, installed NEMESIS.data 2.0.0 -> go on" test "$RC" = 0
+    pf "" 1.4.5; check "preflight($s): no list, installed NEMESIS.data 1.4.5 -> refused" test "$RC" = 1
     pf "" 1.4.3; check "preflight($s): no list, installed NEMESIS.data 1.4.3 -> refused" test "$RC" = 1
     pf "" 1.4.2; check "preflight($s): no list, installed NEMESIS.data 1.4.2 -> refused" test "$RC" = 1
     pf "" 1.4.1; check "preflight($s): no list, installed NEMESIS.data 1.4.1 -> refused" test "$RC" = 1
@@ -161,13 +166,13 @@ PF_SH=sh; s=sh
 nem() {   # nem <version> <livepatch status>: the nemesis stub of pf() with a version and a status
     cat > "$T/system/xbin/nemesis" <<N
 #!/bin/sh
-case "\$1" in pkg-list) echo "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.4|x" ;; version) echo "NEMESIS $1" ;; livepatch) echo "$2" ;; esac
+case "\$1" in pkg-list) echo "jmk-autoplay|JMK Wireless AutoPlay|0|application|2.0.0|x" ;; version) echo "NEMESIS $1" ;; livepatch) echo "$2" ;; esac
 N
     chmod +x "$T/system/xbin/nemesis"
 }
-pfx() {   # pfx <nemesis version> <livepatch status> [extra package dirs...]: pf() with AutoPlay 1.4.4 and the stub above, the extra dirs under apps/
+pfx() {   # pfx <nemesis version> <livepatch status> [extra package dirs...]: pf() with AutoPlay 2.0.0 and the stub above, the extra dirs under apps/
     local nv=$1 ls=$2; shift 2
-    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|1.4.4|x"
+    pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|2.0.0|x"
     mkdir -p "$T/data/nemesis/apps/jmk-autoplay"; for d in "$@"; do mkdir -p "$T/data/nemesis/apps/$d"; done
     nem "$nv" "$ls"
     OUT=$(cd "$PK" && JMK_LEGACY_VER=$LEGACY_VER JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims sh ./scripts/preflight.sh 2>&1); RC=$?
@@ -202,7 +207,7 @@ car w8 NATIVE 1.17.1 "wrapper=1 safe=1"; pre; check "preinstall first install (n
 car w9 NATIVE; stub 'echo "unknown=none"' 0; mkdir "$T/data/nemesis/apps/projection.carplay-aa"; pre; check "preinstall first install: NEMESIS's projection.carplay-aa is not another projection app" test $RC = 0
 # 0.3.20 round: the update is known by the COMMAND (--update in the parent's command line: a direct update from any older version, which left no mark), the mark is read once and only when fresh,
 # and the sentence is the LAST line of every refusal
-car x1 NATIVE 1.17.1 "wrapper=1 safe=1"; echo "nemesis install --update x.zip" > "$T/parent.cmdline"; pre; check "preinstall update by the command (no mark at all): safe mode is not refused" test $RC = 0
+car x1 NATIVE 1.17.1 "wrapper=1 safe=1"; printf 'nemesis\0install\0--update\0x.zip\0' > "$T/parent.cmdline"; pre; check "preinstall update by the command (no mark at all): safe mode is not refused" test $RC = 0
 # the real /proc/<pid>/cmdline shape: words separated by NUL (printf '\0'), no newline; the preinstall runs under sh and under mksh (the car's shell)
 for PRE_SH in sh $(command -v mksh); do
     car xn NATIVE 1.17.1 "wrapper=1 safe=1"; printf 'nemesis\0install\0--update\0/data/local/tmp/x.zip\0' > "$T/parent.cmdline"
@@ -212,7 +217,20 @@ for PRE_SH in sh $(command -v mksh); do
     OUT=$(cd "$PK" && PKG="$PK" JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims $PRE_SH ./scripts/preinstall.sh 2>&1); RC=$?
     check "preinstall ($PRE_SH): a NUL-separated cmdline without --update is a first install (refused)" test $RC = 1
 done
-car x2 NATIVE 1.17.1 "wrapper=1 safe=1"; echo "nemesis install x.zip" > "$T/parent.cmdline"; pre; check "preinstall: a plain install command with no mark is a first install: refused" test $RC = 1
+car xo NATIVE 1.17.1 "wrapper=1 safe=1"; printf 'nemesis\0install\0/data/local/tmp/hud--update.zip\0' > "$T/parent.cmdline"; pre; check "preinstall: --update only in the name of the zip is a first install: refused (batch audit 12-24 #2)" test $RC = 1
+# batch audit 12-24 C2: NEMESIS's cache would give a removed and re-installed version its outputs without a step, and so without a record: our stock files' outputs go before NEMESIS looks (the preinstall)
+cch() {   # cch <name>: a car with a cache; the fake nemesis hands out the stock file as `livepatch stock` does
+    car "$1" NATIVE; mkdir -p "$T/data/nemesis/livepatch/cache/out" "$T/system/app" "$T/data/nemesis/jmk-autoplay-hud"; echo "stock gpm" > "$T/system/app/HKMC_GPM.odex"; echo "stock lib" > "$T/system/lib/libautoreceiver_infobank.so"
+    printf '#!/bin/sh\ncase "$1 $2" in version*) echo "NEMESIS $NV" ;; "livepatch stock") [ -f "%s$3" ] || exit 2; cat "%s$3" > "$4" ;; livepatch*) echo "$LPS" ;; esac\n' "$T" "$T" > "$T/system/xbin/nemesis"; chmod +x "$T/system/xbin/nemesis"
+    CO=$T/data/nemesis/livepatch/cache/out; MG=$(command md5 -q "$T/system/app/HKMC_GPM.odex" 2>/dev/null || md5sum "$T/system/app/HKMC_GPM.odex" | cut -d' ' -f1); ML=$(command md5 -q "$T/system/lib/libautoreceiver_infobank.so" 2>/dev/null || md5sum "$T/system/lib/libautoreceiver_infobank.so" | cut -d' ' -f1)
+    echo a > "$CO/$MG.k1"; echo b > "$CO/$MG.k2"; echo c > "$CO/$ML.k1"; echo d > "$CO/0123456789abcdef0123456789abcdef.k9"
+}
+cch c2a; pre; check "C2: an install that finds no record of ours: the kept outputs of our stock files go, another file's stays" test "$RC $(ls "$CO" | tr '\n' ' ')" = "0 0123456789abcdef0123456789abcdef.k9 "
+check "  nothing of the look stays behind" bash -c "! ls '$T'/data/local/tmp/jmk-autoplay-hud.stock.* >/dev/null 2>&1"
+cch c2b; echo "HKMC_GPM 0 x" > "$T/data/nemesis/jmk-autoplay-hud.ports"; pre; check "  our records are there (an update, a repeated install): the cache is left alone" test "$RC $(ls "$CO" | wc -l | tr -d ' ')" = "0 4"
+mkdir -p "$T/data/nemesis/jmk-autoplay-hud/no-answer"; echo x > "$T/data/nemesis/jmk-autoplay-hud/no-answer/HKMC_GPM"; pre; check "  records, but an app was left undecided: every step runs again" test "$(ls "$CO" | wc -l | tr -d ' ')" = 1
+cch c2c; rm "$T/system/app/HKMC_GPM.odex" "$T/system/lib/libautoreceiver_infobank.so"; pre; check "  the stock files cannot be read: nothing is taken out, the install goes on" test "$RC $(ls "$CO" | wc -l | tr -d ' ')" = "0 4"
+car x2 NATIVE 1.17.1 "wrapper=1 safe=1"; printf 'nemesis\0install\0x.zip\0' > "$T/parent.cmdline"; pre; check "preinstall: a plain install command with no mark is a first install: refused" test $RC = 1
 check "  the sentence is the last line" test "${OUT##*
 }" != "${OUT##*
 *detail:}" -a "$(echo "$OUT" | tail -1 | grep -c 'FAIL: ')" = 1 2>/dev/null
@@ -221,6 +239,28 @@ check "  the stale mark is gone" test ! -e "$T/data/nemesis/jmk-autoplay-hud.upd
 car x4 NATIVE 1.17.1 "wrapper=1 safe=1"; upd; pre; check "preinstall: a fresh mark is an update" test $RC = 0
 check "  the mark is consumed (read once)" test ! -e "$T/data/nemesis/jmk-autoplay-hud.update"
 pre; check "  a second install right after it is a first install: refused" test $RC = 1
+# hud_ev (PROCESS-FLOWS 6z.6): the mark names its update: the NEMESIS process (pid and start) and the boot. The hooks run here as NEMESIS starts them: nemesis -> sh <hook>
+cat > "$WORK/nem" <<'N'
+#!/bin/sh
+# nem <start> <hook>: this process is "nemesis" in the fake /proc, started at <start>; NEM_AS: under another pid's name
+mkdir -p "$JMK_HUD_TEST_ROOT/proc/$$" "$JMK_HUD_TEST_ROOT/proc/${NEM_AS:-$$}"
+echo "$$ (${NEM_COMM:-nemesis}) S ${NEM_AS:-1} 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 $1 0 0" > "$JMK_HUD_TEST_ROOT/proc/$$/stat"
+[ -z "$NEM_AS" ] || echo "$NEM_AS (nemesis) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 $1 0 0" > "$JMK_HUD_TEST_ROOT/proc/$NEM_AS/stat"
+sh "$2"; exit $?
+N
+chmod +x "$WORK/nem"
+hk() { OUT=$(cd "$PK" && PKG="$PK" JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims NEM_COMM=sh NEM_AS=${3:-900} "$WORK/nem" "$1" "./scripts/$2" 2>&1); RC=$?; }   # hk <start of the install's nemesis> <hook> [its pid]
+ucar() { car "$1" NATIVE 1.17.1 "wrapper=1 safe=1"; mkdir -p "$T/proc/sys/kernel/random" "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud" "$T/data/nemesis"; echo boot-1 > "$T/proc/sys/kernel/random/boot_id"; printf 'id=jmk-autoplay-hud\n' > "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud/NEMESIS.data"; }
+UM() { echo "$T/data/nemesis/jmk-autoplay-hud.update"; }
+ucar e1; hk 7700 preuninstall.sh; check "update mark: the first line as ever, the second names the job and the boot" bash -c "sed -n 1p '$(UM)' | grep -qE '^[^ ]+ [0-9]+\$' && [ \"\$(sed -n 2p '$(UM)')\" = 'job=900.7700 boot=boot-1' ]"
+{ read -r a b; read -r c; } < "$(UM)"; echo "$a $((b - 7200))" > "$(UM)"; echo "$c" >> "$(UM)"; hk 7700 preinstall.sh; check "  an update that ports for two hours: the same job: an update (before: a first install after 15 minutes, refused, the add-on lost)" test $RC = 0
+ucar e2; hk 7700 preuninstall.sh; hk 8800 preinstall.sh; check "  another install a moment later (another NEMESIS process, also with that pid again): a first install: refused" test $RC = 1
+ucar e3; hk 7700 preuninstall.sh; echo boot-2 > "$T/proc/sys/kernel/random/boot_id"; hk 7700 preinstall.sh; check "  another boot: the same" test $RC = 1
+ucar e4; echo "0.8.4 $(date +%s)" > "$(UM)"; hk 7700 preinstall.sh; check "  a mark of an older version (one line), fresh: an update, as before" test $RC = 0
+ucar e5; echo "0.8.4 $(($(date +%s) - 1000))" > "$(UM)"; hk 7700 preinstall.sh; check "  one line, older than 15 minutes: none, as before" test $RC = 1
+ucar e6; hk 7700 preuninstall.sh; pre; check "  our own NEMESIS process cannot be found: the 15 minutes decide, as before" test $RC = 0
+ucar e7; mkdir -p "$T/data/nemesis/jmk-updates"; printf '# jmk flags seq=1\nhud_ev=0\n' > "$T/data/nemesis/jmk-updates/flags"; hk 7700 preuninstall.sh; hk 8800 preinstall.sh; check "  hud_ev=0: the 15 minutes decide, whatever the second line" test $RC = 0
+ucar e8; hk 7700 preuninstall.sh; check "  the reader of an older version (read -r v t of the first line) takes the mark as its own" bash -c "read -r v t < '$(UM)'; case \"\$t\" in ''|*[!0-9]*) exit 1 ;; esac"
 car x5 NATIVE; mkdir "$T/data/nemesis/apps/danpung"; pre; check "preinstall first install: another projection package refused, the sentence last" test $RC = 1 -a "$(echo "$OUT" | tail -1 | grep -c 'another phone-projection package')" = 1
 car x6 NATIVE; stub 'echo "app=HKMC_GPM code=97012354"' 11; pre; check "preinstall first install: unknown code refused, the sentence last" test $RC = 1 -a "$(echo "$OUT" | tail -1 | grep -c '확인되지 않은')" = 1
 car x7 NATIVE 1.17.1 "wrapper=1 safe=0"; stub 'echo "unknown=none"' 0; pre; check "preinstall: every passing gate says so in the log" bash -c "grep -c 'gate gate_.*: ok' '$T/data/nemesis/jmk-autoplay-hud.log' | grep -qx 5"
@@ -229,10 +269,10 @@ check "  the line before it has the category and the hud-ask text" test "$(echo 
 pfx 1.17.1 "wrapper=1 safe=1
 /system/app/HKMC_GPM.odex mounted"; check "preflight: safe mode: the last line is the sentence, the detail is one line" test "$(echo "$OUT" | tail -1 | grep -c 'safe mode is on')" = 1 -a "$(echo "$OUT" | grep -c 'HKMC_GPM')" = 0
 cp "$WORK/hud-step.real" "$PK/tools/hud-step"
-check "migrate.meta names the preflight; depends carries the same floor" bash -c "grep -q '^preflight=scripts/preflight.sh' '$here/../package/migrate.meta.in' && grep -q '^depends=\"jmk-autoplay@>=1.4.4,' '$here/../package/NEMESIS.data.in'"
+check "migrate.meta names the preflight; depends carries the same floor" bash -c "grep -q '^preflight=scripts/preflight.sh' '$here/../package/migrate.meta.in' && grep -q '^depends=\"jmk-autoplay@>=2.0.0,' '$here/../package/NEMESIS.data.in'"
 # NEMESIS refuses the install when a depends item is missing, before any hook or LivePatch step: the order in NEMESIS's own install code (JMK_NEMESIS_SRC = its native/ dir)
 dep=$(grep -E '^depends=' "$here/../package/NEMESIS.data.in")
-check "depends names jmk-autoplay as a plain (needed) item, at 1.4.4 or newer" test -n "$(echo "$dep" | tr ',"' '\n\n' | grep -x 'jmk-autoplay@>=1.4.4')"
+check "depends names jmk-autoplay as a plain (needed) item, at 2.0.0 or newer" test -n "$(echo "$dep" | tr ',"' '\n\n' | grep -x 'jmk-autoplay@>=2.0.0')"
 if [ -f "${JMK_NEMESIS_SRC:-/nonexistent}/pkg.c" ]; then
     order=$(python3 - "$JMK_NEMESIS_SRC/pkg.c" <<'PY'
 import re, sys

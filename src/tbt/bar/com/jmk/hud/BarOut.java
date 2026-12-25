@@ -26,6 +26,8 @@ import android.util.Log;
 public final class BarOut {
     private static final String TAG = "JMKHUD";
     private static final Bar.Sender SENDER = new Bar.Sender();
+    /** 6z.6: goes with every value; an older navigation patch does not look at it */
+    private static final android.os.IBinder WHO = new android.os.Binder();
 
     private BarOut() {
     }
@@ -55,6 +57,11 @@ public final class BarOut {
             Intent i = new Intent(Bar.ACTION);
             i.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
             i.putExtra(Bar.EXTRA_BAR, bar);
+            if (Alive.on()) {
+                android.os.Bundle b = new android.os.Bundle();
+                b.putBinder(Bar.EXTRA_WHO, WHO);
+                i.putExtras(b);
+            }
             c.sendBroadcast(i);
             Log.i(TAG, "Bar: " + who + " broadcast bar " + (bar == Bar.NONE ? "none" : String.valueOf(bar)));
         } catch (Throwable t) {

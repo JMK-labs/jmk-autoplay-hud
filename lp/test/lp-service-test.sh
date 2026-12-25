@@ -25,7 +25,7 @@ car() {   # car <name>: a fresh root and a package copy; $T $P
     cat > "$P/tools/hud-step" <<'S'
 #!/bin/sh
 case "$1" in
-    profile) echo "$PROFILE_LINE"; case "$PROFILE_LINE" in profile=none*) exit 10 ;; esac; exit 0 ;;
+    profile) echo "$PROFILE_LINE"; if [ -s "$JMK_HUD_TEST_ROOT/mute" ]; then read -r n < "$JMK_HUD_TEST_ROOT/mute"; echo $((n - 1)) > "$JMK_HUD_TEST_ROOT/mute"; [ "$n" -gt 0 ] && exit 1; fi; case "$PROFILE_LINE" in profile=none*) exit 10 ;; esac; exit 0 ;;
     stale) echo "${STALE_LINE:-stale=none}"; exit ${STALE_RC:-0} ;;
     ports) echo "${PORTS_LINE:-ports=ok}"; exit ${PORTS_RC:-0} ;;
     canary) echo "canary: watch HKMC_GPM"; [ -n "$CANARY_SLEEP" ] && /bin/sleep "$CANARY_SLEEP"; exit 0 ;;   # /bin/sleep: the loop tests put an instant sleep first in PATH (the child must really live)
@@ -37,7 +37,7 @@ S
 [ "$1 $2" = "livepatch status" ] && { printf '%s\n' "$LPS"; exit 0; }
 [ "$1 $2" = "livepatch repair" ] && { echo "repair $3" >> "$JMK_HUD_TEST_ROOT/nem.log"; echo "job=$NEMESIS_JOB" >> "$JMK_HUD_TEST_ROOT/nemjob.log"; echo $$ > "$JMK_HUD_TEST_ROOT/nem.pid"
   if [ -n "$NEMESIS_JOB" ]; then mkdir -p "$JMK_HUD_TEST_ROOT/data/nemesis/queue"; echo "livepatch: /system/app/HKMC_GPM.odex changed; reboot to apply" >> "$JMK_HUD_TEST_ROOT/data/nemesis/nemesis.log"
-    [ -f "$JMK_HUD_TEST_ROOT/data/nemesis/queue/reboot.req" ] || echo "reboot ${NEM_REQ_TOKEN:-$(cat "$JMK_HUD_TEST_ROOT/dev/.nemesis-boot")}" > "$JMK_HUD_TEST_ROOT/data/nemesis/queue/reboot.req"; fi; [ -n "$NEM_TRAP" ] && trap '' TERM; [ -n "$NEM_SLEEP" ] && { n=0; while [ $n -lt "$NEM_SLEEP" ]; do sleep 1; n=$((n + 1)); [ -z "$NEM_PROGRESS" ] || { mkdir -p "$JMK_HUD_TEST_ROOT/proc/$$"; echo "$$ (nemesis) S 1 1 1 0 -1 0 0 0 0 0 $n 0 0 0" > "$JMK_HUD_TEST_ROOT/proc/$$/stat"; }; done; }; exit 0; }
+    [ -f "$JMK_HUD_TEST_ROOT/data/nemesis/queue/reboot.req" ] || echo "reboot ${NEM_REQ_TOKEN:-$(cat "$JMK_HUD_TEST_ROOT/dev/.nemesis-boot")}" > "$JMK_HUD_TEST_ROOT/data/nemesis/queue/reboot.req"; fi; [ -n "$NEM_TRAP" ] && trap '' TERM; [ -n "$NEM_SLEEP" ] && { w=$JMK_HUD_TEST_ROOT/data/nemesis/livepatch/work/jmk-autoplay-hud; mkdir -p "$w"; printf '/system/app/HKMC_GPM.odex\tk\to\ttodo\t0\n' > "$w/plan"; n=0; while [ $n -lt "$NEM_SLEEP" ]; do sleep 1; n=$((n + 1)); [ -z "$NEM_PROGRESS" ] || { mkdir -p "$JMK_HUD_TEST_ROOT/proc/$$"; echo "$$ (nemesis) S 1 1 1 0 -1 0 0 0 0 0 $n 0 0 0" > "$JMK_HUD_TEST_ROOT/proc/$$/stat"; }; done; }; exit 0; }
 exit 0
 N
     chmod +x "$T/system/xbin/nemesis" "$P/tools/hud-step"; echo lib > "$T/system/lib/libCarPlayUtils.so"
@@ -189,17 +189,28 @@ check "preuninstall: status gone" test ! -e "$T/data/nemesis/jmk-autoplay-hud/st
 check "preuninstall: switches cleared" bash -c "grep -q 'persist.leafia.cp.keepbt=\$' '$T/props'"
 check "preuninstall: the window switches cleared too" bash -c "grep -q 'persist.gen5w.hud.ar.dist=\$' '$T/props'"
 # 0.3.20: an update (the parent says install, our package is staged) leaves the update mark for the new preinstall; a real uninstall never does; the new postinstall takes it away
-car u1; post; mkdir -p "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud"; printf 'id=jmk-autoplay-hud\npackage-version=0.3.21\n' > "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud/NEMESIS.data"; echo "nemesis install --update x.zip" > "$T/parent.cmdline"
+car u1; post; mkdir -p "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud"; printf 'id=jmk-autoplay-hud\npackage-version=0.3.21\n' > "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud/NEMESIS.data"; printf 'nemesis\0install\0--update\0x.zip\0' > "$T/parent.cmdline"
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "preuninstall in an update: the update mark is left" test -f "$T/data/nemesis/jmk-autoplay-hud.update"
 (cd "$P" && env_run sh ./scripts/postinstall.sh) > "$WORK/out" 2>&1
 check "postinstall: the update mark is taken away" test ! -e "$T/data/nemesis/jmk-autoplay-hud.update"
-echo "nemesis uninstall jmk-autoplay-hud" > "$T/parent.cmdline"; echo old > "$T/data/nemesis/jmk-autoplay-hud.update"
+printf 'nemesis\0uninstall\0jmk-autoplay-hud\0' > "$T/parent.cmdline"; echo old > "$T/data/nemesis/jmk-autoplay-hud.update"
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "preuninstall of a real uninstall (the parent says uninstall, even when staged): no mark, a stale one is removed" test ! -e "$T/data/nemesis/jmk-autoplay-hud.update"
 rm -rf "$T/data/local/tmp/nemesis" "$T/parent.cmdline"
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "preuninstall with nothing staged and no readable parent: a real uninstall, no mark" test ! -e "$T/data/nemesis/jmk-autoplay-hud.update"
+# batch audit 12-24 #2: NEMESIS's argv[1] decides, never a word somewhere in the line. uop <what> <the arguments, printf form> <staged | ""> <kept | cleaned> (good-fw stands for the records)
+for shl in sh $(command -v mksh); do
+    uop() { car u8; post; echo fw > "$T/data/nemesis/jmk-autoplay-hud/good-fw"; [ -z "$3" ] || { mkdir -p "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud"; printf 'id=jmk-autoplay-hud\n' > "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud/NEMESIS.data"; }
+        [ -z "$2" ] || printf "$2" > "$T/parent.cmdline"; (cd "$P" && env_run $shl ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
+        check "preuninstall ($shl): $1" test "$([ -e "$T/data/nemesis/jmk-autoplay-hud/good-fw" ] && echo kept || echo cleaned)" = "$4"; }
+    uop "an update from a folder named uninstall: the records stay" 'nemesis\0install\0--update\0/data/local/tmp/uninstall-test/hud.zip\0' staged kept
+    uop "a wipe after an update that was cut off (its copy is still staged): a removal" 'nemesis\0wipe\0--confirm\0' staged cleaned
+    uop "uninstall, a staged copy left over: a removal" '/system/xbin/nemesis\0uninstall\0jmk-autoplay-hud\0' staged cleaned
+    uop "NEMESIS not readable, our copy staged: an update" '' staged kept
+    uop "  and nothing staged: a removal" '' '' cleaned
+done
 # after 0.6.2: a real uninstall removes the ported code's lane logs from the three stock apps' data folders; an update keeps them; nothing else there is touched
 for a in com.google.android.projection.sink com.mnsoft.navi com.daudio.app.dipo; do mkdir -p "$T/data/data/$a/files"; echo x > "$T/data/data/$a/files/leafia-lane.log"; echo x > "$T/data/data/$a/files/leafia-lane.log.1"; echo keep > "$T/data/data/$a/files/stock.db"; done
 mkdir -p "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud"; printf 'id=jmk-autoplay-hud\n' > "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud/NEMESIS.data"
@@ -236,26 +247,27 @@ check "preuninstall: the listed app is started again" bash -c "grep -q '^pm enab
 STF() { echo "$T/data/nemesis/jmk-autoplay-hud"; }
 fill_store() { mkdir -p "$(STF)/evt/20261210" "$(STF)/cap/20261210"; echo 3 > "$(STF)/evt/20261210/x"; for f in guide ring.0 ring.1 capture capture.n capture.last capture.pending repair-boot evt.pid; do echo 1 > "$(STF)/$f"; done
     echo 1 > "$(STF)/cap/20261210/c"; echo "x 0" > "$T/data/nemesis/jmk-autoplay-hud.ports"; echo w > "$T/data/nemesis/jmk-autoplay-hud.wanted"; echo "0.6.3 x" >> "$T/data/nemesis/jmk-autoplay-hud.reported"; }
-car u4; post; fill_store; echo "nemesis uninstall jmk-autoplay-hud" > "$T/parent.cmdline"; (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1; RCU=$?
+car u4; post; fill_store; printf 'nemesis\0uninstall\0jmk-autoplay-hud\0' > "$T/parent.cmdline"; (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1; RCU=$?
 check "real uninstall: the STORE folder is gone (counters, guide, ring, capture, cap/ and the rest)" test ! -e "$(STF)"
 check "  .ports and .wanted are gone" bash -c "[ ! -e '$T/data/nemesis/jmk-autoplay-hud.ports' ] && [ ! -e '$T/data/nemesis/jmk-autoplay-hud.wanted' ]"
 check "  .log and .reported stay (outside.txt keep)" bash -c "[ -f '$T/data/nemesis/jmk-autoplay-hud.log' ] && [ -f '$T/data/nemesis/jmk-autoplay-hud.reported' ]"
 check "  the log says the folder is gone, exit 0" bash -c "grep -q 'state: [0-9]* removed, the folder is gone' '$T/data/nemesis/jmk-autoplay-hud.log' && [ $RCU = 0 ]"
 # 0.6.4 (the ambient 3.0.2 finding): a real uninstall removed our folders; a reinstall must not assume them: the postinstall and the service make them again
-car u7; post; fill_store; echo "nemesis uninstall jmk-autoplay-hud" > "$T/parent.cmdline"; (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1; rm -f "$T/parent.cmdline"
+car u7; post; fill_store; printf 'nemesis\0uninstall\0jmk-autoplay-hud\0' > "$T/parent.cmdline"; (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1; rm -f "$T/parent.cmdline"
 check "reinstall after a real uninstall: before it, STORE and our tmp folder are gone" bash -c "[ ! -e '$(STF)' ] && [ ! -e '$T/data/local/tmp/jmk-autoplay-hud/req' ]"
 post; check "  the postinstall makes STORE, installed, ports/ outbox/ and run/ req/ again (exit 0)" bash -c "[ $RC = 0 ] && [ -f '$(STF)/installed' ] && [ -d '$(STF)/ports' ] && [ -d '$(STF)/outbox' ] && [ -d '$T/data/local/tmp/jmk-autoplay-hud/run' ] && [ -d '$T/data/local/tmp/jmk-autoplay-hud/req' ]"
 svc; check "  the boot service judges and writes its status and starts mark" bash -c "[ -f '$(STF)/status' ] && grep -q ' 1$' '$T/data/local/tmp/jmk-autoplay-hud/starts'"
-car u5; post; fill_store; mkdir -p "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud"; printf 'id=jmk-autoplay-hud\n' > "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud/NEMESIS.data"; echo "nemesis install --update x.zip" > "$T/parent.cmdline"
+car u5; post; fill_store; mkdir -p "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud"; printf 'id=jmk-autoplay-hud\n' > "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud/NEMESIS.data"; printf 'nemesis\0install\0--update\0x.zip\0' > "$T/parent.cmdline"
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "update: the day counters, guide and .ports stay (the new service sends them)" bash -c "[ -f '$(STF)/evt/20261210/x' ] && [ -f '$(STF)/guide' ] && [ -f '$T/data/nemesis/jmk-autoplay-hud.ports' ]"
-car u6; post; fill_store; : > "$T/pm.log"; printf 'com.mnsoft.navi\n' > "$(HOLDL)"; echo "nemesis uninstall jmk-autoplay-hud" > "$T/parent.cmdline"; export PM_ENABLE_FAIL=com.mnsoft.navi
+car u6; post; fill_store; : > "$T/pm.log"; printf 'com.mnsoft.navi\n' > "$(HOLDL)"; printf 'nemesis\0uninstall\0jmk-autoplay-hud\0' > "$T/parent.cmdline"; export PM_ENABLE_FAIL=com.mnsoft.navi
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1; unset PM_ENABLE_FAIL
 check "real uninstall, an app could not be started again: only the stopped list stays" bash -c "[ \"\$(ls -A '$(STF)')\" = stopped ] && [ \"\$(cat '$(HOLDL)')\" = com.mnsoft.navi ]"
 check "  the log names it" grep -q "kept .*stopped (apps that could not be started again)" "$T/data/nemesis/jmk-autoplay-hud.log"
 # 0.3.20: nothing is reported as failed in the boot the install ran in (safe mode and the other failed states were reported before the first reboot); the next boot reports
 car g1; post; mkdir -p "$T/data/local/tmp/jmk-map-menu/outbox"; export PROFILE_LINE="profile=none (the code could not be read)"; svc   # 0.6.4: safe mode is no failure any more: a code that cannot be read is
-check "a failed state in the install's own boot (the code could not be read): state failed" test "$(st state)" = failed
+check "the code could not be read in the install's own boot: 'reboot' stays, only the next boot can judge (batch audit 12-24 C5; until then failed)" test "$(st state)" = reboot
+(export LPS= PROFILE_LINE="profile=p1 parts=a apps=HKMC_GPM libs= knobs=log via=stock"; svc); check "a failed state in the install's own boot (NEMESIS's status gives nothing): state failed" test "$(st state)" = failed
 check "  no boot-failed report in that boot" bash -c "! ls '$T'/data/local/tmp/jmk-map-menu/outbox/ | grep -q boot-failed"
 check "  the log says why none was sent" grep -q "boot-failed not reported: this is the boot the install ran in" "$T/data/nemesis/jmk-autoplay-hud.log"
 echo boot-G2 > "$T/proc/sys/kernel/random/boot_id"; svc
@@ -297,18 +309,18 @@ printf '# jmk flags seq=7\nhud_aastep=0\nhud_aastep36=0\nother=1\n' > "$T/data/n
 echo boot-FB > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "step flags: hud_aastep=0 -> aastep.off=1, hud_aastep36=0 -> aastep.n36=1" bash -c "grep -q 'persist.gen5w.hud.aastep.off=1' '$T/props' && grep -q 'persist.gen5w.hud.aastep.n36=1' '$T/props'"
 check "step flags: the change is in the log's settings line" grep -q "settings:.*persist.gen5w.hud.aastep.off=1" "$T/data/nemesis/jmk-autoplay-hud.log"
-printf 'hud_aastep=1\n' > "$T/data/nemesis/jmk-updates/flags"
+printf '# jmk flags seq=1\nhud_aastep=1\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-FC > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "step flags: hud_aastep=1 and no hud_aastep36: both cleared (on)" bash -c "grep -q 'persist.gen5w.hud.aastep.off=\$' '$T/props' && grep -q 'persist.gen5w.hud.aastep.n36=\$' '$T/props'"
 printf 'hud_aastep=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 echo boot-FD > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "step flags: the test car's own file comes first" grep -q "persist.gen5w.hud.aastep.off=1" "$T/props"
-rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"; printf 'hud_aastep=x\nhud_aastep36=yes\n' > "$T/data/nemesis/jmk-updates/flags"
+rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"; printf '# jmk flags seq=1\nhud_aastep=x\nhud_aastep36=yes\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-FE > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
-check "step flags: a value that is not 0 or 1 is no flag (on)" bash -c "grep -q 'persist.gen5w.hud.aastep.off=\$' '$T/props' && ! grep -q 'persist.gen5w.hud.aastep.n36=1' '$T/props'"
+check "step flags: a value that is not 0 or 1 is a damaged list: off (audit D-11)" bash -c "grep -qx 'persist.gen5w.hud.aastep.off=1' '$T/props' && grep -qx 'persist.gen5w.hud.aastep.n36=1' '$T/props'"
 # 0.6.7 (owner 12-12 "그냥 비우자" / "줄여 봐"): the blank's switch and its wait from boolean flags (the flags file carries name=1|0 only): hud_aablank=0 -> aablank.off=1;
 # the first of hud_aablank_wait0 / 500 / 2000 / 3000 that is on -> aablank.ms (none: empty = Out's 1000 ms)
-printf 'hud_aablank=0\nhud_aablank_wait500=1\n' > "$T/data/nemesis/jmk-updates/flags"
+printf '# jmk flags seq=1\nhud_aablank=0\nhud_aablank_wait500=1\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-G1 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "rule C's passed series ON by default (no hud_rulec flag -> rulec.off cleared, <=31B)" bash -c "! grep -q 'persist.gen5w.hud.rulec.off=1\$' '$T/props'"
 check "  setprop shim rejects >31B property name (negative control)" bash -c ". '$WORK/shims'; JMK_HUD_TEST_ROOT='$T' setprop persist.gen5w.hud.rulec.pass.off 1 2>/dev/null && exit 1 || exit 0"
@@ -318,41 +330,41 @@ printf 'hud_rulec=1\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; echo
 check "  hud_rulec=1 -> rulec.off cleared (on again) and /data/property file removed" bash -c "grep -q 'persist.gen5w.hud.rulec.off=\$' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.rulec.off' ]"
 rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 check "blank flags: hud_aablank=0 -> aablank.off=1, hud_aablank_wait500=1 -> aablank.ms=500" bash -c "grep -q 'persist.gen5w.hud.aablank.off=1' '$T/props' && grep -q 'persist.gen5w.hud.aablank.ms=500' '$T/props'"
-printf 'hud_aablank_wait2000=1\nhud_aablank_wait0=1\n' > "$T/data/nemesis/jmk-updates/flags"
+printf '# jmk flags seq=1\nhud_aablank_wait2000=1\nhud_aablank_wait0=1\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-G2 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "blank flags: wait0 and wait2000 both on: 0 wins (the order 0, 500, 2000, 3000); no hud_aablank: off cleared (on)" bash -c "grep -q 'persist.gen5w.hud.aablank.ms=0\$' '$T/props' && grep -q 'persist.gen5w.hud.aablank.off=\$' '$T/props'"
-printf 'hud_aablank_wait0=1\n' > "$T/data/nemesis/jmk-updates/flags"; printf 'hud_aablank_wait2000=1\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
+printf '# jmk flags seq=1\nhud_aablank_wait0=1\n' > "$T/data/nemesis/jmk-updates/flags"; printf 'hud_aablank_wait2000=1\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 echo boot-G4 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "blank flags: the test car's own file decides first (its 2000 over the menu's 0)" grep -q 'persist.gen5w.hud.aablank.ms=2000' "$T/props"
 # audit 12-18 H8: the test car's =0 decides too (as flag_get): its hud_aablank_wait500=0 / hud_ring8=0 are not passed over to the menu's =1
-printf 'hud_aablank_wait500=1\nhud_ring8=1\n' > "$T/data/nemesis/jmk-updates/flags"; printf 'hud_aablank_wait500=0\nhud_ring8=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
+printf '# jmk flags seq=1\nhud_aablank_wait500=1\nhud_ring8=1\n' > "$T/data/nemesis/jmk-updates/flags"; printf 'hud_aablank_wait500=0\nhud_ring8=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 echo boot-G5 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "H8: the test car's wait500=0 and ring8=0 over the menu's =1: aablank.ms and ring8.on empty" bash -c "[ \"\$(grep '^persist.gen5w.hud.aablank.ms=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.aablank.ms=' ] && ! grep -qx 'persist.gen5w.hud.ring8.on=[0-9]' '$T/props'"
 printf 'hud_ring8b=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 echo boot-G6 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "H8: the test car's file names only another (ring8b=0): it decides that group (ring8.on empty); the blank group is the menu's (500)" bash -c "! grep -qx 'persist.gen5w.hud.ring8.on=[0-9]' '$T/props' && grep -qx 'persist.gen5w.hud.aablank.ms=500' '$T/props'"
 rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"
-printf 'hud_aablank_wait500=0\nhud_aablank_wait3000=x\n' > "$T/data/nemesis/jmk-updates/flags"
+printf '# jmk flags seq=1\nhud_aablank_wait500=0\nhud_aablank_wait3000=x\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-G3 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "blank flags: a wait flag 0 or not 1: the property empty (Out's 1000 ms)" bash -c "grep -q 'persist.gen5w.hud.aablank.ms=\$' '$T/props'"
-printf 'hud_aastep=0\nhud_aablank=0\nhud_aablank_wait3000=1\n' > "$T/data/nemesis/jmk-updates/flags"; echo boot-FF > "$T/proc/sys/kernel/random/boot_id"; svc
+printf '# jmk flags seq=1\nhud_aastep=0\nhud_aablank=0\nhud_aablank_wait3000=1\n' > "$T/data/nemesis/jmk-updates/flags"; echo boot-FF > "$T/proc/sys/kernel/random/boot_id"; svc
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "preuninstall: the step switches cleared too (the blank's two as well) and /data/property files removed" bash -c "grep -q 'persist.gen5w.hud.aastep.off=\$' '$T/props' && grep -q 'persist.gen5w.hud.aablank.off=\$' '$T/props' && grep -q 'persist.gen5w.hud.aablank.ms=\$' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.aastep.off' ] && [ ! -e '$T/data/property/persist.gen5w.hud.rulec.off' ]"
-# 0.6.10 (h43): 10 core server flags -> H41_FLAG_PROPS (8 default-ON kill-switches + 2 opt-in hud_f2nul, hud_rfcomm)
+# 0.6.10 (h43): the core server flags -> H41_FLAG_PROPS (11 default-ON kill-switches + 2 opt-in hud_f2nul, hud_rfcomm)
 car h41f; post; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/nemesis/jmk-autoplay-hud"
-H41_OFF_PAIRS="hud_dipo_fb:persist.gen5w.hud.dipo.fb.off hud_dipo_c4:persist.gen5w.hud.dipo.c4.off hud_dipo_ur:persist.gen5w.hud.dipo.ur.off hud_dipo_au:persist.gen5w.hud.dipo.au.off hud_owner:persist.gen5w.hud.owner.off hud_restore:persist.gen5w.hud.restore.off hud_aastop:persist.gen5w.hud.aastop.off hud_wver:persist.gen5w.hud.wver.off hud_callkey:persist.gen5w.hud.callkey.off hud_aac:persist.gen5w.hud.aac.off"
+H41_OFF_PAIRS="hud_dipo_fb:persist.gen5w.hud.dipo.fb.off hud_dipo_c4:persist.gen5w.hud.dipo.c4.off hud_dipo_ur:persist.gen5w.hud.dipo.ur.off hud_dipo_au:persist.gen5w.hud.dipo.au.off hud_owner:persist.gen5w.hud.owner.off hud_restore:persist.gen5w.hud.restore.off hud_aastop:persist.gen5w.hud.aastop.off hud_wver:persist.gen5w.hud.wver.off hud_callkey:persist.gen5w.hud.callkey.off hud_aac:persist.gen5w.hud.aac.off hud_aaready:persist.gen5w.hud.aaready.off"
 echo boot-H41-0 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
-check "h41 flags: absent -> all 12 properties stay empty (10 default-ON kill-switches and opt-in hud_f2nul/hud_rfcomm OFF)" bash -c "for p in persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off persist.gen5w.hud.rfcomm.on persist.gen5w.hud.wver.off persist.gen5w.hud.callkey.off persist.gen5w.hud.aac.off; do grep -q \"^\$p=1\$\" '$T/props' && exit 1; done; exit 0"
-# set all 10 kill-switches=0 and opt-ins=0 in FLAGS
-printf 'hud_dipo_fb=0\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_f2nul=0\nhud_owner=0\nhud_restore=0\nhud_aastop=0\nhud_rfcomm=0\nhud_wver=0\nhud_callkey=0\nhud_aac=0\n' > "$T/data/nemesis/jmk-updates/flags"
+check "h41 flags: absent -> all 13 properties stay empty (11 default-ON kill-switches and opt-in hud_f2nul/hud_rfcomm OFF)" bash -c "for p in persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off persist.gen5w.hud.rfcomm.on persist.gen5w.hud.wver.off persist.gen5w.hud.callkey.off persist.gen5w.hud.aac.off persist.gen5w.hud.aaready.off; do grep -q \"^\$p=1\$\" '$T/props' && exit 1; done; exit 0"
+# set all 11 kill-switches=0 and opt-ins=0 in FLAGS
+printf '# jmk flags seq=7\nhud_dipo_fb=0\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_f2nul=0\nhud_owner=0\nhud_restore=0\nhud_aastop=0\nhud_rfcomm=0\nhud_wver=0\nhud_callkey=0\nhud_aac=0\nhud_aaready=0\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-H41-1 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 for pair in $H41_OFF_PAIRS; do
     fn=${pair%%:*}; pn=${pair#*:}
     check "h41 flags: $fn=0 -> $pn=1" bash -c "grep -qx '$pn=1' '$T/props' && [ -f '$T/data/property/$pn' ]"
 done
 check "h41 flags: hud_f2nul=0/hud_rfcomm=0 -> opt-in props stay empty" bash -c "! grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.f2nul.on' ] && ! grep -qx 'persist.gen5w.hud.rfcomm.on=1' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.rfcomm.on' ]"
-# set all 10 kill-switches=1 (clears *.off and removes /data/property) and opt-ins=1 (ON)
-printf 'hud_dipo_fb=1\nhud_dipo_c4=1\nhud_dipo_ur=1\nhud_dipo_au=1\nhud_f2nul=1\nhud_owner=1\nhud_restore=1\nhud_aastop=1\nhud_rfcomm=1\nhud_wver=1\nhud_callkey=1\nhud_aac=1\n' > "$T/data/nemesis/jmk-updates/flags"
+# set all 11 kill-switches=1 (clears *.off and removes /data/property) and opt-ins=1 (ON)
+printf '# jmk flags seq=7\nhud_dipo_fb=1\nhud_dipo_c4=1\nhud_dipo_ur=1\nhud_dipo_au=1\nhud_f2nul=1\nhud_owner=1\nhud_restore=1\nhud_aastop=1\nhud_rfcomm=1\nhud_wver=1\nhud_callkey=1\nhud_aac=1\nhud_aaready=1\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-H41-2 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 for pair in $H41_OFF_PAIRS; do
     fn=${pair%%:*}; pn=${pair#*:}
@@ -360,42 +372,143 @@ for pair in $H41_OFF_PAIRS; do
 done
 check "h41 flags: hud_f2nul=1/hud_rfcomm=1 -> opt-in props=1" bash -c "grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.f2nul.on' ] && grep -qx 'persist.gen5w.hud.rfcomm.on=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.rfcomm.on' ]"
 # absent from both files clears opt-ins back to default OFF and removes /data/property
-: > "$T/data/nemesis/jmk-updates/flags"
+printf '# jmk flags seq=1\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-H41-3 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
 check "h41 flags: opt-ins absent -> cleared and /data/property removed" bash -c "grep -qx 'persist.gen5w.hud.f2nul.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.f2nul.on' ] && grep -qx 'persist.gen5w.hud.rfcomm.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.rfcomm.on' ]"
 # set all 7 kill-switches=0 then absent -> cleared and /data/property removed
-printf 'hud_dipo_fb=0\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_owner=0\nhud_restore=0\nhud_aastop=0\n' > "$T/data/nemesis/jmk-updates/flags"
+printf '# jmk flags seq=1\nhud_dipo_fb=0\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_owner=0\nhud_restore=0\nhud_aastop=0\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-H41-4 > "$T/proc/sys/kernel/random/boot_id"; svc
 rm -f "$T/data/nemesis/jmk-updates/flags"
 echo boot-H41-5 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "h41 flags: absent after =0 clears all 7 kill-switches and removes /data/property files" bash -c "for p in persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off; do grep -qx \"\$p=\" '$T/props' && [ ! -e '$T/data/property/'\"\$p\" ] || exit 1; done"
+# next batch: on as shipped; no value = on, 0 or a damaged flags file = off: tools/flag-off.sh, the one reader. First its table (sh, and the car's shell mksh when it is here), then
+# the settings service with each switch that uses it. A new switch that ships ON: one more word in NB_FLAGS.
+NB_FLAGS="hud_aaready:persist.gen5w.hud.aaready.off"
+NBF=$T/data/nemesis/jmk-updates/flags; NBO=$T/data/nemesis/jmk-autoplay-hud/flags-override; NBH='# jmk flags seq=2026122303\n'
+rm -rf "$NBF" "$NBO"
+NB_SHELLS=sh; if command -v mksh > /dev/null 2>&1; then NB_SHELLS="sh mksh"; else echo "skip  flag_is_off in mksh (not installed)"; fi
+fo() {   # fo <on|off> <what> <the menu's flags, printf form; "" = no file> [flags-override, the same]
+    local shl got
+    rm -rf "$NBF" "$NBO"
+    case "$3" in '') ;; EMPTY) : > "$NBF" ;; DIR) mkdir "$NBF" ;; LINK) ln -s "$T/nowhere" "$NBF" ;; *) printf "$3" > "$NBF" ;; esac
+    case "$4" in '') ;; EMPTY) : > "$NBO" ;; DIR) mkdir "$NBO" ;; *) printf "$4" > "$NBO" ;; esac
+    for shl in $NB_SHELLS; do
+        got=$(R="$T" $shl -c '. "$1"; if flag_is_off hud_x; then echo off; else echo on; fi' x "$P/tools/flag-off.sh" 2>&1)
+        check "flag_is_off ($shl): $2 -> $1" test "$got" = "$1"
+    done
+}
+fo on  "no file" ""
+fo on  "a broken link (no file)" LINK
+fo on  "the header alone (a list without flags)" "$NBH"
+fo on  "not named" "${NBH}hud_a=0\nhud_z=1\n"
+fo on  "=1" "${NBH}hud_a=0\nhud_x=1\nhud_z=0\n"
+fo on  "only longer and shorter names are 0" "${NBH}hud=0\nhud_x2=0\nxhud_x=0\n"
+fo on  "a comment line between" "${NBH}# note: x\nhud_x=1\n"
+fo off "=0" "${NBH}hud_a=1\nhud_x=0\nhud_z=1\n"
+fo off "=0 as the last line, cut before its end" "${NBH}hud_x=0"
+fo off "0 bytes" EMPTY
+fo off "a folder" DIR
+fo off "no header" "hud_x=1\n"
+fo off "header without a number" "# jmk flags seq=\nhud_x=1\n"
+fo off "header with a word" "# jmk flags seq=12a\nhud_x=1\n"
+fo off "header cut" "# jmk fla"
+fo off "header without its end" "# jmk flags seq=2026"
+fo off "the params header" "# jmk params seq=2026122303\nhud_x=1\n"
+fo off "a value that is no 0 or 1" "${NBH}hud_x=2\n"
+fo off "an empty value" "${NBH}hud_x=\n"
+fo off "two values" "${NBH}hud_x=1=1\n"
+fo off "a carriage return" "${NBH}hud_x=1\r\n"
+fo off "cut inside our name" "${NBH}hud_a=1\nhud_"
+fo off "cut after our name" "${NBH}hud_a=1\nhud_x"
+fo off "cut after =" "${NBH}hud_a=1\nhud_x="
+fo off "cut before the line end" "${NBH}hud_a=1\nhud_x=1"
+fo off "our line is good, a later one is cut" "${NBH}hud_x=1\nhud_z"
+fo off "our line is good, an earlier one is broken" "${NBH}hud_a\nhud_x=1\n"
+fo on  "an empty line says nothing, as for Java (batch audit 12-24 #8)" "${NBH}\nhud_x=1\n\n"
+fo off "  nor does it hide a 0" "${NBH}\n\nhud_x=0\n\n"
+fo off "zero bytes in the place of the text" '\0\0\0\0\0\0\0\0'
+fo on  "the test car's own 1 (no header there) beats the menu's 0" "${NBH}hud_x=0\n" "hud_x=1\n"
+fo off "the test car's own 0 beats the menu's 1" "${NBH}hud_x=1\n" "hud_x=0\n"
+fo off "the test car's file names others: the menu's 0" "${NBH}hud_x=0\n" "hud_a=1\n"
+fo on  "the test car's own 1 beats a damaged menu file" EMPTY "hud_x=1\n"
+fo off "the test car's file names others, the menu's is damaged" EMPTY "hud_a=1\n"
+fo off "the test car's file is damaged" "${NBH}hud_x=1\n" "hud_x"
+fo off "the test car's file is empty" "${NBH}hud_x=1\n" EMPTY
+# flag_word: the same files, three answers (hud_nport): a damaged file is passed over, only a good one's 0 is a 0
+fw() {   # fw <0|1|x> <what> <the menu's flags> [flags-override]
+    local shl got
+    rm -rf "$NBF" "$NBO"
+    case "$3" in '') ;; EMPTY) : > "$NBF" ;; DIR) mkdir "$NBF" ;; *) printf "$3" > "$NBF" ;; esac
+    case "$4" in '') ;; EMPTY) : > "$NBO" ;; *) printf "$4" > "$NBO" ;; esac
+    for shl in $NB_SHELLS; do got=$(R="$T" $shl -c '. "$1"; flag_word hud_x; echo "$FLAG_WORD"' x "$P/tools/flag-off.sh" 2>&1); check "flag_word ($shl): $2 -> $1" test "$got" = "$1"; done
+}
+fw 1 "no file" ""; fw 1 "a good list that does not name it" "${NBH}hud_a=0\n"; fw 0 "0" "${NBH}hud_x=0\n"; fw 1 "1" "${NBH}hud_x=1\n"
+fw x "an empty file" EMPTY; fw x "a folder" DIR; fw x "a 0 without the first line" "hud_x=0\n"; fw x "a 0 in a list that is cut later" "${NBH}hud_x=0\nhud_"
+fw 0 "the test car's file is damaged, the menu's says 0" "${NBH}hud_x=0\n" EMPTY; fw x "the test car's file is damaged, the menu's names nothing" "$NBH" "x y"; fw 0 "the test car's own 0, the menu's is damaged" EMPTY "hud_x=0\n"
+fw x "the test car's file names others, the menu's is damaged" EMPTY "hud_a=1\n"
+fo off "the test car's file is a folder" "${NBH}hud_x=1\n" DIR
+rm -rf "$NBF" "$NBO"; printf "${NBH}hud_x=1\n" > "$NBF"; chmod 000 "$NBF"
+if [ -r "$NBF" ]; then echo "skip  a file without permission (root)"; else check "flag_is_off: no permission on the file -> off" test "$(R="$T" sh -c '. "$1"; if flag_is_off hud_x; then echo off; else echo on; fi' x "$P/tools/flag-off.sh")" = off; fi
+chmod 644 "$NBF"; rm -f "$NBF"
+nb_all() {   # nb_all <what> <1 = off expected, empty = on expected>
+    local pair fn pn
+    for pair in $NB_FLAGS; do
+        fn=${pair%%:*}; pn=${pair#*:}
+        if [ -n "$2" ]; then check "next batch flags: $fn, $1 -> off" grep -qx "$pn=1" "$T/props"
+        else check "next batch flags: $fn, $1 -> on" bash -c "! grep -qx '$pn=1' '$T/props' && [ ! -e '$T/data/property/$pn' ]"; fi
+    done
+}
+nb() { echo "boot-NB-$1" > "$T/proc/sys/kernel/random/boot_id"; svc; nb_all "$1" "$2"; }
+nb_lines() { local pair; printf "$NBH"; for pair in $NB_FLAGS; do printf "${pair%%:*}$1"; done; }   # nb_lines <the rest of each line>
+nb "no flags file" ""
+nb_lines '=0\n' > "$NBF"; nb "=0" 1
+nb_lines '=1\n' > "$NBF"; nb "=1" ""
+: > "$NBF"; nb "an empty file" 1
+printf "$NBH" > "$NBF"; nb "not named" ""
+# the running service: apply_config every 5 s without force. A flags file that breaks or heals must move the signature
+cat > "$WORK/nb-run.sh" <<'NBE'
+. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"
+F=$R/data/nemesis/jmk-updates/flags; H='# jmk flags seq=2026122303'
+say() { apply_config p1 > /dev/null 2>&1; a=$CONF_SIG; apply_config p1 > /dev/null 2>&1; [ "$a" = "$CONF_SIG" ] || echo "$1 signature-moves"; echo "$1 $(getprop persist.gen5w.hud.aaready.off)"; }
+rm -rf "$F"; say absent; mkdir "$F"; say folder; rmdir "$F"; say absent2
+echo "$H" > "$F"; say healthy; : > "$F"; say empty; echo "$H" > "$F"; say healed
+[ -n "$ROOTRUN" ] || { chmod 000 "$F"; say unreadable; chmod 644 "$F"; say readable; }
+printf '%s\nother' "$H" > "$F"; say cut; printf '%s\nother=1\n' "$H" > "$F"; say whole
+printf '%s\nhud_aaready=1' "$H" > "$F"; say cut-at-the-end; printf '%s\nhud_aaready=1\n' "$H" > "$F"; say whole2; printf '%s\nhud_aaready=1\nother=2\n' "$H" > "$F"; say other-broken; printf '%s\nhud_aaready=1\n' "$H" > "$F"; say whole3
+printf 'hud_aaready=1\n' > "$F"; say no-header; rm -f "$F"; say gone
+O=$R/data/nemesis/jmk-autoplay-hud/flags-override; echo other=1 > "$O"; say override; : > "$O"; say override-empty; echo other=1 > "$O"; say override-back; rm -f "$O"; say override-gone
+NBE
+NBR=$(ROOTRUN=$([ "$(id -u)" = 0 ] && echo 1) JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" PKG="$P" sh "$WORK/nb-run.sh" 2>/dev/null | tr '\n' ';')
+check "next batch flags: the running service follows a flags file that breaks and heals ($NBR)" test "$(echo "$NBR" | sed 's/unreadable 1;readable ;//')" = "absent ;folder 1;absent2 ;healthy ;empty 1;healed ;cut 1;whole ;cut-at-the-end 1;whole2 ;other-broken 1;whole3 ;no-header 1;gone ;override ;override-empty 1;override-back ;override-gone ;"
+check "next batch flags: a package without tools/flag-off.sh: off" bash -c "mkdir -p '$WORK/nofl' && cp -R '$P/.' '$WORK/nofl/' && rm -f '$WORK/nofl/tools/flag-off.sh' && [ \"\$(PKG='$WORK/nofl' JMK_HUD_TEST_ROOT='$T' JMK_LR_SHIMS='$WORK/shims' sh -c '. \"\$PKG/scripts/lp-common.sh\"; . \"\$PKG/scripts/lp-settings.sh\"; flag_is_off hud_x && echo off')\" = off ]"
+rm -rf "$NBF" "$NBO"
 # flags-override beats FLAGS in both directions (enabling off-switch / opt-in, and clearing them)
-printf 'hud_dipo_fb=1\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_f2nul=0\nhud_owner=1\nhud_restore=0\nhud_aastop=0\n' > "$T/data/nemesis/jmk-updates/flags"
+printf '# jmk flags seq=1\nhud_dipo_fb=1\nhud_dipo_c4=0\nhud_dipo_ur=0\nhud_dipo_au=0\nhud_f2nul=0\nhud_owner=1\nhud_restore=0\nhud_aastop=0\n' > "$T/data/nemesis/jmk-updates/flags"
 printf 'hud_dipo_fb=0\nhud_dipo_c4=1\nhud_dipo_ur=1\nhud_dipo_au=1\nhud_f2nul=1\nhud_owner=0\nhud_restore=1\nhud_aastop=1\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 echo boot-H41-6 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "h41 flags: flags-override beats FLAGS (sets fb/owner off and f2nul on; keeps c4/ur/au/restore/aastop cleared)" bash -c "grep -qx 'persist.gen5w.hud.dipo.fb.off=1' '$T/props' && grep -qx 'persist.gen5w.hud.owner.off=1' '$T/props' && grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props' && ! grep -qx 'persist.gen5w.hud.dipo.c4.off=1' '$T/props' && ! grep -qx 'persist.gen5w.hud.dipo.ur.off=1' '$T/props' && ! grep -qx 'persist.gen5w.hud.dipo.au.off=1' '$T/props' && ! grep -qx 'persist.gen5w.hud.restore.off=1' '$T/props' && ! grep -qx 'persist.gen5w.hud.aastop.off=1' '$T/props'"
 # flags-override clears hud_f2nul even when FLAGS has hud_f2nul=1
-printf 'hud_f2nul=1\n' > "$T/data/nemesis/jmk-updates/flags"
+printf '# jmk flags seq=1\nhud_f2nul=1\n' > "$T/data/nemesis/jmk-updates/flags"
 printf 'hud_f2nul=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 echo boot-H41-7 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "h41 flags: flags-override hud_f2nul=0 beats FLAGS hud_f2nul=1 and removes /data/property" bash -c "grep -qx 'persist.gen5w.hud.f2nul.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.f2nul.on' ]"
 rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 # invalid values treated as absent (default)
-printf 'hud_dipo_fb=x\nhud_f2nul=yes\n' > "$T/data/nemesis/jmk-updates/flags"
+printf '# jmk flags seq=1\nhud_dipo_fb=x\nhud_f2nul=yes\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-H41-8 > "$T/proc/sys/kernel/random/boot_id"; svc
-check "h41 flags: non-0/1 values treated as absent (default)" bash -c "! grep -qx 'persist.gen5w.hud.dipo.fb.off=1' '$T/props' && ! grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props'"
+check "h41 flags: a value that is not 0 or 1 is a damaged list: what ships on is off (audit D-11), what ships off stays off" bash -c "grep -qx 'persist.gen5w.hud.dipo.fb.off=1' '$T/props' && ! grep -qx 'persist.gen5w.hud.f2nul.on=1' '$T/props'"
 # apply_config signature ($sig) detects live changes in FLAGS without force (5s loop)
 rm -f "$T/data/nemesis/jmk-updates/flags" "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 check "h41 flags: apply_config without force detects FLAGS edits via sig (set and clear)" bash -c "
-    JMK_HUD_TEST_ROOT='$T' JMK_LR_SHIMS='$WORK/shims' JMK_HUD_PKG='$P' sh -c '
+    JMK_HUD_TEST_ROOT='$T' JMK_LR_SHIMS='$WORK/shims' JMK_HUD_PKG='$P' PKG='$P' sh -c '
         . \"\$JMK_HUD_PKG/scripts/lp-common.sh\"
         . \"\$JMK_HUD_PKG/scripts/lp-settings.sh\"
         apply_config p1
-        printf \"hud_dipo_ur=0\nhud_f2nul=1\n\" > \"\$FLAGS\"
+        printf \"# jmk flags seq=1\nhud_dipo_ur=0\nhud_f2nul=1\n\" > \"\$FLAGS\"
         apply_config p1
         [ \"\$(getprop persist.gen5w.hud.dipo.ur.off)\" = 1 ] || exit 1
         [ \"\$(getprop persist.gen5w.hud.f2nul.on)\" = 1 ] || exit 2
-        : > \"\$FLAGS\"
+        printf \"# jmk flags seq=2\n\" > \"\$FLAGS\"
         apply_config p1
         [ -z \"\$(getprop persist.gen5w.hud.dipo.ur.off)\" ] && [ ! -e \"\$R/data/property/persist.gen5w.hud.dipo.ur.off\" ] || exit 3
         [ -z \"\$(getprop persist.gen5w.hud.f2nul.on)\" ] && [ ! -e \"\$R/data/property/persist.gen5w.hud.f2nul.on\" ] || exit 4
@@ -403,7 +516,7 @@ check "h41 flags: apply_config without force detects FLAGS edits via sig (set an
 "
 # unbridged local H41_PROPS stay untouched by apply_config; all H41_PROPS cleared on real uninstall
 ( . "$WORK/shims"; JMK_HUD_TEST_ROOT="$T" setprop persist.gen5w.hud.distkm.off 1 )
-printf 'hud_dipo_fb=0\nhud_f2nul=1\nhud_aastop=0\n' > "$T/data/nemesis/jmk-updates/flags"
+printf '# jmk flags seq=1\nhud_dipo_fb=0\nhud_f2nul=1\nhud_aastop=0\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-H41-9 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "h41 flags: unbridged local switch (distkm.off) stays untouched by apply_config" grep -qx 'persist.gen5w.hud.distkm.off=1' "$T/props"
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
@@ -428,10 +541,11 @@ check "0.7.1 late flags: absent -> lfrpl.off empty (kill switch, Leafia's replay
 check "0.7.1 flags: absent -> sstrace.off empty (kill switch, the stock frame trace on)" bash -c "! grep -qx 'persist.gen5w.hud.sstrace.off=1' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.sstrace.off' ]"
 check "0.7.1 flags: absent -> aape14.on empty (opt-in)" bash -c "! grep -qx 'persist.gen5w.hud.aape14.on=1' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.aape14.on' ]"
 check "0.7.1 flags: absent -> side.on empty (opt-in)" bash -c "! grep -qx 'persist.gen5w.hud.side.on=1' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.side.on' ]"
+check "next batch flags: absent -> kkblue.off and slhold empty (both on as shipped)" bash -c "! grep -q 'persist.gen5w.hud.kkblue.off=1' '$T/props' && ! grep -q 'persist.gen5w.hud.slhold=[0-9]' '$T/props'"
 check "6y.4 flags: absent -> slnear and slnearx empty (StockLanes' 500 m and 1,000 m)" bash -c "! grep -qx 'persist.gen5w.hud.slnear=[0-9]*' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.slnear' ] && ! grep -qx 'persist.gen5w.hud.slnearx=[0-9]*' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.slnearx' ]"
 check "0.8.1 6y.4 flags: absent -> slfar and slfarx empty (StockLanes' 300 m and 1,000 m)" bash -c "! grep -qx 'persist.gen5w.hud.slfar=[0-9]*' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.slfar' ] && ! grep -qx 'persist.gen5w.hud.slfarx=[0-9]*' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.slfarx' ]"
 check "0.8.1 6y.4 dist flags: absent -> sldist.off, sldsame, sldpass, sldkm empty (StockLanes' on, 40 / 70 / 150 m)" bash -c "for k in sldist.off sldsame sldpass sldkm; do grep -qx \"persist.gen5w.hud.\$k=[0-9]*\" '$T/props' && exit 1; [ -e \"$T/data/property/persist.gen5w.hud.\$k\" ] && exit 1; done; exit 0"
-printf 'hud_grade=0
+printf '# jmk flags seq=1\nhud_grade=0
 hud_cpring=0
 hud_toll=0
 hud_rarea=1
@@ -450,6 +564,14 @@ hud_relhud=1
 hud_rgtrace=0
 hud_lfrpl=0
 hud_side=1
+hud_kkblue=0
+hud_slhold=0
+hud_aapair=0
+hud_aaarr=0
+hud_cplanes=0
+hud_cpwait=0
+hud_ringdir=0
+hud_slpaint=0
 hud_sstrace=0
 hud_aape14=1
 hud_v040facts=1
@@ -489,35 +611,38 @@ check "0.7.1 flags: hud_sstrace=0 -> sstrace.off=1" bash -c "grep -qx 'persist.g
 check "0.7.1 flags: hud_aape14=1 -> aape14.on=1" bash -c "grep -qx 'persist.gen5w.hud.aape14.on=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.aape14.on' ]"
 check "6y.4 flags: hud_slnearx700=1 and hud_slnearx1500=1 -> slnearx=700 (700 before 1500); hud_slnear* is not read as hud_slnearx" bash -c "grep -qx 'persist.gen5w.hud.slnearx=700' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.slnearx' ]"
 check "6y.4 flags: hud_slnear300=1 and hud_slnear700=1 -> slnear=300 (300 before 700, whatever the line order)" bash -c "grep -qx 'persist.gen5w.hud.slnear=300' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.slnear' ]"
-check "0.8.1 6y.4 flags: hud_slfar200=1 and hud_slfar500=1 -> slfar=200; hud_slfarx700=1 and hud_slfarx1500=1 -> slfarx=700; hud_slfar* is not read as hud_slfarx" bash -c "grep -qx 'persist.gen5w.hud.slfar=200' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.slfar' ] && grep -qx 'persist.gen5w.hud.slfarx=700' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.slfarx' ]"
+check "0.8.5: the flags hud_slfar200 .. hud_slfarx1500 are read no more (the signed params hud_slfar / hud_slfarx say it)" bash -c "! grep -q '^persist.gen5w.hud.slfarx*=[0-9]' '$T/props'"
 check "0.8.1 6y.4 flags: slnear / slnearx are not read as slfar / slfarx (300 and 700 stay theirs)" bash -c "grep -qx 'persist.gen5w.hud.slnear=300' '$T/props' && ! grep -qx 'persist.gen5w.hud.slfar=300' '$T/props'"
 check "0.8.1 6y.4 dist flags: hud_sldist=0 -> sldist.off=1" bash -c "grep -qx 'persist.gen5w.hud.sldist.off=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.sldist.off' ]"
 check "0.8.1 6y.4 dist flags: several on take the most careful: hud_sldsame20 + 50 -> sldsame=20 (the smallest); hud_sldpass50 + 80 -> sldpass=80 (the largest); hud_sldkm100 + 200 -> sldkm=200 (the largest)" bash -c "grep -qx 'persist.gen5w.hud.sldsame=20' '$T/props' && grep -qx 'persist.gen5w.hud.sldpass=80' '$T/props' && grep -qx 'persist.gen5w.hud.sldkm=200' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.sldkm' ]"
 check "0.7.1 flags: hud_side=1 -> side.on=1" bash -c "grep -qx 'persist.gen5w.hud.side.on=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.side.on' ]"
+check "next batch flags: hud_kkblue=0 -> kkblue.off=1; hud_slhold=0 -> slhold=0;0" bash -c "grep -qx 'persist.gen5w.hud.kkblue.off=1' '$T/props' && grep -qx 'persist.gen5w.hud.slhold=0;0' '$T/props'"
 check "0.7.1 flags: hud_toll=0 -> toll.off=1" bash -c "grep -qx 'persist.gen5w.hud.toll.off=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.toll.off' ]"
 check "0.7.1 flags: hud_rarea=1 -> rarea.on=1 (hud_restore=1 is not read as hud_rarea)" bash -c "grep -qx 'persist.gen5w.hud.rarea.on=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.rarea.on' ] && ! grep -qx 'persist.gen5w.hud.restore.off=1' '$T/props'"
 printf 'hud_grade=1
 hud_ring8=1
 hud_side=0
+hud_kkblue=1
+hud_slhold=1
 hud_slnear1000=1
 hud_slnearx2000=1
-hud_slfar1000=1
-hud_slfarx2000=1
 hud_sldist=1
 hud_sldsame30=1
 ' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 echo boot-T071-2 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "6y.4 flags: the test car's own hud_slnear1000=1 beats the menu's 300 -> slnear=1000; its hud_slnearx2000=1 -> slnearx=2000" bash -c "[ \"\$(grep '^persist.gen5w.hud.slnear=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slnear=1000' ] && [ \"\$(grep '^persist.gen5w.hud.slnearx=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slnearx=2000' ]"
-check "0.8.1 6y.4 flags: the test car's own hud_slfar1000=1 beats the menu's 200 -> slfar=1000; its hud_slfarx2000=1 -> slfarx=2000" bash -c "[ \"\$(grep '^persist.gen5w.hud.slfar=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slfar=1000' ] && [ \"\$(grep '^persist.gen5w.hud.slfarx=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slfarx=2000' ]"
 check "0.8.1 6y.4 dist flags: the test car's own hud_sldist=1 beats the menu's 0 -> sldist.off cleared; its hud_sldsame30=1 -> sldsame=30" bash -c "[ \"\$(grep '^persist.gen5w.hud.sldist.off=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.sldist.off=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.sldist.off' ] && [ \"\$(grep '^persist.gen5w.hud.sldsame=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.sldsame=30' ]"
 check "0.7.1 flags: flags-override hud_grade=1 beats FLAGS hud_grade=0 (cleared); cpring.off stays" bash -c "grep -qx 'persist.gen5w.hud.grade.off=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.grade.off' ] && grep -qx 'persist.gen5w.hud.cpring.off=1' '$T/props'"
 check "0.7.1 flags: the test car's own hud_ring8=1 beats the menu's ring8b -> ring8.on=1" bash -c "[ \"\$(grep '^persist.gen5w.hud.ring8.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.ring8.on=1' ]"
 check "0.7.1 flags: the test car's own hud_side=0 beats the menu's hud_side=1 -> side.on cleared" bash -c "[ \"\$(grep '^persist.gen5w.hud.side.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.side.on=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.side.on' ]"
+check "next batch flags: the test car's own =1 beats the menu's =0 -> kkblue.off and slhold cleared (on)" bash -c "[ \"\$(grep '^persist.gen5w.hud.kkblue.off=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.kkblue.off=' ] && [ \"\$(grep '^persist.gen5w.hud.slhold=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slhold=' ]"
 printf 'hud_grade=1
 hud_ring8=1
 ' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 echo boot-T071-3 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "0.7.1 flags: the override line gone -> the menu's hud_side=1 sets side.on=1 again" bash -c "[ \"\$(grep '^persist.gen5w.hud.side.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.side.on=1' ]"
+check "next batch flags: the override gone -> the menu's =0 turns both off again" bash -c "[ \"\$(grep '^persist.gen5w.hud.kkblue.off=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.kkblue.off=1' ] && [ \"\$(grep '^persist.gen5w.hud.slhold=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slhold=0;0' ]"
+check "0.8.5 flags: the six display switches at 0 -> each .off=1" bash -c "for k in aapair.off aaarr.off cplanes.off cpwait.off ringdir.off slpaint.off; do grep -qx \"persist.gen5w.hud.\$k=1\" '$T/props' || exit 1; done"
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "0.7.1 flags: preuninstall clears cpring.off and removes its /data/property file" bash -c "grep -qx 'persist.gen5w.hud.cpring.off=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.cpring.off' ]"
 check "0.7.1 flags: preuninstall clears v040facts.on" bash -c "grep -qx 'persist.gen5w.hud.v040facts.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.v040facts.on' ]"
@@ -525,9 +650,10 @@ check "0.7.1 flags: preuninstall clears aafac.on" bash -c "grep -qx 'persist.gen
 check "0.7.1 flags: preuninstall clears sstrace.off" bash -c "grep -qx 'persist.gen5w.hud.sstrace.off=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.sstrace.off' ]"
 check "0.7.1 flags: preuninstall clears aape14.on" bash -c "grep -qx 'persist.gen5w.hud.aape14.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.aape14.on' ]"
 check "6y.4 flags: preuninstall clears slnear and slnearx" bash -c "[ \"\$(grep '^persist.gen5w.hud.slnear=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slnear=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.slnear' ] && [ \"\$(grep '^persist.gen5w.hud.slnearx=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slnearx=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.slnearx' ]"
-check "0.8.1 6y.4 flags: preuninstall clears slfar and slfarx" bash -c "[ \"\$(grep '^persist.gen5w.hud.slfar=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slfar=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.slfar' ] && [ \"\$(grep '^persist.gen5w.hud.slfarx=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slfarx=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.slfarx' ]"
 check "0.8.1 6y.4 dist flags: preuninstall clears sldsame, sldpass and sldkm" bash -c "for k in sldsame sldpass sldkm; do [ \"\$(grep \"^persist.gen5w.hud.\$k=\" '$T/props' | tail -n 1)\" = \"persist.gen5w.hud.\$k=\" ] || exit 1; [ -e \"$T/data/property/persist.gen5w.hud.\$k\" ] && exit 1; done; exit 0"
 check "0.7.1 flags: preuninstall clears side.on" bash -c "[ \"\$(grep '^persist.gen5w.hud.side.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.side.on=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.side.on' ]"
+check "0.8.5 flags: preuninstall clears the six display switches" bash -c "for k in aapair.off aaarr.off cplanes.off cpwait.off ringdir.off slpaint.off; do [ \"\$(grep \"^persist.gen5w.hud.\$k=\" '$T/props' | tail -n 1)\" = \"persist.gen5w.hud.\$k=\" ] && [ ! -e \"$T/data/property/persist.gen5w.hud.\$k\" ] || exit 1; done"
+check "next batch flags: preuninstall clears kkblue.off and slhold" bash -c "for k in kkblue.off slhold; do [ \"\$(grep \"^persist.gen5w.hud.\$k=\" '$T/props' | tail -n 1)\" = \"persist.gen5w.hud.\$k=\" ] && [ ! -e \"$T/data/property/persist.gen5w.hud.\$k\" ] || exit 1; done"
 check "0.7.1 flags: preuninstall clears ring8.on" bash -c "[ \"\$(grep '^persist.gen5w.hud.ring8.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.ring8.on=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.ring8.on' ]"
 check "0.7.1 flags: preuninstall clears toll.off, rarea.on and short.on" bash -c "grep -qx 'persist.gen5w.hud.short.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.short.on' ] && grep -qx 'persist.gen5w.hud.toll.off=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.toll.off' ] && grep -qx 'persist.gen5w.hud.rarea.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.rarea.on' ]"
 check "0.7.1 late flags: preuninstall clears cpd0.on" bash -c "grep -qx 'persist.gen5w.hud.cpd0.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.cpd0.on' ]"
@@ -567,7 +693,7 @@ echo boot-D2bbbbbb-yy > "$T/proc/sys/kernel/random/boot_id"; svc
 check "daemon: a new boot starts again at 1" test "$(cat "$ST")" = "boot-D2bbbbbb-yy 1"
 svc; post; svc
 check "daemon: an install or update in the same boot counts the start after it as 1 again (postinstall removes starts)" test "$(cat "$ST")" = "boot-D2bbbbbb-yy 1"
-echo "nemesis uninstall jmk-autoplay-hud" > "$T/parent.cmdline"; (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
+printf 'nemesis\0uninstall\0jmk-autoplay-hud\0' > "$T/parent.cmdline"; (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "daemon: a real uninstall removes the starts file" test ! -e "$ST"
 # 0.6.3: our folders, the menu's requests, the canary child, our outbox
 car n63; S=$T/data/nemesis/jmk-autoplay-hud; H=$T/data/local/tmp/jmk-autoplay-hud; post
@@ -589,7 +715,7 @@ APS=$T/data/local/tmp/jmk-autoplay/status; mkdir -p "${APS%/*}"; printf 'power=d
 check "power=down: the canary child is stopped with the work" grep -q 'canary: stopped (pid .*, power=down)' "$HL"
 mkdir -p "$T/data/local/tmp/jmk-map-menu/outbox"; rm -f "$T/data/nemesis/jmk-autoplay-hud.reported"; (cd "$P" && env_run sh -c '. ./scripts/lp-common.sh; report test-word "d"') > /dev/null 2>&1
 check "a report goes to our own outbox AND, while it is there, the menu's old one" bash -c "[ -f '$S/outbox/jmk-autoplay-hud-install-test-word.json' ] && [ -f '$T/data/local/tmp/jmk-map-menu/outbox/jmk-autoplay-hud-install-test-word.json' ]"
-echo keep > "$H/config"; echo "nemesis uninstall jmk-autoplay-hud" > "$T/parent.cmdline"; (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
+echo keep > "$H/config"; printf 'nemesis\0uninstall\0jmk-autoplay-hud\0' > "$T/parent.cmdline"; (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "real uninstall: run/, req/, ports/, outbox/ gone; the menu's config (and so the folder) stays" bash -c "[ ! -e '$H/run' ] && [ ! -e '$H/req' ] && [ ! -e '$S/ports' ] && [ ! -e '$S/outbox' ] && [ -f '$H/config' ]"
 rm -f "$H/config"; post; (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "  without the menu's config the folder goes too" test ! -e "$H"
@@ -691,9 +817,9 @@ unset PORTS_RC PORTS_LINE JMK_PARK_RC JMK_PARK_WORD
 export JMK_PARK_RC=0 JMK_PARK_WORD=p; PT=$T/data/nemesis/jmk-autoplay-hud.ports; cp -p "$PT" "$WORK/ports.keep" 2>/dev/null; NFL=$T/data/nemesis/jmk-updates/flags; mkdir -p "${NFL%/*}"; cp -p "$NFL" "$WORK/flags.keep" 2>/dev/null
 nline() { echo "HKMC_GPM 0 HKMC_GPM ${2:-1765000000} R12 0123456789abcdef0123456789abcdef fedcba9876543210fedcba9876543210 h45 - odex fam=base ctx=on key=- fw=- eng=$1 deps=-"; }
 nline nport+89abcdef:0f1e2d3c > "$PT"; echo "HKMC_DiPO 10 HKMC_DiPO.bridge 1765000000 - 0123456789abcdef0123456789abcdef - h45 - odex fam=base ctx=on key=- fw=- eng=nport+89abcdef:0f1e2d3c deps=-" >> "$PT"
-echo hud_nport=1 > "$NFL"; bootid R13; svc
+printf '# jmk flags seq=1\nhud_nport=1\n' > "$NFL"; bootid R13; svc
 check "nport on: a port nport made, hud_nport=1: no repair" test "$(nrep)" = 11
-echo hud_nport=0 > "$NFL"; bootid R14; svc
+printf '# jmk flags seq=1\nhud_nport=0\n' > "$NFL"; bootid R14; svc
 check "nport on -> off: the boot service asks LivePatch to build again once, cause nport-off:HKMC_GPM (rc 0 lines only: HKMC_DiPO's pass is not named)" \
     bash -c "[ $(nrep) = 12 ] && grep -qx 'cause=nport-off:HKMC_GPM' '$HS/repair-last' && cat '$T'/data/nemesis/*.log 2>/dev/null | grep -q 'a port made by nport is mounted while the server.s hud_nport is off (HKMC_GPM)'"
 svc
@@ -704,13 +830,20 @@ check "  H1: the same lines in the next boot: no repair, one report install: npo
 rm -f "$OBR/jmk-autoplay-hud-nport-off-stopped.json"; bootid R14c; svc
 check "  H1: and the boot after: no repair, no second report" bash -c "[ $(nrep) = 12 ] && [ ! -e '$OBR/jmk-autoplay-hud-nport-off-stopped.json' ] && cat '$T'/data/nemesis/*.log 2>/dev/null | grep -q 'after a repair for the same lines: not asked again'"
 # 0.8.3: hud_nport is default ON (absent or 1 = on; only explicit hud_nport=0 triggers nport-off repair).
-nline nport+89abcdef:0f1e2d3c 1765000100 > "$PT"; : > "$NFL"; bootid R15a; svc
+nline nport+89abcdef:0f1e2d3c 1765000100 > "$PT"; printf '# jmk flags seq=1\n' > "$NFL"; bootid R15a; svc
 check "  0.8.3 default ON: no hud_nport line at all (absent = ON): no repair" test "$(nrep)" = 12
-nline nport+89abcdef:0f1e2d3c 1765000100 > "$PT"; echo hud_nport=0 > "$NFL"; bootid R15; svc
+# batch audit 12-24 #4: a damaged or unreadable list is not "off" (an unreadable one was, and the working add-on was taken down by a repair); nor is a 0 in it one
+for dm in empty nohead cut dir; do
+    rm -rf "$NFL"; case $dm in empty) : > "$NFL" ;; nohead) echo hud_nport=0 > "$NFL" ;; cut) printf '# jmk flags seq=1\nhud_nport=0\nhud_x' > "$NFL" ;; dir) mkdir "$NFL" ;; esac
+    bootid "R15$dm"; svc; check "  a damaged list ($dm): nothing mounted is taken down" test "$(nrep)" = 12
+done
+bootid R15s; STALE_LINE=stale=HKMC_GPM STALE_RC=12 svc; check "  and nothing new is made: a stale car's repair waits, not counted, the status says so" bash -c "[ $(nrep) = 12 ] && ! grep -q R15s '$HS/repair-boot' && grep -q '^repair_wait=1' '$HS/status'"
+rm -rf "$NFL"
+nline nport+89abcdef:0f1e2d3c 1765000100 > "$PT"; printf '# jmk flags seq=1\nhud_nport=0\n' > "$NFL"; bootid R15; svc
 check "  other lines (a new port), explicit hud_nport=0: asked again" bash -c "[ $(nrep) = 13 ] && grep -qx 'cause=nport-off:HKMC_GPM' '$HS/repair-last' && grep -q '^asked R15 HKMC_GPM:0:HKMC_GPM:1765000100\$' '$HS/nport-off'"
 nline porter+p3:a1b2c3d4 > "$PT"; bootid R16; svc
 check "  after the rebuild the line names porter.jar's engine: nothing asked" test "$(nrep)" = 13
-nline nport+89abcdef:0f1e2d3c > "$PT"; echo hud_nport=0 > "$NFL"; bootid R17; post
+nline nport+89abcdef:0f1e2d3c > "$PT"; printf '# jmk flags seq=1\nhud_nport=0\n' > "$NFL"; bootid R17; post
 check "  the postinstall never repairs for it (an install runs)" bash -c "[ $(nrep) = 13 ] && cat '$T'/data/nemesis/*.log '$HS'/*.log '$T'/data/local/tmp/jmk-autoplay-hud/*.log 2>/dev/null | grep -q 'repair of the nport ports is the boot service'"
 # audit 12-18 H2: state failed (a target LivePatch took down, or missing, after a boot) runs the check too; the install's own boot (state reboot) does not
 LPS0=$LPS; nline nport+89abcdef:0f1e2d3c 1765000200 > "$PT"
@@ -761,15 +894,15 @@ check "repair B: P is asked with jmkmap.Ops park --strict (map-menu 12-10: every
 # 0.7.1: MAP's HUD switch (hud_on in the MAP config) -> persist.gen5w.hud.user.off, only under the server flag hud_toggle=1 (default OFF)
 car toggle; post; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/nemesis/jmk-autoplay-hud"
 uo() {   # uo: one user_props call; UO_RC / UO_CH / UO_V = its answer, $changed, the property after it
-    local out; out=$(JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" sh -c '. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"; changed=; user_props; echo "$?|$changed|$(getprop persist.gen5w.hud.user.off)"')
+    local out; out=$(JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" PKG="$P" sh -c '. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"; changed=; user_props; echo "$?|$changed|$(getprop persist.gen5w.hud.user.off)"')
     UO_RC=${out%%|*}; out=${out#*|}; UO_CH=${out%%|*}; UO_V=${out#*|}
 }
 uo_off() { [ -z "$UO_V" ] && [ "$UO_RC" = "$1" ]; }            # cleared (or stayed empty), with answer $1
 uo_gone() { uo_off 0 && [ ! -e "$PF" ]; }                      # cleared now and no /data/property file left
 CF=$T/data/local/tmp/jmk-autoplay-hud/config; FL=$T/data/nemesis/jmk-updates/flags; PF=$T/data/property/persist.gen5w.hud.user.off
-printf 'hud_on=0\n' > "$CF"; : > "$FL"; uo
+printf 'hud_on=0\n' > "$CF"; printf '# jmk flags seq=1\n' > "$FL"; uo
 check "hud switch: hud_on=0 without hud_toggle -> user.off stays empty (today's behaviour)" uo_off 1
-printf 'hud_toggle=1\n' > "$FL"; uo
+printf '# jmk flags seq=1\nhud_toggle=1\n' > "$FL"; uo
 check "hud switch: hud_toggle=1 + hud_on=0 -> user.off=1, a change (rc 0)" [ "$UO_V/$UO_RC/$UO_CH" = "1/0/ persist.gen5w.hud.user.off=1" ]
 n=$(grep -c '^persist.gen5w.hud.user.off=1' "$T/setprop.log"); uo
 check "hud switch: the same again -> no change (rc 1), no second setprop" [ "$UO_RC/$(grep -c '^persist.gen5w.hud.user.off=1' "$T/setprop.log")" = "1/$n" ]
@@ -781,9 +914,9 @@ for v in 1 x ''; do
 done
 printf 'hud_on=0\n' > "$CF"; uo; rm -f "$CF"; uo
 check "hud switch: no config file -> cleared (on)" uo_off 0
-printf 'hud_on=0\n' > "$CF"; uo; printf 'hud_toggle=0\n' > "$FL"; uo
+printf 'hud_on=0\n' > "$CF"; uo; printf '# jmk flags seq=1\nhud_toggle=0\n' > "$FL"; uo
 check "hud switch: the server turns hud_toggle off -> cleared even with hud_on=0 still in the config" uo_off 0
-printf 'hud_toggle=1\n' > "$FL"; uo; printf 'hud_toggle=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; uo
+printf '# jmk flags seq=1\nhud_toggle=1\n' > "$FL"; uo; printf 'hud_toggle=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; uo
 check "hud switch: the test car's flags-override hud_toggle=0 wins over the menu's flags" uo_off 0
 rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 echo boot-TOGGLE-1 > "$T/proc/sys/kernel/random/boot_id"; : > "$T/props"; svc
@@ -794,45 +927,48 @@ check "hud switch: preuninstall clears user.off" grep -qx 'persist.gen5w.hud.use
 # review 12-16 #3: the service's per-second switch check runs only while hud_toggle or navi_pri is on, on its first pass, and one pass after both went off
 # (power=down here: apply_config does not run, so only the per-second path can set or clear). getprop of user.off is counted through a wrapping shim.
 cat "$WORK/shims" > "$WORK/shims-count"
-printf 'getprop() { case "$1" in persist.gen5w.hud.user.off) echo x >> "$JMK_HUD_TEST_ROOT/gp-user.n" ;; esac; case "$1" in sys.boot_completed) echo 1 ;; ro.build.product) echo NEEV.KOR.0000.V039.001.260902 ;; *) grep "^$1=" "$JMK_HUD_TEST_ROOT/props" 2>/dev/null | { IFS== read -r k v; echo "$v"; } ;; esac; }\n' >> "$WORK/shims-count"
+printf 'getprop() { case "$1" in persist.gen5w.hud.user.off) echo "x $JMK_HUD_LOOPS" >> "$JMK_HUD_TEST_ROOT/gp-user.n" ;; esac; case "$1" in sys.boot_completed) echo 1 ;; ro.build.product) echo NEEV.KOR.0000.V039.001.260902 ;; *) grep "^$1=" "$JMK_HUD_TEST_ROOT/props" 2>/dev/null | { IFS== read -r k v; echo "$v"; } ;; esac; }\n' >> "$WORK/shims-count"
 loopc() { env JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims-count JMK_LPATCH=$WORK/lpatch JMK_HUD_PKG=$P JMK_HUD_ONCE= JMK_HUD_LOOPS=$1 JMK_HUD_EVT_CMD="sleep 30" PATH="$WORK/fastbin:$PATH" sh "$P/svc/hud.sh" > "$WORK/out" 2>&1; }
+APS=$T/data/local/tmp/jmk-autoplay/status; mkdir -p "${APS%/*}"   # this car's, not the one of the car before
 mkdir -p "$T/data/nemesis/jmk-autoplay-hud"; touch "$T/data/nemesis/jmk-autoplay-hud/installed"   # the loop runs while installed (the preuninstall above took it away)
-printf 'state=connected\npower=down\n' > "$APS"; : > "$FL"; rm -f "$CF" "$T/gp-user.n"; loopc 3
+printf 'state=connected\npower=down\n' > "$APS"; printf '# jmk flags seq=1\n' > "$FL"; rm -f "$CF" "$T/gp-user.n"; loopc 3
 check "#3 both flags off: user.off is read only by the start's apply_config and the first pass (<= 6 reads), not each second of the next two (16 before)" test "$(grep -c x "$T/gp-user.n" 2>/dev/null)" -le 6
-printf 'hud_toggle=1\n' > "$FL"; printf 'hud_on=0\n' > "$CF"; rm -f "$T/gp-user.n"; loopc 2
-check "#3 hud_toggle=1 + hud_on=0: the per-second path sets user.off (power down, no apply_config)" grep -qx 'persist.gen5w.hud.user.off=1' "$T/props"
-check "#3 hud_toggle=1: every tick of both passes reads it" test "$(grep -c x "$T/gp-user.n" 2>/dev/null)" -ge 10
-: > "$FL"; rm -f "$T/gp-user.n"; JMK_HUD_LOOPS=; loopc 1
+printf '# jmk flags seq=1\nhud_toggle=1\n' > "$FL"; printf 'hud_on=0\n' > "$CF"; rm -f "$T/gp-user.n"; loopc 2
+check "#3 hud_toggle=1 + hud_on=0: user.off is set" grep -qx 'persist.gen5w.hud.user.off=1' "$T/props"
+GD=$(grep -c x "$T/gp-user.n" 2>/dev/null); GDL=$(grep -c "x [01]$" "$T/gp-user.n" 2>/dev/null);   # GDL: those from the first pass of the loop on (each pass counts JMK_HUD_LOOPS down first)
+ printf 'state=connected\npower=up\n' > "$APS"; rm -f "$T/gp-user.n"; loopc 2
+check "#3 hud_toggle=1: every tick of both passes reads it with the power up; with it down no pass does (audit D-02: $GD reads at the start, $GDL in the loop)" bash -c "[ \$(grep -c 'x [01]\$' '$T/gp-user.n') -ge 10 ] && [ $GDL = 0 ]"
+printf '# jmk flags seq=1\n' > "$FL"; rm -f "$T/gp-user.n"; JMK_HUD_LOOPS=; loopc 1
 check "#3 the service starts again with the flag off: its first pass clears user.off" bash -c "! grep -q '^persist.gen5w.hud.user.off=.' '$T/props'"
 # pre-handover review 12-16 L1: the check above also passes through the start's apply_config (state active). In a state where apply_config never runs (locked:
 # no profile), only the first pass (USER_PREV=1) can clear a user.off left from before this start.
-{ grep -v '^persist.gen5w.hud.user.off=' "$T/props"; echo persist.gen5w.hud.user.off=1; } > "$T/props.n"; mv "$T/props.n" "$T/props"; mkdir -p "$T/data/property"; printf 1 > "$T/data/property/persist.gen5w.hud.user.off"; : > "$FL"; rm -f "$T/gp-user.n"; PROFILE_LINE=profile=none loopc 1
+{ grep -v '^persist.gen5w.hud.user.off=' "$T/props"; echo persist.gen5w.hud.user.off=1; } > "$T/props.n"; mv "$T/props.n" "$T/props"; mkdir -p "$T/data/property"; printf 1 > "$T/data/property/persist.gen5w.hud.user.off"; printf '# jmk flags seq=1\n' > "$FL"; rm -f "$T/gp-user.n"; PROFILE_LINE=profile=none loopc 1
 check "#3 locked (no apply_config at the start), flag off: the first pass alone clears a user.off left from before" bash -c "[ \"\$(sed -n 's/^state=//p' '$T/data/nemesis/jmk-autoplay-hud/status')\" = locked ] && ! grep -q '^persist.gen5w.hud.user.off=.' '$T/props'"
 # attacker review 12-17 F5: a service still running when the preuninstall takes "installed" away and clears the switches must not set them again in the
 # rest of its 5 s pass (its per-second ticks did not look at "installed"). The shims' sleep plays the preuninstall at the second tick: installed, then the props.
 { cat "$WORK/shims"; printf '%s\n' 'sleep() { local n; [ "$1" = 1 ] || return 0; n=$(cat "$JMK_HUD_TEST_ROOT/f5.n" 2>/dev/null); n=$((n + 1)); echo $n > "$JMK_HUD_TEST_ROOT/f5.n"; [ "$n" = 2 ] && { rm -f "$JMK_HUD_TEST_ROOT/data/nemesis/jmk-autoplay-hud/installed"; grep -vE "^persist.gen5w.hud.(user.off|stock.off)=" "$JMK_HUD_TEST_ROOT/props" > "$JMK_HUD_TEST_ROOT/props.f5"; mv "$JMK_HUD_TEST_ROOT/props.f5" "$JMK_HUD_TEST_ROOT/props"; }; :; }'; } > "$WORK/shims-f5"
-touch "$T/data/nemesis/jmk-autoplay-hud/installed"; printf 'hud_toggle=1\nhud_stockoff=1\n' > "$FL"; printf 'hud_on=0\nstock_on=0\n' > "$CF"; rm -f "$T/f5.n"
+touch "$T/data/nemesis/jmk-autoplay-hud/installed"; printf '# jmk flags seq=1\nhud_toggle=1\nhud_stockoff=1\n' > "$FL"; printf 'hud_on=0\nstock_on=0\n' > "$CF"; rm -f "$T/f5.n"
 env JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims-f5 JMK_LPATCH=$WORK/lpatch JMK_HUD_PKG=$P JMK_HUD_ONCE= JMK_HUD_LOOPS=1 JMK_HUD_EVT_CMD="sleep 30" sh "$P/svc/hud.sh" > "$WORK/out" 2>&1
 check "F5 (attacker review 12-17): installed gone at the 2nd tick -> the service sets no switch again (ticks $(cat "$T/f5.n" 2>/dev/null) of 5)" bash -c "[ \"\$(cat '$T/f5.n')\" -ge 2 ] && ! grep -qE '^persist.gen5w.hud.(user.off|stock.off)=.' '$T/props'"
 rm -f "$CF" "$T/gp-user.n" "$T/data/nemesis/jmk-autoplay-hud/installed"; printf 'state=connected\npower=up\n' > "$APS"
 # 0.7.1: hud_judge (opt-in, default OFF) has no property: hud-step reads the flag from the flags files (review 12-16 #1: an update's preuninstall clears our
 # properties before the new builds run). The settings service writes nothing for it, and a judge.on left by a 0.7.1 test build is cleared like the other stale ones.
-judge_prop() { JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" sh -c '. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"; changed=; step_flags; user_props; getprop persist.gen5w.hud.judge.on'; }
-printf 'hud_judge=1\n' > "$FL"; check "hud_judge=1: the settings service writes no judge property (hud-step reads the flag itself)" [ -z "$(judge_prop)" ]
-: > "$FL"
+judge_prop() { JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" PKG="$P" sh -c '. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"; changed=; step_flags; user_props; getprop persist.gen5w.hud.judge.on'; }
+printf '# jmk flags seq=1\nhud_judge=1\n' > "$FL"; check "hud_judge=1: the settings service writes no judge property (hud-step reads the flag itself)" [ -z "$(judge_prop)" ]
+printf '# jmk flags seq=1\n' > "$FL"
 check "hud_judge: judge.on is a stale property, cleared on uninstall (lp-common.sh STALE_PROPS)" grep -qE '^STALE_PROPS=".* persist\.gen5w\.hud\.judge\.on[ "]' "$P/scripts/lp-common.sh"
 # 0.7.1 (PROCESS-FLOWS 6y): navi_pri=stock in the MAP config -> persist.gen5w.hud.pri.stock, only under the server flag navi_pri=1 (default OFF); the same one writer as user.off
 np() {   # np: one user_props call; NP_RC / NP_CH / NP_V / NP_U = its answer, $changed, pri.stock and user.off after it
-    local out; out=$(JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" sh -c '. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"; changed=; user_props; echo "$?|$changed|$(getprop persist.gen5w.hud.pri.stock)|$(getprop persist.gen5w.hud.user.off)"')
+    local out; out=$(JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" PKG="$P" sh -c '. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"; changed=; user_props; echo "$?|$changed|$(getprop persist.gen5w.hud.pri.stock)|$(getprop persist.gen5w.hud.user.off)"')
     NP_RC=${out%%|*}; out=${out#*|}; NP_CH=${out%%|*}; out=${out#*|}; NP_V=${out%%|*}; NP_U=${out#*|}
 }
 np_off() { [ -z "$NP_V" ] && [ "$NP_RC" = "$1" ]; }
 car navipri; post; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/nemesis/jmk-autoplay-hud"
 CF=$T/data/local/tmp/jmk-autoplay-hud/config; FL=$T/data/nemesis/jmk-updates/flags; NF=$T/data/property/persist.gen5w.hud.pri.stock
-: > "$FL"; printf 'hud_on=1\n' > "$CF"; np
+printf '# jmk flags seq=1\n' > "$FL"; printf 'hud_on=1\n' > "$CF"; np
 printf 'navi_pri=stock\n' > "$CF"; np
 check "navi_pri: navi_pri=stock without the flag -> pri.stock stays empty (today's behaviour), no change" np_off 1
-printf 'navi_pri=1\n' > "$FL"; np
+printf '# jmk flags seq=1\nnavi_pri=1\n' > "$FL"; np
 check "navi_pri: flag navi_pri=1 + navi_pri=stock -> pri.stock=1, a change (rc 0)" [ "$NP_V/$NP_RC/$NP_CH" = "1/0/ persist.gen5w.hud.pri.stock=1" ]
 check "  user.off is not touched by it" [ -z "$NP_U" ]
 n=$(grep -c '^persist.gen5w.hud.pri.stock=1' "$T/setprop.log"); np
@@ -845,21 +981,21 @@ for v in phone x STOCK ''; do
 done
 printf 'navi_pri=stock\n' > "$CF"; np; rm -f "$CF"; np
 check "navi_pri: no config file -> cleared (phone)" np_off 0
-printf 'navi_pri=stock\n' > "$CF"; np; printf 'navi_pri=0\n' > "$FL"; np
+printf 'navi_pri=stock\n' > "$CF"; np; printf '# jmk flags seq=1\nnavi_pri=0\n' > "$FL"; np
 check "navi_pri: the server turns navi_pri off -> cleared even with navi_pri=stock still in the config" np_off 0
-printf 'navi_pri=1\n' > "$FL"; np; printf 'navi_pri=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; np
+printf '# jmk flags seq=1\nnavi_pri=1\n' > "$FL"; np; printf 'navi_pri=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; np
 check "navi_pri: the test car's flags-override navi_pri=0 wins over the menu's flags" np_off 0
 rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"
-printf 'navi_pri=1\nhud_toggle=1\n' > "$FL"; printf 'navi_pri=stock\nhud_on=0\n' > "$CF"; np
+printf '# jmk flags seq=1\nnavi_pri=1\nhud_toggle=1\n' > "$FL"; printf 'navi_pri=stock\nhud_on=0\n' > "$CF"; np
 check "navi_pri + hud switch together: both set in one call, one answer" [ "$NP_V/$NP_U/$NP_RC" = "1/1/0" ]
 printf 'navi_pri=phone\nhud_on=0\n' > "$CF"; np
 check "  navi_pri=phone clears only pri.stock" [ "$NP_V/$NP_U/$NP_RC" = "/1/0" ]
 # 0.7.1 (6y.2, "1순위 폰 · 2순위 없음"): stock_on=0 in the MAP config -> persist.gen5w.hud.stock.off, only under the server flag hud_stockoff=1 (default OFF)
-so() { SO_V=$(JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" sh -c '. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"; changed=; user_props; echo "$?|$changed|$(getprop persist.gen5w.hud.stock.off)|$(getprop persist.gen5w.hud.pri.stock)|$(getprop persist.gen5w.hud.user.off)"'); }
-: > "$FL"; printf 'hud_on=1\n' > "$CF"; so   # what the blocks above left is cleared first
+so() { SO_V=$(JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" PKG="$P" sh -c '. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"; changed=; user_props; echo "$?|$changed|$(getprop persist.gen5w.hud.stock.off)|$(getprop persist.gen5w.hud.pri.stock)|$(getprop persist.gen5w.hud.user.off)"'); }
+printf '# jmk flags seq=1\n' > "$FL"; printf 'hud_on=1\n' > "$CF"; so   # what the blocks above left is cleared first
 printf 'stock_on=0\n' > "$CF"; so
 check "stockoff: stock_on=0 without the flag -> stock.off stays empty (today), no change" [ "$SO_V" = "1||||" ]
-printf 'hud_stockoff=1\n' > "$FL"; so
+printf '# jmk flags seq=1\nhud_stockoff=1\n' > "$FL"; so
 check "stockoff: flag hud_stockoff=1 + stock_on=0 -> stock.off=1 only, a change" [ "$SO_V" = "0| persist.gen5w.hud.stock.off=1|1||" ]
 so; check "stockoff: the same again -> no change" [ "$SO_V" = "1||1||" ]
 for v in 1 x '' OFF; do
@@ -867,21 +1003,21 @@ for v in 1 x '' OFF; do
     if [ -n "$v" ]; then printf 'stock_on=%s\n' "$v" > "$CF"; else printf 'turn_word=1\n' > "$CF"; fi
     so; check "stockoff: stock_on=${v:-(no key)} -> stock.off cleared" [ "$SO_V" = "0| persist.gen5w.hud.stock.off=(cleared)|||" ]
 done
-printf 'stock_on=0\n' > "$CF"; so; printf 'hud_stockoff=0\n' > "$FL"; so
+printf 'stock_on=0\n' > "$CF"; so; printf '# jmk flags seq=1\nhud_stockoff=0\n' > "$FL"; so
 check "stockoff: the server turns hud_stockoff off -> cleared even with stock_on=0 in the config" [ "$SO_V" = "0| persist.gen5w.hud.stock.off=(cleared)|||" ]
-printf 'hud_stockoff=1\n' > "$FL"; so; printf 'hud_stockoff=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; so
+printf '# jmk flags seq=1\nhud_stockoff=1\n' > "$FL"; so; printf 'hud_stockoff=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; so
 check "stockoff: the test car's flags-override hud_stockoff=0 wins" [ "$SO_V" = "0| persist.gen5w.hud.stock.off=(cleared)|||" ]
 rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"
-printf 'hud_stockoff=1\nnavi_pri=1\nhud_toggle=1\n' > "$FL"; printf 'stock_on=0\nnavi_pri=stock\nhud_on=1\n' > "$CF"; so
+printf '# jmk flags seq=1\nhud_stockoff=1\nnavi_pri=1\nhud_toggle=1\n' > "$FL"; printf 'stock_on=0\nnavi_pri=stock\nhud_on=1\n' > "$CF"; so
 check "stockoff + navi_pri: each property from its own key (NaviPri lets stock.off win)" [ "${SO_V#*|*|}" = "1|1|" ]
 # 0.8.0 (6y.3, owner 12-18 decisions 295a8100): slanes_on=1 in the MAP config -> persist.gen5w.hud.slanes.on, only under the server flag hud_slanes=1 (default OFF)
-sl() { SL_V=$(JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" sh -c '. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"; changed=; user_props; echo "$?|$changed|$(getprop persist.gen5w.hud.slanes.on)|$(getprop persist.gen5w.hud.stock.off)"'); }
-: > "$FL"; printf 'hud_on=1\n' > "$CF"; sl   # what the blocks above left is cleared first
+sl() { SL_V=$(JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" PKG="$P" sh -c '. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"; changed=; user_props; echo "$?|$changed|$(getprop persist.gen5w.hud.slanes.on)|$(getprop persist.gen5w.hud.stock.off)"'); }
+printf '# jmk flags seq=1\n' > "$FL"; printf 'hud_on=1\n' > "$CF"; sl   # what the blocks above left is cleared first
 printf 'slanes_on=1\n' > "$CF"; sl
 check "slanes: slanes_on=1 without the flag -> slanes.on stays empty (today), no change" [ "$SL_V" = "1|||" ]
-printf 'hud_slanes=0\n' > "$FL"; sl
+printf '# jmk flags seq=1\nhud_slanes=0\n' > "$FL"; sl
 check "slanes: flag hud_slanes=0 + slanes_on=1 -> empty, no change" [ "$SL_V" = "1|||" ]
-printf 'hud_slanes=1\n' > "$FL"; printf 'turn_word=1\n' > "$CF"; sl
+printf '# jmk flags seq=1\nhud_slanes=1\n' > "$FL"; printf 'turn_word=1\n' > "$CF"; sl
 check "slanes: flag on, no slanes_on key -> empty, no change (a switched-off car)" [ "$SL_V" = "1|||" ]
 printf 'slanes_on=1\n' > "$CF"; sl
 check "slanes: flag hud_slanes=1 + slanes_on=1 -> slanes.on=1 only, a change" [ "$SL_V" = "0| persist.gen5w.hud.slanes.on=1|1|" ]
@@ -891,14 +1027,14 @@ for v in 0 x '' ON; do
     if [ -n "$v" ]; then printf 'slanes_on=%s\n' "$v" > "$CF"; else printf 'turn_word=1\n' > "$CF"; fi
     sl; check "slanes: slanes_on=${v:-(no key)} -> slanes.on cleared" [ "$SL_V" = "0| persist.gen5w.hud.slanes.on=(cleared)||" ]
 done
-printf 'slanes_on=1\n' > "$CF"; sl; printf 'hud_slanes=0\n' > "$FL"; sl
+printf 'slanes_on=1\n' > "$CF"; sl; printf '# jmk flags seq=1\nhud_slanes=0\n' > "$FL"; sl
 check "slanes: the server turns hud_slanes off -> cleared even with slanes_on=1 in the config" [ "$SL_V" = "0| persist.gen5w.hud.slanes.on=(cleared)||" ]
-printf 'hud_slanes=1\n' > "$FL"; sl; printf 'hud_slanes=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; sl
+printf '# jmk flags seq=1\nhud_slanes=1\n' > "$FL"; sl; printf 'hud_slanes=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; sl
 check "slanes: the test car's flags-override hud_slanes=0 wins" [ "$SL_V" = "0| persist.gen5w.hud.slanes.on=(cleared)||" ]
 rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"
 # 6y.4 (owner 12-19): the recommendation, persist.gen5w.hud.slanes.rec, only when hud_slanes=1, slanes_on=1, slanes_rec=1 and the kill switch hud_slrec is not 0
-sr() { SR_V=$(JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" sh -c '. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"; changed=; user_props; echo "$(getprop persist.gen5w.hud.slanes.on)|$(getprop persist.gen5w.hud.slanes.rec)|$([ -f "$JMK_HUD_TEST_ROOT/data/property/persist.gen5w.hud.slanes.rec" ] && echo f)"'); }
-printf 'hud_slanes=1\n' > "$FL"; printf 'slanes_on=1\n' > "$CF"; sr
+sr() { SR_V=$(JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" PKG="$P" sh -c '. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"; changed=; user_props; echo "$(getprop persist.gen5w.hud.slanes.on)|$(getprop persist.gen5w.hud.slanes.rec)|$([ -f "$JMK_HUD_TEST_ROOT/data/property/persist.gen5w.hud.slanes.rec" ] && echo f)"'); }
+printf '# jmk flags seq=1\nhud_slanes=1\n' > "$FL"; printf 'slanes_on=1\n' > "$CF"; sr
 check "slanes rec: slanes_rec absent (= 0) -> slanes.on=1, no recommendation" [ "$SR_V" = "1||" ]
 printf 'slanes_on=1\nslanes_rec=0\n' > "$CF"; sr
 check "slanes rec: slanes_rec=0 -> no recommendation" [ "$SR_V" = "1||" ]
@@ -906,18 +1042,18 @@ printf 'slanes_on=1\nslanes_rec=1\n' > "$CF"; sr
 check "slanes rec: hud_slanes=1 + slanes_on=1 + slanes_rec=1 -> slanes.rec=1 (and its /data/property file)" [ "$SR_V" = "1|1|f" ]
 printf 'slanes_on=0\nslanes_rec=1\n' > "$CF"; sr
 check "slanes rec: slanes_on=0 + slanes_rec=1 -> no recommendation (cleared, no file), no slanes.on" [ "$SR_V" = "||" ]
-printf 'slanes_on=1\nslanes_rec=1\n' > "$CF"; sr; printf 'hud_slanes=1\nhud_slrec=0\n' > "$FL"; sr
+printf 'slanes_on=1\nslanes_rec=1\n' > "$CF"; sr; printf '# jmk flags seq=1\nhud_slanes=1\nhud_slrec=0\n' > "$FL"; sr
 check "slanes rec: the server's kill switch hud_slrec=0 -> cleared; the white lanes stay (slanes.on=1)" [ "$SR_V" = "1||" ]
-printf 'hud_slanes=1\nhud_slrec=1\n' > "$FL"; sr
+printf '# jmk flags seq=1\nhud_slanes=1\nhud_slrec=1\n' > "$FL"; sr
 check "slanes rec: hud_slrec=1 -> the recommendation again" [ "$SR_V" = "1|1|f" ]
-printf 'hud_slanes=0\nhud_slrec=1\n' > "$FL"; sr
+printf '# jmk flags seq=1\nhud_slanes=0\nhud_slrec=1\n' > "$FL"; sr
 check "slanes rec: hud_slanes=0 -> no recommendation even with slanes_rec=1 and hud_slrec=1" [ "$SR_V" = "||" ]
-printf 'hud_slanes=1\n' > "$FL"; sr; printf 'hud_slanes=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; sr
+printf '# jmk flags seq=1\nhud_slanes=1\n' > "$FL"; sr; printf 'hud_slanes=0\n' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"; sr
 check "slanes rec: the test car's flags-override hud_slanes=0 wins" [ "$SR_V" = "||" ]
 rm -f "$T/data/nemesis/jmk-autoplay-hud/flags-override"
-printf 'hud_slanes=1\nhud_stockoff=1\n' > "$FL"; printf 'slanes_on=1\nstock_on=0\n' > "$CF"; sl
+printf '# jmk flags seq=1\nhud_slanes=1\nhud_stockoff=1\n' > "$FL"; printf 'slanes_on=1\nstock_on=0\n' > "$CF"; sl
 check "slanes + stockoff: each property from its own key" [ "${SL_V#*|*|}" = "1|1" ]
-printf 'hud_stockoff=1\nhud_slanes=1\n' > "$FL"; printf 'stock_on=0\nslanes_on=1\nslanes_rec=1\n' > "$CF"; : > "$T/props"; echo boot-STOCKOFF-1 > "$T/proc/sys/kernel/random/boot_id"; svc
+printf '# jmk flags seq=1\nhud_stockoff=1\nhud_slanes=1\n' > "$FL"; printf 'stock_on=0\nslanes_on=1\nslanes_rec=1\n' > "$CF"; : > "$T/props"; echo boot-STOCKOFF-1 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "stockoff: the service sets stock.off=1 and logs settings:" bash -c "grep -qx 'persist.gen5w.hud.stock.off=1' '$T/props' && grep -rqs 'settings:.*persist.gen5w.hud.stock.off=1' '$T/data'"
 check "slanes rec: the service sets slanes.rec=1 (slanes_rec=1 in the config)" bash -c "grep -qx 'persist.gen5w.hud.slanes.rec=1' '$T/props' && grep -rqs 'settings:.*persist.gen5w.hud.slanes.rec=1' '$T/data'"
 check "slanes: the service sets slanes.on=1 and logs settings:" bash -c "grep -qx 'persist.gen5w.hud.slanes.on=1' '$T/props' && grep -rqs 'settings:.*persist.gen5w.hud.slanes.on=1' '$T/data'"
@@ -929,17 +1065,18 @@ check "slanes: preuninstall clears slanes.on (USER_PROPS in H41_PROPS)" grep -qx
 check "slanes rec: preuninstall clears slanes.rec (USER_PROPS in H41_PROPS)" bash -c "[ \"\$(grep '^persist.gen5w.hud.slanes.rec=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slanes.rec=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.slanes.rec' ]"
 car navipri2; post; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/nemesis/jmk-autoplay-hud"
 CF=$T/data/local/tmp/jmk-autoplay-hud/config; FL=$T/data/nemesis/jmk-updates/flags; NF=$T/data/property/persist.gen5w.hud.pri.stock
-printf 'navi_pri=1\n' > "$FL"
+printf '# jmk flags seq=1\nnavi_pri=1\n' > "$FL"
 printf 'navi_pri=stock\nhud_on=1\n' > "$CF"; : > "$T/props"; echo boot-NAVIPRI-1 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "navi_pri: the service sets pri.stock=1 and logs settings:" grep -qx 'persist.gen5w.hud.pri.stock=1' "$T/props"
 check "  its log names the change" grep -rqs "settings:.*persist.gen5w.hud.pri.stock=1" "$T/data"
-mkdir -p "$T/data/data/com.mnsoft.navi/files"; echo "stock 5" > "$T/data/data/com.mnsoft.navi/files/jmk-navi-pri"; echo x > "$T/data/data/com.mnsoft.navi/files/jmk-navi-pri.tmp"; echo keep > "$T/data/data/com.mnsoft.navi/files/stock.db"
+mkdir -p "$T/data/data/com.mnsoft.navi/files"; echo "stock 5" > "$T/data/data/com.mnsoft.navi/files/jmk-navi-pri"; echo x > "$T/data/data/com.mnsoft.navi/files/jmk-navi-pri.tmp"; echo "stock 1 2 b" > "$T/data/data/com.mnsoft.navi/files/jmk-navi-pri.who"; echo x > "$T/data/data/com.mnsoft.navi/files/jmk-navi-pri.who.tmp"; echo keep > "$T/data/data/com.mnsoft.navi/files/stock.db"
 mkdir -p "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud"; printf 'id=jmk-autoplay-hud\n' > "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud/NEMESIS.data"
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "navi_pri: preuninstall of an update clears pri.stock and removes the navigation's value too (uninstall audit 12-17, 3: an older version has no code that knows it)" bash -c "grep -qx 'persist.gen5w.hud.pri.stock=' '$T/props' && [ ! -e '$T/data/data/com.mnsoft.navi/files/jmk-navi-pri' ] && [ ! -e '$T/data/data/com.mnsoft.navi/files/jmk-navi-pri.tmp' ] && [ \"\$(cat '$T/data/data/com.mnsoft.navi/files/stock.db')\" = keep ]"
 check "preuninstall order (uninstall audit 12-17, 4 and 5): installed goes, then the switches are cleared, then the navigation's value goes" bash -c "U='$here/../package/scripts/preuninstall.sh'; a=\$(grep -n '^rm -f \"\$STORE/installed\"\$' \"\$U\" | cut -d: -f1); b=\$(grep -n '^leafia_props_clear\$' \"\$U\" | cut -d: -f1); c=\$(grep -n '^for f in .*jmk-navi-pri' \"\$U\" | cut -d: -f1); [ -n \"\$a\" ] && [ -n \"\$b\" ] && [ -n \"\$c\" ] && [ \$a -lt \$b ] && [ \$b -lt \$c ] && [ \$(grep -c 'jmk-navi-pri' \"\$U\") = 1 ]"
+check "  and who said it (6z.6)" bash -c "! ls '$T/data/data/com.mnsoft.navi/files' | grep -q jmk-navi-pri"
 echo "stock 6" > "$T/data/data/com.mnsoft.navi/files/jmk-navi-pri"
-rm -rf "$T/data/local/tmp/nemesis"; echo "nemesis uninstall jmk-autoplay-hud" > "$T/parent.cmdline"
+rm -rf "$T/data/local/tmp/nemesis"; printf 'nemesis\0uninstall\0jmk-autoplay-hud\0' > "$T/parent.cmdline"
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "navi_pri: preuninstall of a real uninstall removes jmk-navi-pri and its .tmp, the stock's files stay" bash -c "[ ! -e '$T/data/data/com.mnsoft.navi/files/jmk-navi-pri' ] && [ ! -e '$T/data/data/com.mnsoft.navi/files/jmk-navi-pri.tmp' ] && [ \"\$(cat '$T/data/data/com.mnsoft.navi/files/stock.db')\" = keep ]"
 rm -f "$T/parent.cmdline"
@@ -948,6 +1085,7 @@ rm -f "$T/parent.cmdline"
 car rt; post; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/data/com.mnsoft.navi/files" "$T/data/nemesis/jmk-autoplay-hud"
 RTF=$T/data/nemesis/jmk-updates/flags; RTC=$T/data/local/tmp/jmk-autoplay-hud/config
 grep -o 'flag_get [a-z0-9_]*)" = [01]' "$P/scripts/lp-settings.sh" | sort -u | sed 's/^flag_get \([a-z0-9_]*\))" = \([01]\)$/\1=\2/' > "$RTF"
+grep -oh 'flag_is_off hud_[a-z0-9_]*' "$P/scripts/lp-settings.sh" | sort -u | sed 's/^flag_is_off \(.*\)$/\1=0/' >> "$RTF"   # next batch: the switches that ship ON
 printf 'hud_aablank_ms=900\n' >> "$RTF"
 printf 'hud_slrec=1\n' >> "$RTF"   # 6y.4: the kill switch is read as "not 0" (absent = on)
 printf 'hud_on=0\nnavi_pri=stock\nstock_on=0\nlog=1\nlane_log=1\nlane_dist=200\ncp_lanes=1\ncp_keepbt=1\nar_dist=500\nar_speed=1\nar_low_kmh=30\nar_low_m=300\nar_high_kmh=80\nar_high_m=900\nturn_word=1\n' > "$RTC"
@@ -957,7 +1095,8 @@ rt_on() { grep -E '^persist\.(gen5w\.hud|leafia)\.[^=]*=.' "$T/props" | wc -l | 
 RT_N=$(rt_on)
 check "round trip: one service pass sets the switches (flags $(wc -l < "$RTF" | tr -d ' '), $RT_N properties on, user.off / pri.stock / stock.off among them)" bash -c "[ $RT_N -ge 40 ] && grep -qx 'persist.gen5w.hud.user.off=1' '$T/props' && grep -qx 'persist.gen5w.hud.pri.stock=1' '$T/props' && grep -qx 'persist.gen5w.hud.stock.off=1' '$T/props'"
 check "round trip: each flag the settings service reads is in the flags file (a new flag without a line here would be missed)" bash -c "for n in \$(grep -o 'flag_get [a-z0-9_]*' '$P/scripts/lp-settings.sh' | sed 's/^flag_get //' | sort -u); do grep -q \"^\$n=\" '$RTF' || { echo \"missing \$n\"; exit 1; }; done; grep -qx 'hud_stockoff=1' '$RTF'"
-echo "nemesis uninstall jmk-autoplay-hud" > "$T/parent.cmdline"; (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1; rm -f "$T/parent.cmdline"
+check "round trip: each switch read by flag_is_off is in the flags file, and there is one" bash -c "n=0; for f in \$(grep -oh 'flag_is_off hud_[a-z0-9_]*' '$P/scripts/lp-settings.sh' | sed 's/^flag_is_off //' | sort -u); do grep -qx \"\$f=0\" '$RTF' || exit 1; n=\$((n+1)); done; [ \$n -ge 2 ]"
+printf 'nemesis\0uninstall\0jmk-autoplay-hud\0' > "$T/parent.cmdline"; (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1; rm -f "$T/parent.cmdline"
 check "round trip: after a real uninstall 0 of the $RT_N properties keep a value" test "$(rt_on)" = 0
 check "  no /data/property file of ours" bash -c "! ls '$T/data/property' 2>/dev/null | grep -qE '^persist\.(gen5w\.hud|leafia)\.'"
 check "  the navigation's value and its .tmp are gone, STORE is gone" bash -c "[ ! -e '$T/data/data/com.mnsoft.navi/files/jmk-navi-pri' ] && [ ! -e '$T/data/data/com.mnsoft.navi/files/jmk-navi-pri.tmp' ] && [ ! -d '$T/data/nemesis/jmk-autoplay-hud' ]"
@@ -1066,13 +1205,15 @@ printf '# jmk params seq=2026122105\nhud_slnear=350\nhud_slv2_cfg=18;30;25;15;20
 echo boot-PS1 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "audit #9: stale WORK/params (seq 2026122105 < flags seq 2026122110) ignored" \
     bash -c "! grep -qx 'persist.gen5w.hud.slnear=350' '$T/props' && ! grep -qx 'persist.gen5w.hud.slv2.cfg=18;30;25;15;20;30;20;12' '$T/props'"
-printf '# jmk params seq=2026122110\nhud_slnear=350\nhud_slv2_cfg=18;30;25;15;20;30;20;12\n' > "$T/data/nemesis/jmk-updates/params"
+printf '# jmk params seq=2026122110\nhud_slfar=250\nhud_slfarx=800\nhud_slnear=350\nhud_slv2_cfg=18;30;25;15;20;30;20;12\n' > "$T/data/nemesis/jmk-updates/params"
 echo boot-PS2 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "0.8.5: the signed params hud_slfar=250 and hud_slfarx=800 arrive in their properties" bash -c "grep -qx 'persist.gen5w.hud.slfar=250' '$T/props' && grep -qx 'persist.gen5w.hud.slfarx=800' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.slfarx' ]"
 check "audit #9: fresh WORK/params (seq == flags seq) applied" \
     bash -c "grep -qx 'persist.gen5w.hud.slnear=350' '$T/props' && grep -qx 'persist.gen5w.hud.slv2.cfg=18;30;25;15;20;30;20;12' '$T/props'"
 printf '# jmk flags seq=2026122120\n' > "$T/data/nemesis/jmk-updates/flags"
 printf 'hud_slnear=420\n' > "$T/data/nemesis/jmk-autoplay-hud/params-override"
 echo boot-PS3 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "0.8.5:   the list moved on, the params did not: both cleared, the package's 300 and 1,000 m" bash -c "for k in slfar slfarx; do [ \"\$(grep \"^persist.gen5w.hud.\$k=\" '$T/props' | tail -n 1)\" = \"persist.gen5w.hud.\$k=\" ] && [ ! -e \"$T/data/property/persist.gen5w.hud.\$k\" ] || exit 1; done"
 check "audit #9: params-override still honored even when WORK/params is stale" \
     bash -c "grep -qx 'persist.gen5w.hud.slnear=420' '$T/props' && grep -qx 'persist.gen5w.hud.slv2.cfg=' '$T/props'"
 
@@ -1088,14 +1229,69 @@ printf 'ar_dist=180\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
 echo boot-PG2 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "0.8.4 general guidance params: user MAP config ar_dist wins over server hud_ar_dist default" \
     bash -c "grep -qx 'persist.gen5w.hud.ar.dist=180' '$T/props'"
-printf '# jmk params seq=2026122210\nhud_rulec_cfg=120;40;3;45;4000\nhud_near_cfg=1100;60;120;35;25;12;600\nhud_turn_cfg=20;65;110;35;2000;60\n' > "$T/data/nemesis/jmk-updates/params"
+printf '# jmk params seq=2026122210\nhud_rulec_cfg=120;40;3;45;4000\nhud_slhold=50;5\nhud_near_cfg=1100;60;120;35;25;12;600\nhud_turn_cfg=20;65;110;35;2000;60\n' > "$T/data/nemesis/jmk-updates/params"
 echo boot-PG3 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "next batch params: hud_slhold=50;5 -> persist.gen5w.hud.slhold" bash -c "grep -qx 'persist.gen5w.hud.slhold=50;5' '$T/props'"
 check "0.8.4 general guidance params: hud_rulec_cfg, hud_near_cfg, hud_turn_cfg bridged to persist props" \
     bash -c "grep -qx 'persist.gen5w.hud.rulec.cfg=120;40;3;45;4000' '$T/props' && grep -qx 'persist.gen5w.hud.near.cfg=1100;60;120;35;25;12;600' '$T/props' && grep -qx 'persist.gen5w.hud.turn.cfg=20;65;110;35;2000;60' '$T/props'"
 # Audit 12-22 #5: when both user config ar_dist and server param hud_ar_dist are removed, persist.gen5w.hud.ar.dist MUST be cleared (not left stale via knob_value return 1)
 : > "$T/data/local/tmp/jmk-autoplay-hud/config"
 printf '# jmk params seq=2026122210\n' > "$T/data/nemesis/jmk-updates/params"
 echo boot-PG4 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "next batch params: hud_slhold gone -> persist.gen5w.hud.slhold cleared" bash -c "grep -qx 'persist.gen5w.hud.slhold=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.slhold' ]"
+# next batch 6y.7: slhold_cfg's table (sh, and the car's shell mksh): nothing said -> empty (on, StockHold's 50;5), any damage of a params file or of the flags -> 0;0 (off)
+SHP=$T/data/nemesis/jmk-updates/params; SHO=$T/data/nemesis/jmk-autoplay-hud/params-override; SHF=$T/data/nemesis/jmk-updates/flags; SHH='# jmk params seq=2026122303\n'
+cp "$SHP" "$WORK/shp.keep" 2>/dev/null; cp "$SHF" "$WORK/shf.keep" 2>/dev/null; rm -rf "$SHP" "$SHO" "$SHF"
+sh_put() { rm -rf "$1"; case "$2" in '') ;; EMPTY) : > "$1" ;; DIR) mkdir "$1" ;; *) printf "$2" > "$1" ;; esac; }
+sh_t() {   # sh_t <want> <what> <the menu's params> [params-override] [the menu's flags]
+    local shl got; sh_put "$SHP" "$3"; sh_put "$SHO" "$4"; sh_put "$SHF" "$5"
+    for shl in sh mksh; do
+        command -v $shl > /dev/null 2>&1 || continue
+        got=$(JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" PKG="$P" $shl -c '. "$PKG/scripts/lp-common.sh"; . "$PKG/scripts/lp-settings.sh"; slhold_cfg' 2>&1)
+        check "slhold_cfg ($shl): $2 -> '$1'" test "$got" = "$1"
+    done
+}
+sh_t ""     "no file" ""
+sh_t ""     "the header alone" "$SHH"
+sh_t ""     "not named" "${SHH}hud_ar_dist=200\nlfa_rule=1;2;x_.-\n"
+sh_t "60;4" "a value" "${SHH}hud_ar_dist=200\nhud_slhold=60;4\n"
+sh_t "0;0"  "0;0" "${SHH}hud_slhold=0;0\n"
+sh_t "0;0"  "0 bytes" EMPTY
+sh_t "0;0"  "a folder" DIR
+sh_t "0;0"  "no header" "hud_slhold=50;5\n"
+sh_t "0;0"  "the flags header" "# jmk flags seq=2026122303\nhud_slhold=50;5\n"
+sh_t "0;0"  "header cut" "# jmk par"
+sh_t "0;0"  "header without its end" "# jmk params seq=2026"
+sh_t "0;0"  "cut inside our name" "${SHH}hud_slh"
+sh_t "0;0"  "cut inside our name, with a line end" "${SHH}hud_slh\n"
+sh_t "0;0"  "cut before the line end" "${SHH}hud_slhold=50;5"
+sh_t "0;0"  "a later line is cut" "${SHH}hud_slhold=50;5\nhud_t"
+sh_t "0;0"  "an earlier line is broken" "${SHH}hud_a\nhud_slhold=50;5\n"
+sh_t "0;0"  "an empty value" "${SHH}hud_slhold=\n"
+sh_t "0;0"  "a word" "${SHH}hud_slhold=abc\n"
+sh_t "0;0"  "one number" "${SHH}hud_slhold=50\n"
+sh_t "0;0"  "three numbers" "${SHH}hud_slhold=50;5;1\n"
+sh_t "0;0"  "a comma" "${SHH}hud_slhold=50,5\n"
+sh_t "0;0"  "a carriage return" "${SHH}hud_slhold=50;5\r\n"
+sh_t "70;3" "the test car's own value (no header there) beats the menu's" "${SHH}hud_slhold=60;4\n" "hud_slhold=70;3\n"
+sh_t "60;4" "the test car's file names others" "${SHH}hud_slhold=60;4\n" "hud_ar_dist=1\n"
+sh_t "0;0"  "the test car's file is damaged" "${SHH}hud_slhold=60;4\n" "hud_slh"
+sh_t "0;0"  "the flag hud_slhold=0 beats a value" "${SHH}hud_slhold=60;4\n" "" "# jmk flags seq=2026122303\nhud_slhold=0\n"
+sh_t "60;4" "the flag =1: the value" "${SHH}hud_slhold=60;4\n" "" "# jmk flags seq=2026122303\nhud_slhold=1\n"
+sh_t "0;0"  "a damaged flags file" "${SHH}hud_slhold=60;4\n" "" EMPTY
+sh_t ""     "a params file older than the flags says nothing" "# jmk params seq=5\nhud_slhold=60;4\n" "" "# jmk flags seq=9\n"
+# the running service: apply_config without force follows a params file that breaks and heals
+rm -rf "$SHP" "$SHO" "$SHF"
+cat > "$WORK/sh-run.sh" <<'SHE'
+. "$JMK_HUD_PKG/scripts/lp-common.sh"; . "$JMK_HUD_PKG/scripts/lp-settings.sh"
+F=$R/data/nemesis/jmk-updates/params; H='# jmk params seq=2026122303'
+say() { apply_config p1 > /dev/null 2>&1; echo "$1 $(getprop persist.gen5w.hud.slhold)"; }
+say absent; : > "$F"; say empty; echo "$H" > "$F"; say healed; printf '%s\nhud_sl' "$H" > "$F"; say cut; printf '%s\nhud_slhold=60;4\n' "$H" > "$F"; say value
+printf '%s\nother_x=1\nhud_slhold=60;4\nother' "$H" > "$F"; say other-cut; rm -f "$F"; mkdir "$F"; say folder; rmdir "$F"; say gone
+SHE
+SHR=$(JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_HUD_PKG="$P" PKG="$P" sh "$WORK/sh-run.sh" 2>/dev/null | tr '\n' ',')
+check "slhold: the running service follows a params file that breaks and heals ($SHR)" test "$SHR" = "absent ,empty 0;0,healed ,cut 0;0,value 60;4,other-cut 0;0,folder 0;0,gone ,"
+[ ! -f "$WORK/shp.keep" ] || cp "$WORK/shp.keep" "$SHP"; [ ! -f "$WORK/shf.keep" ] || cp "$WORK/shf.keep" "$SHF"
 check "audit 12-22 #5: clearing both config ar_dist and server hud_ar_dist clears persist.gen5w.hud.ar.dist" \
     bash -c "grep -qx 'persist.gen5w.hud.ar.dist=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.ar.dist' ]"
 export PROFILE_LINE="profile=p1 parts=a b apps=HKMC_GPM,HKMC_DiPO libs=libautoreceiver_infobank.so knobs=log via=stock"
@@ -1134,6 +1330,7 @@ car bhalftbl; post
 mkdir -p "$T/data/nemesis/jmk-autoplay-hud"
 rm -f "$T/data/nemesis/jmk-autoplay-hud.ports"
 echo "set=$CUR_SET app=PhoneProjection why=dexopt failed" > "$T/data/nemesis/jmk-autoplay-hud/bridge-off"
+mkdir -p "$T/data/nemesis/livepatch"; for q in HKMC_DiPO:2 Iap2ServerApp:2 PhoneProjection:1; do echo "/system/app/${q%:*}.odex /data/nemesis/livepatch/out/${q%:*} 11111111111111111111111111111111 $(printf "${q#*:}%.0s" $(seq 32))"; done > "$T/data/nemesis/livepatch/table"   # audit D-03: NEMESIS's own table says which is ours
 echo boot-BHT1 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "round2 B4: all-table half-bridge (no .ports, bridge-off app=PhoneProjection) triggers immediate repair and marks done" \
     bash -c "grep -qx 'cause=bridge-half:table' '$T/data/nemesis/jmk-autoplay-hud/repair-last' && grep -q '^done boot-BHT1 table:$CUR_SET:PhoneProjection' '$T/data/nemesis/jmk-autoplay-hud/bridge-half'"
@@ -1143,14 +1340,13 @@ echo boot-BHT3 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "round3 #1: all-table half-bridge after done -> Boot 2/3 do NOT re-repair or emit bridge-half-stopped" \
     bash -c "grep -qx 'boot=boot-BHT1' '$T/data/nemesis/jmk-autoplay-hud/repair-last' && ! grep -q 'half-bridge' '$T/data/nemesis/jmk-autoplay-hud.log'"
 
-# round2 C: directory at flags path -> nport_off_check treats it as OFF (consistent with hud-step and HudAsk)
+# round2 C, turned round by the batch audit 12-24 #4: a folder at the path of the list is a damaged list, not "off" (hud-step, HudAsk the same)
 car flgdir; post
 mkdir -p "$T/data/nemesis/jmk-updates/flags"
 echo "HKMC_GPM 0 HKMC_GPM 1700000000 n 11111111111111111111111111111111 22222222222222222222222222222222 $CUR_SET p_tbt odex fam=base ctx=on key=aa fw=f eng=nport+11111111:22222222 deps=1234567890ab" > "$T/data/nemesis/jmk-autoplay-hud.ports"
 echo boot-FD1 > "$T/proc/sys/kernel/random/boot_id"; svc
 rmdir "$T/data/nemesis/jmk-updates/flags" 2>/dev/null || true
-check "round2 C: directory flags triggers nport_off_check repair (consistent with hud-step/HudAsk)" \
-    bash -c "grep -qx 'cause=nport-off:HKMC_GPM' '$T/data/nemesis/jmk-autoplay-hud/repair-last'"
+check "round2 C: a folder in the list's place: the port that works is not taken down" test ! -e "$T/data/nemesis/jmk-autoplay-hud/repair-last" -a "$(st state)" = active
 
 # Audit round2 #6: genuine stock stale deferred (not P) stays state=failed (boot-failed still fires!) with wait reason on both 1st and 2nd service start in same boot
 car stalewait; post
@@ -1187,5 +1383,196 @@ export JMK_PARK_WORD=p; echo boot-SL3 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "  the next boot in P: one repair of the add-on, still active" bash -c "test \"\$(grep -c '^repair jmk-autoplay-hud' '$T/nem.log')\" = 1 && test '$(st state)' = active"
 export STALE_LINE=stale=none STALE_RC=0; echo boot-SL4 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "  after the repair: active, the count gone, no boot-failed" bash -c "test '$(st state)' = active && [ ! -f '$T/data/nemesis/jmk-autoplay-hud/stale-asked' ] && ! grep -rq 'boot-failed' '$T/data/nemesis/jmk-autoplay-hud/outbox' 2>/dev/null"
+
+# ---- 6z: a stock app that is not the firmware's own any more (changed=), stock not ported yet (unseen=)
+car chg; post
+PRD=NEEV.KOR.0000.V039.001.260902; PFZ=$T/data/nemesis/jmk-autoplay-hud.ports; KSF=$P/tools/known-stock; FLZ=$T/data/nemesis/jmk-updates/flags; mkdir -p "${FLZ%/*}" "$T/system/app"
+C1=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1 C2=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb2 C3=ccccccccccccccccccccccccccccccc3
+kkey() { echo "$PRD $1" > "$WORK/kk"; command md5 -q "$WORK/kk" | cut -c1-12; }
+for a in HKMC_GPM HKMC_DiPO HKMC_Navi_ExSL; do echo "live $a" > "$T/system/app/$a.odex"; done
+pz() { echo "$1 ${4:-10} $1 1765000000 n $(command md5 -q "$T/system/app/$1.odex") - h53 - odex fam=base ctx=on key=- fw=${3:-$PRD} eng=- deps=-${2:+ no=nport10 code=$2}"; }   # pz <App> <stock code | none> [fw] [rc]
+looks() { echo "changed=$(st changed) unseen=$(st unseen)"; }
+bootz() { echo "boot-Z$1" > "$T/proc/sys/kernel/random/boot_id"; svc; }
+printf '%s %s\n%s %s\n' "$(kkey HKMC_GPM)" $C2 "$(kkey HKMC_Navi_ExSL)" $C2 > "$KSF"
+{ pz HKMC_GPM $C1; pz HKMC_DiPO $C1; pz HKMC_Navi_ExSL $C2; } > "$PFZ"; bootz 1
+check "6z: another code than the firmware's: changed; no line for the app, or the firmware's own code: unseen" test "$(looks)" = "changed=HKMC_GPM unseen=HKMC_DiPO:aaaaaaaa,HKMC_Navi_ExSL:bbbbbbbb"
+{ pz HKMC_GPM $C1; pz HKMC_Navi_ExSL $C3; } > "$PFZ"; bootz 2; check "  two changed apps: both named" test "$(looks)" = "changed=HKMC_GPM,HKMC_Navi_ExSL unseen="
+{ pz HKMC_GPM ''; pz HKMC_Navi_ExSL $C3 '' 0; } > "$PFZ"; bootz 3; check "  not ported for another reason (a canary hit, a switch, a failed step), or ported: neither key" bash -c "! grep -qE '^(changed|unseen)=' '$T/data/nemesis/jmk-autoplay-hud/status'"
+pz HKMC_GPM $C1 NEEV.KOR.0000.V040.001.261103 > "$PFZ"; bootz 4; check "  a line of another firmware (an update since): neither" test "$(looks)" = "changed= unseen="
+pz HKMC_GPM $C1 > "$PFZ"; echo "repaired" > "$T/system/app/HKMC_GPM.odex"; bootz 5; check "  the stock app was put back or changed again since: neither" test "$(looks)" = "changed= unseen="
+echo "live HKMC_GPM" > "$T/system/app/HKMC_GPM.odex"; bootz 6; check "  (the same file again: changed)" test "$(st changed)" = HKMC_GPM
+rm "$KSF"; bootz 7; check "  no list: never changed, unseen" test "$(looks)" = "changed= unseen=HKMC_GPM:aaaaaaaa"
+echo "$(kkey HKMC_GPM) cut" > "$KSF"; bootz 8; check "  a damaged list line: never changed" test "$(st changed)" = ""
+echo "$(kkey HKMC_GPM) zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" > "$KSF"; bootz 13; check "  a list line of the right length that is no md5: never changed" test "$(st changed)" = ""
+echo "$(kkey HKMC_GPM) $C2" > "$KSF"; pz HKMC_GPM "$C1" | sed 's/a1$/zz/' > "$PFZ"; bootz 9; check "  a damaged .ports line: neither" test "$(looks)" = "changed= unseen="
+pz HKMC_GPM $C1 > "$PFZ"; printf '# jmk flags seq=7\nhud_changedapp=0\n' > "$FLZ"; bootz 10; check "  the switch hud_changedapp=0: neither key" test "$(looks)" = "changed= unseen="
+printf '# jmk flags seq=7\nhud_changedapp=1\n' > "$FLZ"; bootz 11; check "  hud_changedapp=1: said" test "$(looks)" != "changed= unseen="
+printf '# jmk flags seq=7\nhud_cha' > "$FLZ"; bootz 12; check "  a damaged flags file: off, neither key" test "$(looks)" = "changed= unseen="; rm -f "$FLZ"
+echo "the version before" > "$T/system/app/HKMC_GPM.odex"; echo boot-Z11 > "$T/proc/sys/kernel/random/boot_id"; post; pz HKMC_GPM $C1 | sed 's/ n [0-9a-f]* / n 0123456789abcdef0123456789abcdef /' > "$PFZ"; post
+check "  right after the install (the version before is still mounted): said at once, by the line the step just wrote" test "$(st changed)" = HKMC_GPM
+bootz 12; check "  the next boot looks at the file itself" test "$(st changed)" = ""
+check "  nothing of the question stays behind" test ! -e "$T/data/nemesis/jmk-autoplay-hud/known.key"
+
+# ---- 6x "times": the postinstall adds the steps' time lines up into one report; the facts and the lines never stay behind
+car tim; SDT=$T/data/nemesis/jmk-autoplay-hud; mkdir -p "$SDT"; TR=$SDT/outbox/jmk-autoplay-hud-step-times.json
+tl() { echo "$1 odex $2 all=$3 plan=$4 portok=$5 check=$6 rec=$7 port=$8 nport=$9 vm=3 facts=${10}"; }
+{ tl 9.1 HKMC_GPM 99999 9 9 9 9 9 9 reused; tl 42.7 HKMC_GPM 1210 400 0 110 120 0 300 read; tl 42.7 HKMC_DiPO 805 205 0 100 110 0 250 reused; echo "42.7 lib l"; echo "42.7 odex X all=xx plan=-1"; tl 42.7 libx 95 90 5 0 0 40 0 reused; } > "$SDT/steptimes"; : > "$SDT/facts.42.7"; : > "$SDT/facts.42.7.tmp"; post
+check "times: one report, the last nemesis' lines only, seconds with a tenth, a damaged line adds nothing" grep -q '"msg":"install: step-times","detail":"s=21.1 plan=6.9 portok=0.0 check=2.1 rec=2.3 libport=0.4 nport=5.5 vm=9 steps=5 facts=2"' "$TR"
+check "  the lines and the facts are gone after the install" bash -c "[ ! -e '$SDT/steptimes' ] && ! ls '$SDT'/facts.* >/dev/null 2>&1"
+rm -f "$TR"; post; check "  no lines (every step from NEMESIS's cache, or the switch off): no report" test ! -e "$TR"
+: > "$SDT/facts.9.9"; : > "$SDT/facts.9.9.tmp"; : > "$SDT/steptimes"; echo boot-T2 > "$T/proc/sys/kernel/random/boot_id"; svc; check "  an install that was cut off: the next boot sweeps both" bash -c "[ ! -e '$SDT/steptimes' ] && ! ls '$SDT'/facts.* >/dev/null 2>&1"
+
+# ================ the full audit D of 12-23 (scripts)
+car dd; post; SD=$T/data/nemesis/jmk-autoplay-hud; FL=$T/data/nemesis/jmk-updates/flags; mkdir -p "${FL%/*}" "$T/data/local/tmp/jmk-autoplay" "$T/data/local/tmp/jmk-map-menu/outbox"; APS=$T/data/local/tmp/jmk-autoplay/status; HL=$T/data/nemesis/jmk-autoplay-hud.log
+export PROFILE_LINE="profile=p1 parts=a b apps=HKMC_GPM,HKMC_DiPO,PhoneProjection libs=libautoreceiver_infobank.so knobs=log via=stock" STALE_LINE=stale=none STALE_RC=0 PORTS_LINE= PORTS_RC= JMK_PARK_RC=0 JMK_PARK_WORD=p   # after car, which sets both
+UP3=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex mounted\n/system/app/HKMC_DiPO.odex mounted\n/system/app/PhoneProjection.odex mounted\n/system/lib/libautoreceiver_infobank.so mounted'; export LPS=$UP3
+bt() { echo "boot-$1" > "$T/proc/sys/kernel/random/boot_id"; : > "$HL"; }
+pr() { sed -n "s/^$1=//p" "$T/props"; }
+HDR='# jmk flags seq=2026122303\n'
+# M2: no answer is not "no patch for this firmware"
+bt M2a; echo 99 > "$T/mute"; PROFILE_LINE="no answer from hud-ask (Wireless AutoPlay did not finish in 20 s)" svc
+check "M2: hud-ask gives no answer: checking with that reason (the menu: 확인 중…), not failed, not locked" bash -c "[ '$(st state)' = checking ] && case '$(st reason)' in *'gave no answer'*) exit 0 ;; esac; exit 1"
+check "  not reported as a car without a profile, nor as a failed boot" bash -c "! ls '$SD/outbox' '$T/data/local/tmp/jmk-map-menu/outbox' | grep -qE 'boot-no-profile|boot-failed'"
+bt M2b0; echo 99 > "$T/mute"; loop 23; check "M2: no answer: not asked again in the first two minutes, the unit is left alone" bash -c "! grep -q 'asked again' '$HL'"
+bt M2b; echo 2 > "$T/mute"; loop 50
+check "M2: it answers at the third question: active in this very boot, asked no further, the canary started" bash -c "[ '$(st state)' = active ] && [ \$(grep -c 'asked again' '$HL') = 2 ] && grep -q 'canary: started' '$HL'"
+bt M2c; echo 99 > "$T/mute"; loop 75; check "M2: it never answers: three more questions, two minutes apart; code of ours is up: checking, one report" bash -c "[ \$(grep -c 'asked again' '$HL') = 3 ] && [ '$(st state)' = checking ] && ls '$SD/outbox' '$T/data/local/tmp/jmk-map-menu/outbox' | grep -q boot-no-answer"
+bt M2c2; echo 99 > "$T/mute"; loop 195; check "  then every ten minutes: the fourth 120 passes after the third" bash -c "[ \$(grep -c 'asked again' '$HL') = 4 ]"
+check "  the next boot goes the same way: failed after its third (the end of 확인 중…)" test "$(st state)" = failed
+bt M2c3; echo 4 > "$T/mute"; loop 195; check "  an answer that comes at the late question: active all the same, and the count of boots starts again" bash -c "[ '$(st state)' = active ] && [ ! -e '$SD/unanswered' ]"
+bt M2c4; echo 99 > "$T/mute"; loop 75; check "  so the next boot without an answer is a first one: checking" test "$(st state)" = checking; rm -f "$SD/unanswered"
+# sleep: the ignition off (or the delay mode a unit was woken into at night: AutoPlay says power=down there too) while the question is open: 130 looks of 5 s and nothing else, then on again
+bt M2s; echo 99 > "$T/mute"; printf 'power=down\n' > "$APS"; rm -f "$T/downs"
+{ cat "$WORK/shims"; echo 'sleep() { [ "$1" = 5 ] || return 0; echo x >> "$JMK_HUD_TEST_ROOT/downs"; [ "$(grep -c x "$JMK_HUD_TEST_ROOT/downs")" != 130 ] || { grep "asked again" "$JMK_HUD_TEST_ROOT/data/nemesis/jmk-autoplay-hud.log" > "$JMK_HUD_TEST_ROOT/asked-down"; printf "power=up\n" > "$JMK_HUD_TEST_ROOT/data/local/tmp/jmk-autoplay/status"; }; }'; } > "$WORK/shims-down"
+env JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims-down JMK_LPATCH=$WORK/lpatch JMK_HUD_PKG=$P JMK_HUD_ONCE= JMK_HUD_LOOPS=205 JMK_HUD_EVT_CMD="sleep 30" PATH="$WORK/fastbin:$PATH" sh "$P/svc/hud.sh" > "$WORK/out" 2>&1
+check "M2, sleep: the ignition off with the question open: not asked once in 130 looks; on again: the three questions start then, the count did not run on" bash -c "[ -e '$T/asked-down' ] && [ ! -s '$T/asked-down' ] && [ \$(grep -c 'asked again' '$HL') = 3 ]"
+rm -f "$APS" "$SD/unanswered"
+bt M2e; echo 99 > "$T/mute"; LPS=$(echo "$UP3" | sed 's/ mounted$/ unmounted/') loop 50; check "M2: the same with nothing of ours up: while it is asked, checking" test "$(st state)" = checking
+bt M2f; echo 99 > "$T/mute"; LPS=$(echo "$UP3" | sed 's/ mounted$/ unmounted/') loop 75; check "  after the last question: failed (the menu: install again)" test "$(st state)" = failed
+rm -f "$T/mute" "$SD/installed"; bt M2g; echo 99 > "$T/mute"; post; check "M2: no answer right after an install: 재부팅 필요 as ever, not failed" test "$(st state)" = reboot; bt M2h
+rm -f "$T/mute"; bt M2d; PROFILE_LINE=profile=none svc; check "M2: a real \"no profile\" (exit 10): locked, as before" test "$(st state)" = locked
+# M3: the server's off switches in every state
+printf "${HDR}hud_restore=0\nhud_aaready=0\n" > "$FL"; for q in stale unmounted locked mute; do
+    : > "$T/props"; bt "M3-$q"
+    case $q in
+        stale) STALE_LINE=stale=PhoneProjection STALE_RC=12 svc ;;
+        unmounted) LPS=${UP3/PhoneProjection.odex mounted/PhoneProjection.odex unmounted} svc ;;
+        locked) PROFILE_LINE=profile=none svc ;;
+        mute) echo 99 > "$T/mute"; svc; rm -f "$T/mute" ;;
+    esac
+    check "M3: state $(st state) ($q), code of ours up: hud_restore=0 and hud_aaready=0 are set" test "$(pr persist.gen5w.hud.restore.off)$(pr persist.gen5w.hud.aaready.off)" = 11
+done
+: > "$T/props"; bt M3e; LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex unmounted' PROFILE_LINE=profile=none svc; check "  a car with nothing of ours up: no property is written" test -z "$(pr persist.gen5w.hud.restore.off)"
+rm -f "$FL"; : > "$T/props"; bt M3f; STALE_LINE=stale=PhoneProjection STALE_RC=12 loop 1; printf "${HDR}hud_restore=0\n" > "$FL"; bt M3g
+{ cat "$WORK/shims"; echo "sleep() { [ \"\$1\" != 5 ] && printf '${HDR}hud_restore=0\\n' > '$FL'; :; }"; } > "$WORK/shims-late"; rm -f "$FL"; env JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims-late JMK_LPATCH=$WORK/lpatch JMK_HUD_PKG=$P JMK_HUD_ONCE= JMK_HUD_LOOPS=2 STALE_LINE=stale=PhoneProjection STALE_RC=12 sh "$P/svc/hud.sh" > "$WORK/out" 2>&1
+check "M3: a list that comes while the service runs reaches the stale car too" test "$(pr persist.gen5w.hud.restore.off)" = 1
+bt M3h; : > "$T/nem.log"; rm -f "$SD/stale-asked"; STALE_LINE=stale=PhoneProjection STALE_RC=12 PORTS_LINE=ports=off:HKMC_GPM.odex PORTS_RC=13 svc
+check "M3: a stale car whose other app the server switches off: the one repair of this boot is for the switch (at once, not at the next boot)" bash -c "[ \$(grep -c '^repair' '$T/nem.log') = 1 ] && grep -qx 'cause=ports-off:HKMC_GPM.odex' '$SD/repair-last'"
+bt M3i; : > "$T/nem.log"; LPS=${UP3/PhoneProjection.odex mounted/PhoneProjection.odex unmounted} PORTS_LINE=ports=off:HKMC_GPM.odex PORTS_RC=13 svc; check "  a car with one app down: the same" test "$(grep -c '^repair' "$T/nem.log")" = 1
+# D-11: a damaged list = off for every switch that ships on
+OFFS="rulec.off aablank.off aastep.off aastep.n36 dipo.fb.off dipo.c4.off dipo.ur.off dipo.au.off owner.off restore.off aastop.off wver.off callkey.off aac.off aaready.off grade.off cpring.off toll.off rgtrace.off lfrpl.off sstrace.off sldist.off kkblue.off ev.off aapair.off aaarr.off cplanes.off cpwait.off ringdir.off slpaint.off"
+flagcase() { : > "$T/props"; bt "D11-$1"; printf "$2" > "$FL"; svc; miss=; for q in $OFFS; do [ "$(pr "persist.gen5w.hud.$q")" = "$3" ] || miss="$miss $q"; done; }
+flagcase a '' 1;                                   check "D-11: an empty list: every switch that ships on is off ($miss )" test -z "$miss"
+flagcase b "${HDR}hud_toll=1\nhud_gra" 1;          check "D-11: a list cut in a line: the same ($miss )" test -z "$miss"
+check "  the opt-in ones stay off" bash -c "! grep -qE '^persist.gen5w.hud.[a-z0-9.]*\.on=1' '$T/props'"
+flagcase c "${HDR}hud_toll=1\nhud_slv2=1\n" '';    check "D-11: a whole list that names none of them 0: all on, as before ($miss )" test -z "$miss"
+rm -f "$FL"; : > "$T/props"; bt D11d; svc; miss=; for q in $OFFS; do [ -z "$(pr "persist.gen5w.hud.$q")" ] || miss="$miss $q"; done; check "D-11: no list at all: all on, as before ($miss )" test -z "$miss"
+# D-10: a params file older than the flags
+printf '# jmk flags seq=9\n' > "$FL"; printf '# jmk params seq=5\nhud_slnear=300\nhud_rulec_cfg=1;2\n' > "$T/data/nemesis/jmk-updates/params"; : > "$T/props"; bt D10; svc
+check "D-10: a params file older than its list: one log line for the whole pass, no value of it and no log text in a property" bash -c "[ \$(grep -c 'ignoring stale' '$HL') = 1 ] && ! grep -qi 'ignoring' '$T/props' && [ -z '$(pr persist.gen5w.hud.slnear)' ]"
+rm -f "$FL" "$T/data/nemesis/jmk-updates/params"
+# D-02: the power down: one look at AutoPlay's word every 5 s, nothing else
+{ cat "$WORK/shims"; echo 'sleep() { echo "$1" >> "$JMK_HUD_TEST_ROOT/slept"; }'; echo 'flag_probe() { :; }'; } > "$WORK/shims-pd"; printf "${HDR}hud_toggle=1\nnavi_pri=1\n" > "$FL"; printf 'power=down\n' > "$APS"; rm -f "$T/slept"; bt D02; : > "$T/data/local/tmp/jmk-autoplay-hud/req/tbtclear"
+env JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims-pd JMK_LPATCH=$WORK/lpatch JMK_HUD_PKG=$P JMK_HUD_ONCE= JMK_HUD_LOOPS=20 JMK_HUD_EVT_CMD="sleep 30" sh "$P/svc/hud.sh" > "$WORK/out" 2>&1
+check "D-02: power=down with the HUD switch in use: twenty looks, each 5 s, not one of 1 s" bash -c "[ \$(grep -cx 5 '$T/slept') = 20 ] && ! grep -qx 1 '$T/slept'"
+check "  a request of the menu waits for the power" test -e "$T/data/local/tmp/jmk-autoplay-hud/req/tbtclear"
+printf 'power=up\n' > "$APS"; loop 1; check "  the power up: it is carried out, the HUD switch is read again" test ! -e "$T/data/local/tmp/jmk-autoplay-hud/req/tbtclear"
+rm -f "$FL"
+# D-04: the canary stopped with the power is no canary that ended
+cat > "$WORK/shims-can" <<K
+$(cat "$WORK/shims")
+sleep() { n=\$(cat "$T/can.n" 2>/dev/null); n=\$((n + 1)); echo \$n > "$T/can.n"; command sleep 0.05; case \$n in 6) echo power=down > "$APS" ;; 10) command sleep 1; echo power=up > "$APS" ;; esac; }
+K
+rm -f "$SD/canary.end" "$T/can.n"; bt D04; CANARY_SLEEP=30 env JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims-can JMK_LPATCH=$WORK/lpatch JMK_HUD_PKG=$P JMK_HUD_ONCE= JMK_HUD_LOOPS=9 JMK_HUD_EVT_CMD="sleep 30" sh "$P/svc/hud.sh" > "$WORK/out" 2>&1
+check "D-04: the power down and up again: the canary is started again in the same boot, no end mark" bash -c "[ \$(grep -c 'canary: started' '$HL') = 2 ] && [ \$(grep -c 'canary: stopped' '$HL') -ge 1 ] && [ ! -e '$SD/canary.end' ] && ! grep -q 'ended by itself' '$HL'"
+command ps -A -o pid=,command= | grep "[h]ud-step canary" | grep "$P/" | while read -r a b; do kill "$a" 2>/dev/null; done; rm -f "$SD/canary.pid" "$SD/canary.run"
+bt D04b; loop 1; for i in 1 2 3 4 5 6 7 8 9 10; do [ -f "$SD/canary.end" ] && break; sleep 0.3; done; check "  one that ends by itself: the end mark, as before" test -f "$SD/canary.end"
+rm -f "$APS"
+# M5: an app whose port did not come about
+P5=$T/data/nemesis/jmk-autoplay-hud.ports; echo "HKMC_DiPO 10 HKMC_DiPO.tbt 1 n aaaa - h53 p_tbt" > "$P5"; echo "HKMC_GPM 0 HKMC_GPM 1 boot aaaa bbbb h53 p_tbt" >> "$P5"; bt M5; svc
+check "M5: the status names the app that is up as the stock file; patched= stays what the menu reads" test "$(st state) $(st stock_apps) $(st patched)" = "active HKMC_DiPO gpm,dipo,pp,lib"
+rm -f "$P5"; bt M5b; svc; check "  none: no such line" bash -c "! grep -q '^stock_apps=' '$SD/status'"
+# D-03 / L1: the half-bridge told from NEMESIS's own table, whatever .ports holds
+read -r SETN < "$P/tools/p/set"; LT=$T/data/nemesis/livepatch/table; mkdir -p "${LT%/*}"; S1=11111111111111111111111111111111; O1=22222222222222222222222222222222
+tb3() { : > "$LT"; for q in "HKMC_DiPO:$1" "Iap2ServerApp:$2" "PhoneProjection:$3"; do echo "/system/app/${q%:*}.odex /data/nemesis/livepatch/out/${q%:*} $S1 $([ "${q#*:}" = ours ] && echo $O1 || echo $S1)" >> "$LT"; done; }
+half() { rm -f "$SD/bridge-half"; : > "$T/nem.log"; bt "D03-$1"; echo "set=$SETN app=$2 why=exit 10" > "$SD/bridge-off"; tb3 $3 $4 $5; svc; grep -c '^repair' "$T/nem.log"; }
+echo "HKMC_GPM 0 HKMC_GPM 1 boot aaaa bbbb $SETN p_tbt" > "$P5"
+check "D-03: a table-made carrier, the peer failed, a .ports file from another app: the one repair runs" test "$(half a PhoneProjection ours ours stock)" = 1
+bt D03a2; : > "$T/nem.log"; svc; check "  once: not at the next boot" test "$(grep -c '^repair' "$T/nem.log")" = 0
+check "L1: the peer first, then the carrier fails (1.17.4 can end them in that order): the repair runs" test "$(half b HKMC_DiPO stock ours ours)" = 1
+check "  all three ours (the bridge whole; an old mark): nothing" test "$(half c Iap2ServerApp ours ours ours)" = 0
+check "  none ours: nothing" test "$(half d Iap2ServerApp stock stock stock)" = 0
+rm -f "$P5" "$SD/bridge-off" "$SD/bridge-half" "$LT"
+# M4: an install from the Manager or a USB stick begins while our repair runs
+mkdir -p "$T/data/nemesis/queue" "$T/proc/6161"; touch "$T/data/nemesis/queue/job.lock"; JI=$(ls -i "$T/data/nemesis/queue/job.lock" | { read -r a b; echo "$a"; })
+cat > "$T/system/xbin/nemesis" <<N
+#!/bin/bash
+[ "\$1 \$2" = "livepatch status" ] && { printf '%s\n' "\$LPS"; exit 0; }
+[ "\$1 \$2" = "livepatch repair" ] || exit 0
+echo repair >> "$T/nem.log"; [ -z "\$NEM_OTHER" ] || { printf "nemesis\\0\$NEM_OTHER\\0" > "$T/proc/6161/cmdline"; printf '1: FLOCK  ADVISORY  WRITE 6161 1f:03:$JI 0 EOF\n' > "$T/proc/locks"; }
+n=0; while [ \$n -lt \${NEM_SECS:-0} ]; do [ ! -f "$SD/repair-stop" ] || { echo "a step said 1" >> "$T/nem.log"; exit 1; }; /bin/sleep 0.2;   # as a step of ours reads it
+     n=\$((n + 1)); done; echo "ended" >> "$T/nem.log"; exit 0
+N
+sed 's/^sleep() { :; }$/sleep() { command sleep 0.1; }/' "$WORK/shims" > "$WORK/shims-m4"
+m4() { rm -f "$SD/stale-asked" "$SD/repair-wait" "$T/proc/locks" "$T/proc/6161/cmdline"; : > "$T/nem.log"; bt "$1"; env JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims-m4 JMK_LPATCH=$WORK/lpatch JMK_HUD_PKG=$P JMK_HUD_ONCE=1 STALE_LINE=stale=PhoneProjection STALE_RC=12 NEM_SECS=$3 NEM_OTHER="$2" sh "$P/svc/hud.sh" > "$WORK/out" 2>&1; }
+m4 M4a 'install\0/sdcard/x.zip' 100
+check "M4: another install begins while our repair runs: ours is ended by its own step, not counted, the status says what it waits for" bash -c "! grep -q ended '$T/nem.log' && grep -q 'a step said 1' '$T/nem.log' && [ ! -e '$SD/stale-asked' ] && [ '$(st repair_wait)' = 1 ] && [ ! -e '$SD/repair-running/jmk-autoplay-hud' ]"
+m4 M4b 'queue\0run' 10; check "M4: NEMESIS's queue only looks (the lock, no job at work): the repair goes on to its end" bash -c "grep -q ended '$T/nem.log' && [ -e '$SD/stale-asked' ]"
+m4 M4c '' 10; check "M4: nobody else: the same" grep -q ended "$T/nem.log"
+
+# ================ the batch audit of 12-24, part C
+car ca; post; SD=$T/data/nemesis/jmk-autoplay-hud; NAD=$SD/no-answer; HL=$T/data/nemesis/jmk-autoplay-hud.log; mkdir -p "$SD/x"; rmdir "$SD/x"
+export LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex mounted\n/system/app/HKMC_DiPO.odex mounted\n/system/lib/libautoreceiver_infobank.so mounted' JMK_PARK_RC=0 JMK_PARK_WORD=p
+bt() { echo "boot-$1" > "$T/proc/sys/kernel/random/boot_id"; }
+nr() { [ -f "$T/nem.log" ] && grep -c '^repair' "$T/nem.log" || echo 0; }
+read -r CSET < "$P/tools/p/set"
+tbl() { mkdir -p "$T/data/nemesis/livepatch"; local a s=11111111111111111111111111111111 o; : > "$T/data/nemesis/livepatch/table"; for a in HKMC_GPM HKMC_DiPO Iap2ServerApp HKMC_Navi_ExSL PhoneProjection; do o=$s; case " $1 " in *" $a "*) o=22222222222222222222222222222222 ;; esac; echo "/system/app/$a.odex /data/nemesis/livepatch/out/$a $s $o" >> "$T/data/nemesis/livepatch/table"; done; }
+namk() { mkdir -p "$NAD"; echo "boot-0 1 $CSET no answer from hud-ask" > "$NAD/$1"; }
+# C1: a table piece the on-car check refused: the stock file is the decided result
+echo "HKMC_GPM 10 table 1 n 11111111111111111111111111111111 - $CSET partA odex fam=- ctx=on key=- fw=- eng=- deps=- no=odexcheck" > "$T/data/nemesis/jmk-autoplay-hud.ports"
+bt c1; STALE_LINE=stale=HKMC_GPM STALE_RC=12 svc; check "C1: the app whose build failed the on-car check is not 'stale': active, no repair, named as stock" bash -c "[ '$(st state)' = active ] && [ $(nr) = 0 ] && [ '$(st stock_apps)' = HKMC_GPM ]"
+bt c2; STALE_LINE="stale=HKMC_GPM HKMC_DiPO" STALE_RC=12 svc; check "  another app beside it is still stale: failed, a repair for that one's name" bash -c "[ '$(st state)' = failed ] && [ $(nr) = 1 ] && grep -q '^1 HKMC_DiPO\$' '$SD/stale-asked'"
+sed "s/ $CSET / h1 /" "$T/data/nemesis/jmk-autoplay-hud.ports" > "$WORK/pp"; cat "$WORK/pp" > "$T/data/nemesis/jmk-autoplay-hud.ports"; rm -f "$SD/stale-asked"
+bt c3; STALE_LINE=stale=HKMC_GPM STALE_RC=12 svc; check "  the word of another set does not count: stale" test "$(st state)" = failed
+rm -f "$T/data/nemesis/jmk-autoplay-hud.ports" "$SD/stale-asked" "$T/nem.log"
+# C3: an app the install left stock for want of an answer
+tbl HKMC_DiPO; namk HKMC_GPM; bt n1; svc; check "C3: one app without an answer, the rest up: one repair in job mode, then 'reboot'" bash -c "[ '$(st state)' = reboot ] && [ $(nr) = 1 ] && tail -1 '$T/nemjob.log' | grep -q 'job=jmk-autoplay-hud-repair'"
+bt n2; STALE_LINE=stale=HKMC_GPM STALE_RC=12 svc; check "  hud-ask calls it stale too: the same way, no 'failed'" bash -c "[ '$(st state)' = reboot ] && [ $(nr) = 2 ] && [ ! -e '$SD/stale-asked' ]"
+bt n3; svc; bt n4; svc; bt n5; svc; check "  never an answer: three repairs, then none; the rest stays active, one report" bash -c "[ $(nr) = 3 ] && [ '$(st state)' = active ] && [ -f '$SD/outbox/jmk-autoplay-hud-no-answer-stopped.json' ]"
+rm -rf "${NAD:?}"; bt n6; svc; check "  answered (the mark is gone): active, the count goes" bash -c "[ '$(st state)' = active ] && [ ! -e '$SD/na-asked' ]"
+tbl none; namk HKMC_GPM; namk HKMC_DiPO; rm -f "$T/nem.log"; bt n7; JMK_PARK_RC=1 JMK_PARK_WORD=notp svc; check "  nothing of ours up and not in P: 'checking', never 'failed'; it waits and is not counted" bash -c "[ '$(st state)' = checking ] && [ $(nr) = 0 ] && [ '$(st repair_wait)' = 1 ] && [ ! -e '$SD/na-asked' ]"
+echo "set=$CSET app=HKMC_DiPO why=no answer for HKMC_DiPO" > "$SD/bridge-off"; bt n8; JMK_PARK_RC=1 JMK_PARK_WORD=notp svc; check "  a bridge closed for want of an answer stays closed while the repair waits" grep -q 'no answer for' "$SD/bridge-off"
+bt n9; svc; check "  and is open again for the repair, which swaps at once" bash -c "[ ! -e '$SD/bridge-off' ] && [ $(nr) = 1 ] && tail -1 '$T/nemjob.log' | grep -qx 'job='"
+echo "set=$CSET app=HKMC_DiPO why=dexopt failed for HKMC_DiPO (exit 1)" > "$SD/bridge-off"; rm -f "$SD/bridge-half"; bt n10; svc; check "  a bridge closed for another reason is not opened" test -e "$SD/bridge-off"
+rm -f "$SD/bridge-off" "$SD/na-asked"; mkdir -p "$T/data/nemesis/jmk-updates"; echo x > "$T/data/nemesis/jmk-updates/flags"; rm -f "$T/nem.log"; bt n11; svc; check "  a damaged list of switches: nothing new is made" test "$(nr)" = 0
+rm -rf "${NAD:?}" "$T/data/nemesis/jmk-updates/flags" "$SD/na-asked"
+# the switch's repair has an end: hud-ask names a port at every boot that the repair builds again (AutoPlay's plan and look would have to disagree)
+rm -f "$T/nem.log"; for i in 1 2 3 4; do bt po$i; PORTS_LINE=ports=off:HKMC_GPM PORTS_RC=13 svc; done; check "ports-off: still mounted after two repairs: no third, one report, the add-on goes on" bash -c "[ $(nr) = 2 ] && [ -f '$SD/outbox/jmk-autoplay-hud-ports-off-stopped.json' ] && [ '$(st state)' = active ]"
+bt po5; PORTS_LINE=ports=off:HKMC_DiPO PORTS_RC=13 svc; check "  other names: asked" test "$(nr)" = 3
+bt po6; svc; bt po7; PORTS_LINE=ports=off:HKMC_DiPO PORTS_RC=13 svc; bt po8; PORTS_LINE=ports=off:HKMC_DiPO PORTS_RC=13 JMK_PARK_RC=1 JMK_PARK_WORD=notp svc; check "  a boot that found nothing off starts the count anew; one that could not repair (not P) does not count" bash -c "[ $(nr) = 4 ] && grep -q '^1 ' '$SD/ports-off'"
+rm -f "$SD/ports-off"
+# hud-ask's profile leaves out an app that this car sent back: the status names it all the same (else the menu asks for the car's files every day)
+LP0=$LPS; export LPS="$LPS"$'\n/system/app/PhoneProjection.odex mounted'; pst() { echo "$(st state) [$(st patched)] [$(st stock_apps)]"; }; bt pb1; svc; A0=$(pst)
+echo "PhoneProjection 11111111111111111111111111111111 k 1 hit anr" > "$SD/ports-pass"; bt pb2; svc; A1=$(pst); rm -f "$SD/ports-pass"
+echo "set=$CSET app=HKMC_DiPO why=dexopt failed" > "$SD/bridge-off"; bt pb3; svc; A2=$(pst); echo "set=h1 app=HKMC_DiPO why=dexopt failed" > "$SD/bridge-off"; bt pb4; svc; A3=$(pst); rm -f "$SD/bridge-off" "$SD/bridge-half"
+check "an app that is not in the profile: not named; sent back by the canary, or the bridge closed in this set: named, as stock; another set's word: not ($A0 | $A1 | $A2 | $A3)" bash -c "case '$A0' in *pp*|*Phone*) exit 1 ;; esac; case '$A1' in 'active ['*pp*'] [PhoneProjection]') ;; *) exit 1 ;; esac; case '$A2' in *pp*PhoneProjection*) ;; *) exit 1 ;; esac; [ '$A3' = '$A0' ]"
+mkdir -p "$SD/ports"; echo file=PhoneProjection > "$SD/ports/PhoneProjection"; bt pb5; svc; A4=$(pst); rm -f "$SD/ports/PhoneProjection"
+check "  taken out by a server's switch after it was built here (its record): named too, as stock" test "$A4" = "$A1"
+export LPS=$LP0
+# C5: in the boot that ran the install only the reboot shows anything
+car c5; export LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex unmounted\n/system/app/HKMC_DiPO.odex unmounted'; post; echo 99 > "$T/mute"; svc; check "C5: right after the install, no answer to the service: still 'reboot', no boot-no-answer report" bash -c "[ '$(st state)' = reboot ] && ! ls '$T/data/nemesis/jmk-autoplay-hud/outbox' '$T/data/local/tmp/jmk-map-menu/outbox' 2>/dev/null | grep -q no-answer"
+PROFILE_LINE="profile=none (the code could not be read)" svc; check "  nor when the code could not be read then" test "$(st state)" = reboot
+echo boot-Z > "$T/proc/sys/kernel/random/boot_id"; echo 99 > "$T/mute"; svc; check "  the next boot asks: checking" test "$(st state)" = checking; rm -f "$T/mute"
+unset JMK_PARK_RC JMK_PARK_WORD
 
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

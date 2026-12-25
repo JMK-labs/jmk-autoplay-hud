@@ -164,6 +164,7 @@ public final class Near {
         try {
             int d = aaD(event);
             curD = d;
+            if (!Out.aaOwn(event, side, meters)) return -1;   // 0.8.5: the metres are not this turn's (TurnWait): Out.aaKeep says whether the update waits or goes out without metres
             if (meters < 0) return meters;
             // 0.3.21: rule C (Out) decides first; a dropped update changes nothing here and Out.aaGo drops its outputs (neither unit sees it)
             if (!Out.aaDecide(event, side, meters, now())) return meters;
@@ -181,6 +182,18 @@ public final class Near {
             Trig.err("near-aa", t);
             return meters;
         }
+    }
+
+    /** Out.aaKeep: a frame without metres goes out: nothing here, in the bar, the HUD list, the record, the guide line or the triggers keeps the metres of the turn before */
+    static synchronized void aaAlone(int event, int side) {
+        aaEvent = -1;
+        aaSide = -1;
+        aaLast = -1;
+        AA_ON[0] = false;
+        Out.metres(-1);
+        HudList.dist(-1);
+        Bar.note(-1, curD);
+        Guide.aa(event, side, -1, -1);
     }
 
     /** LeafiaTurn.reset: Android Auto's guidance ended (or the turn memory was reset) */
@@ -217,6 +230,8 @@ public final class Near {
         /** 0.7.1 late (hud_cpd0): the index held at a list[0] change (-1: none), the held metres, its kind and when it began */
         int gateIdx = -1, gateM = -1, gateKind, gateN, gateType;
         long gateAt;
+        /** 0.8.5 (hud_cpwait): which maneuver the frame on the screen is, which one waits and since when */
+        final FrameWait wait = new FrameWait();
 
         void forget() {
             keyed = false;
@@ -230,6 +245,7 @@ public final class Near {
             gateIdx = -1;
             gateM = -1;
             gateN = 0;
+            wait.end();
         }
     }
 
@@ -286,12 +302,7 @@ public final class Near {
         try {
             if (c == null || facts == null || facts.length < 6) return meters;
             curD = cpD(facts[0]);
-            Cp s = CP.get(c);
-            if (s == null) {
-                if (CP.size() >= MAX_TRACKED) CP.clear();
-                s = new Cp();
-                CP.put(c, s);
-            }
+            Cp s = track(c);
             if (facts[5] != ROUTE_SET) {   // arrived, loading, locating, rerouting, proceed to route: a new start
                 s.forget();
                 CpDist.onRouteReset();
@@ -303,7 +314,9 @@ public final class Near {
             }
             int idx = index(c);
             int raw = meters;      // 0.7.1: this update's own item 10 (-1: not carried), for the cp-d10 line
-            if (s.gateIdx >= 0 || (meters >= 0 && cpd0())) {
+            boolean waits = judges;
+            if (waits && s.wait.shown() != idx) s.wait.went(idx);   // an update that did not come by Word.cp
+            if (!waits && (s.gateIdx >= 0 || (meters >= 0 && cpd0()))) {
                 if (cpd0Hold(s, idx, facts[0], meters, now())) {   // 0.7.1 late (hud_cpd0): the previous maneuver's distance under the new index: held, nothing learnt
                     CpDist.forgetDirect(idx);
                     HudList.dist(meters);
@@ -430,6 +443,189 @@ public final class Near {
         s.gateN = 0;
     }
 
+    // ------------------------------------------------------------------------------------------------ 0.8.5: the frame waits for the new maneuver's distance (hud_cpwait)
+    private static Cp track(Object c) {
+        Cp s = CP.get(c);
+        if (s == null) {
+            if (CP.size() >= MAX_TRACKED) CP.clear();
+            s = new Cp();
+            CP.put(c, s);
+        }
+        return s;
+    }
+
+    /** server flag hud_cpwait, ON as shipped; "1" = 0.8.4 (hud_cpd0 then holds the big picture alone) */
+    static final String P_CPWAIT_OFF = "persist.gen5w.hud.cpwait.off";
+    private static long cpWaitAt = Long.MIN_VALUE;
+    private static boolean cpWaitOn;
+    /** the update being handled waits */
+    private static boolean waiting;
+    /** {@link #cpWait} judges the updates (the switch is on and the stock has the method its limit needs); else hud_cpd0's own hold does, as in 0.8.4 */
+    private static boolean judges;
+    /** the thread that runs the last update once more because its limit is over ({@link CpRun}), null otherwise */
+    private static volatile Thread limitOf;
+    static int nCpWait;
+
+    static boolean cpWaitOn() {
+        try {
+            long t = now();
+            if (cpWaitAt == Long.MIN_VALUE || t - cpWaitAt < 0 || t - cpWaitAt >= CPD0_PROP_MS) {
+                String v = Trig.env.prop(P_CPWAIT_OFF);
+                cpWaitOn = !(v != null && "1".equals(v.trim()));
+                cpWaitAt = t;
+            }
+            return cpWaitOn;
+        } catch (Throwable x) {
+            return false;
+        }
+    }
+
+    /** tests: read the switch again */
+    static void cpWaitForget() { cpWaitAt = Long.MIN_VALUE; waiting = judges = false; nCpWait = 0; }
+
+    /** the limit's clock and the stock's own update method; the JVM tests put their own */
+    interface CpRun {
+        /** the update method is there */
+        boolean can(Object u);
+        boolean post(Runnable r, long ms);
+        void run(Object u, Object id, Object c) throws Throwable;
+        /** the cluster shows CarPlay's guidance still */
+        boolean ours();
+    }
+
+    static CpRun cpRun = new CpRun() {
+        private java.lang.reflect.Method m;
+        private Class<?> of;
+        private android.os.Handler h;
+
+        /** e/u.a(Integer, Object): the one method of this shape (private synchronized; V039 and V040), found by it and not by its name */
+        private synchronized java.lang.reflect.Method m(Object u) {
+            if (of == u.getClass()) return m;
+            of = u.getClass();
+            m = null;
+            for (java.lang.reflect.Method x : of.getDeclaredMethods()) {
+                Class<?>[] p = x.getParameterTypes();
+                if (p.length != 2 || p[0] != Integer.class || p[1] != Object.class || x.getReturnType() != void.class || java.lang.reflect.Modifier.isStatic(x.getModifiers())) continue;
+                if (m != null) return m = null;   // two of them: not this stock
+                m = x;
+            }
+            if (m != null) m.setAccessible(true);
+            return m;
+        }
+
+        public boolean can(Object u) { return u != null && m(u) != null; }
+
+        public synchronized boolean post(Runnable r, long ms) {
+            if (h == null) h = new android.os.Handler(android.os.Looper.getMainLooper());
+            return h.postDelayed(r, ms);
+        }
+
+        public void run(Object u, Object id, Object c) throws Throwable { m(u).invoke(u, id, c); }
+
+        public boolean ours() { return !PhoneGate.offNoClear() && MainOwner.canClear(MainOwner.ROLE_CP); }
+    };
+
+    /**
+     * Word.cp, the first of our hooks of an update (the road name goes out right after it): true = this update waits ({@link FrameWait} says it): the phone has named the next maneuver but not told
+     * its distance yet, it sends the one before (818 of 1,045 index changes, median 14 m, for 0.6 s; 12-23) or none. The road name stays the one shown, TurnsOut.cpFar gives no picture (u.a then
+     * sends no turn frame, no HUD list, no distance), and the frame goes out with the first distance that is the new maneuver's. The limit is a runnable of its own on the main looper, as
+     * LaneStale's check: it runs this same update once more, under the update's own lock, when no later one has ended the wait and CarPlay still has the display.
+     * facts: LeafiaCpStandard.facts of the update (its 7th value the metres of item 10, -1 none).
+     */
+    public static boolean cpWait(Object u, Object id, Object c, int[] facts) {
+        try {
+            synchronized (Near.class) {
+                waiting = false;
+                judges = cpWaitOn() && cpRun.can(u);
+                boolean limit = limitOf == Thread.currentThread();
+                Cp s = c == null ? null : CP.get(c);
+                if (limit && (s == null || s.wait.waiting() == 0)) return waiting = true;   // the wait ended while its limit was on the way here: nothing goes out for it
+                boolean set = facts != null && facts.length >= 7 && facts[5] == ROUTE_SET;
+                int idx = judges && set ? index(c) : -1;
+                if (idx < 0) {   // switched off, no route set (arrived, rerouting, cancelled), or an update that says nothing of itself and goes out as it is: the wait is over, its limit void
+                    if (s != null) s.wait.end();
+                    return false;
+                }
+                int m = facts[6];
+                s = track(c);
+                s.gateIdx = -1;   // hud_cpd0's own hold is 0.8.4's
+                long t = now();
+                int last = s.keyed && s.index != idx && s.jump < 0 && !(s.rose && t - s.roseAt <= cfgRiseMs) ? s.last : -1, was = s.wait.shown();
+                boolean w = s.wait.update(idx, m, last, cfgPassNear, cfgPassRise, t, limit) == FrameWait.WAIT;
+                if (w && s.wait.began()) {
+                    cpd0Line("EVT cp-d0 hold idx=" + idx + " was=" + was + " m=" + (m >= 0 ? String.valueOf(m) : "-") + " last=" + s.last + " why=" + s.wait.kind(), t);
+                    if (!cpRun.post(new CpLimit(u, id, c, s, s.wait.waiting()), FrameWait.LIMIT_MS)) w = s.wait.cannot(t) == FrameWait.WAIT;
+                }
+                if (!w) {
+                    if (s.wait.why != null) {
+                        cpd0Line("EVT cp-d0 rel idx=" + idx + " why=" + s.wait.why + " n=" + s.wait.n + " ms=" + Math.max(0L, s.wait.ms) + " m=" + (m >= 0 ? String.valueOf(m) : "-"), t);
+                        s.putOff = true;   // it has waited: the jump rule does not put it off again
+                        s.putOffIndex = idx;
+                        s.putOffType = facts[0];
+                    }
+                    return false;
+                }
+                waiting = true;
+                nCpWait++;
+                CpDist.forgetDirect(idx);
+                d10(idx, m, -1);
+                return true;
+            }
+        } catch (Throwable x) {
+            Trig.err("near-wait", x);
+            return false;
+        }
+    }
+
+    /** the limit of one wait */
+    private static final class CpLimit implements Runnable {
+        private final Object u, id, c;
+        private final Cp s;
+        private final int wait;
+
+        CpLimit(Object u, Object id, Object c, Cp s, int wait) {
+            this.u = u;
+            this.id = id;
+            this.c = c;
+            this.s = s;
+            this.wait = wait;
+        }
+
+        public void run() {
+            try {
+                synchronized (u) {   // the update's own lock: no update of the phone is half way while we look, and none comes between the look and the call
+                    int[] f = Word.facts.get(u, id, c);   // the route's state now, read as the update itself reads it
+                    synchronized (Near.class) {
+                        if (CP.get(c) != s || s.wait.waiting() != wait) return;   // an older wait's
+                        if (!cpWaitOn() || f == null || f.length < 6 || f[5] != ROUTE_SET) {   // the stock is in another state already (cancelled, arrived, rerouting): it is not called again
+                            s.wait.end();
+                            return;
+                        }
+                    }
+                    if (!cpRun.ours()) return;   // the stock navigation, Android Auto or nobody has the display: the phone's next update asks again
+                    limitOf = Thread.currentThread();
+                    try {
+                        cpRun.run(u, id, c);
+                    } finally {
+                        limitOf = null;
+                    }
+                }
+            } catch (Throwable x) {
+                Trig.err("near-limit", x);
+            }
+        }
+    }
+
+    /** Word.cp: the update being handled waits ({@link #cpWait}) */
+    static synchronized boolean cpWaiting() { return waiting; }
+
+    /** TurnsOut.cpFar: the same, and it is over with this update (an update whose road name step the stock leaves out never waits on the one before) */
+    public static synchronized boolean cpWaitTake() {
+        boolean w = waiting;
+        waiting = false;
+        return w;
+    }
+
     /** at most 60 cp-d0 lines in 5 minutes */
     private static void cpd0Line(String l, long t) {
         try {
@@ -446,11 +642,18 @@ public final class Near {
         }
     }
 
+    /** tests: a wait is open for this route object */
+    static synchronized boolean cpWaits(Object c) {
+        Cp s = CP.get(c);
+        return s != null && s.wait.waiting() != 0;
+    }
+
     /** CpNavBridge (by name): the index whose distance is held now, -1 none */
     public static synchronized int cpd0Held() {
         try {
             for (Cp s : CP.values()) {
                 if (s != null && s.gateIdx >= 0) return s.gateIdx;
+                if (s != null && s.wait.waiting() != 0) return s.wait.index();
             }
         } catch (Throwable x) {
             // none

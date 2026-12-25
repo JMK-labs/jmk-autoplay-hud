@@ -22,6 +22,8 @@ import java.lang.reflect.Method;
  *     (postMessage's route events, leafiaProjectionRoute) write it inline, at most once per {@link #REFRESH_MS} over all threads (tmp file, readable by
  *     every uid, rename; no loop, no retry), and delete it once on the edge where the stock stops winning. A reader takes it as "phone" when it is
  *     missing, malformed or older than 8 s: no hook call for 8 s (the phone does not guide, or the navigation died) = today's behaviour.
+ *     hud_ev (6z.6): beside it {@link #WHO_FILE}, "stock <pid> <start> <boot id>", written ONCE when the stock begins to win and removed with the line: the readers ask
+ *     whether that process lives. The line and its refresh stay for this version, for a reader without that code; they go with the next one.
  *
  * 0.7.1 (the setting "1순위 폰 · 2순위 없음", PROCESS-FLOWS 6y.2): persist.gen5w.hud.stock.off == "1" (written only by the HUD settings service: server flag
  *   hud_stockoff=1 AND the menu's stock_on=0) hides the stock navigation's guidance always: while the stock navigation has a route,
@@ -44,6 +46,8 @@ public final class NaviPri {
     public static final String FILE_NAME = "jmk-navi-pri";
     /** The one published value (the navigation's own files folder; the phone processes read it). Same path as PhoneGate.NAVI_FILE. */
     public static final String FILE = "/data/data/com.mnsoft.navi/files/" + FILE_NAME;
+    /** 6z.6: who says it (same path as PhoneGate.NAVI_WHO) */
+    public static final String WHO_FILE = FILE + ".who";
     /** NativeCall.postMessage what: the route exists state (arg 1 = a route, else none); stock sticky Route_Guide_Status 1 / 0. */
     public static final int EV_ROUTE_EXIST = 0x835;
     /** NativeCall.postMessage what: a route selected on the stock navigation (stock sticky Route_Guide_Status 3). */
@@ -63,7 +67,10 @@ public final class NaviPri {
         /** the line into {@link #FILE}, atomically and readable by every uid; false when it could not be written */
         boolean publish(String line);
 
-        /** removes {@link #FILE}; false when it is still there */
+        /** the record into {@link #WHO_FILE}, the same way */
+        boolean publishWho(String line);
+
+        /** removes {@link #FILE} and {@link #WHO_FILE}; false when one is still there */
         boolean unpublish();
 
         void log(String line);
@@ -105,9 +112,18 @@ public final class NaviPri {
 
         @Override
         public boolean publish(String line) {
+            return put(FILE, line);
+        }
+
+        @Override
+        public boolean publishWho(String line) {
+            return put(WHO_FILE, line);
+        }
+
+        private boolean put(String path, String line) {
             FileOutputStream out = null;
             try {
-                File target = new File(FILE);
+                File target = new File(path);
                 File dir = target.getParentFile();
                 if (!dirAsked) {   // once per process: files/ normally exists (the stock makes it 0771); if not, made here and opened for passing through (0711), as the readers must
                     dirAsked = true;
@@ -117,7 +133,7 @@ public final class NaviPri {
                         // the write below says whether it worked
                     }
                 }
-                File tmp = new File(dir, FILE_NAME + ".tmp");
+                File tmp = new File(path + ".tmp");
                 out = new FileOutputStream(tmp);
                 out.write(line.getBytes("US-ASCII"));
                 out.close();
@@ -135,7 +151,7 @@ public final class NaviPri {
                 }
                 if (!failLogged) {
                     failLogged = true;
-                    log("NaviPri: cannot write " + FILE + ": " + t);
+                    log("NaviPri: cannot write " + path + ": " + t);
                 }
                 return false;
             }
@@ -144,8 +160,9 @@ public final class NaviPri {
         @Override
         public boolean unpublish() {
             try {
-                File f = new File(FILE);
-                return !f.exists() || f.delete();
+                File f = new File(FILE), w = new File(WHO_FILE);
+                boolean ok = !f.exists() || f.delete();
+                return (!w.exists() || w.delete()) && ok;
             } catch (Throwable t) {
                 return false;
             }
@@ -194,6 +211,8 @@ public final class NaviPri {
     /** the time of the last write slot taken, and whether one was taken since the stock began winning */
     private static long lastWrite;
     private static boolean wrote;
+    /** 6z.6: this process has said who it is for this win */
+    private static boolean whoSaid;
     private static long writes;
 
     private NaviPri() {
@@ -314,6 +333,7 @@ public final class NaviPri {
         long now = env.nowMs();
         boolean write = false;
         boolean withdraw = false;
+        boolean who = false;
         synchronized (NaviPri.class) {
             if (f) {
                 cleaned = true;
@@ -324,11 +344,13 @@ public final class NaviPri {
                     lastWrite = now;
                     writes++;
                     write = true;
+                    who = !whoSaid;
                 }
             } else if (wins || !cleaned) {   // the falling edge, or a value left by an earlier process / boot: once
                 withdraw = true;
                 cleaned = true;
                 wrote = false;
+                whoSaid = false;
             }
             if (f != wins) {
                 wins = f;
@@ -344,6 +366,13 @@ public final class NaviPri {
         }
         if (write) {
             boolean fell;
+            boolean said = false;
+            try {
+                String me = who && Alive.on() ? Alive.me() : null;
+                said = me != null && env.publishWho("stock " + me + "\n");
+            } catch (Throwable t) {
+                // the line below says it as before; tried again with the next line
+            }
             try {
                 env.publish(line(now, env.bootSec()));
             } catch (Throwable t) {
@@ -351,6 +380,7 @@ public final class NaviPri {
             } finally {
                 synchronized (NaviPri.class) {
                     writing = false;
+                    if (said) whoSaid = wins;
                     fell = !wins;   // the stock stopped winning while this line was written: its delete may have come first
                 }
             }
@@ -410,6 +440,7 @@ public final class NaviPri {
         writing = false;
         lastWrite = 0L;
         wrote = false;
+        whoSaid = false;
         writes = 0L;
     }
 

@@ -11,7 +11,7 @@ ZIP=$(echo "$OUT" | grep -o '[^ ]*-lp\.zip' | head -1)   # the zip this run buil
 check "built and signed" test -f "$ZIP"
 OUT2=$(cd "$PROJECT" && JMK_BUILT_DATE=2026-11-28 python3 lp/build_lp_package.py 2>&1)
 check "deterministic (same sha twice)" test "$(echo "$OUT" | grep sha256)" = "$(echo "$OUT2" | grep sha256)"
-U=$WORK/u; mkdir -p "$U"; (cd "$U" && unzip -q "$ZIP")
+U=$WORK/u; mkdir -p "$U"; (cd "$U" && unzip -q -DD "$ZIP")
 f() { [ -f "$U/$1" ]; }
 for x in NEMESIS.data migrate.meta scripts/legacy-restore.sh scripts/legacy-verify.sh scripts/converter-check.sh scripts/preflight.sh scripts/lp-gates.sh scripts/preinstall.sh scripts/postinstall.sh scripts/preuninstall.sh svc/hud.sh tools/hud-step tools/lpatch tools/codesum.jar tools/legacy-known tools/legacy-table tools/p/set; do check "has $x" f "$x"; done
 check "no libev6aac.so" test -z "$(find "$U" -name 'libev6aac*')"
@@ -23,7 +23,7 @@ check "every patch file of tools/p is named by 12 hex of its own sha256" bash -c
 check "tools/legacy-table is the frozen one (53 lines, pinned sha256, no V040 line)" bash -c "[ \$(grep -vc '^#' '$U/tools/legacy-table') = 53 ] && [ \$(shasum -a 256 '$U/tools/legacy-table' | cut -d' ' -f1) = e34306c8d97d879d6d597f6d1f9f13bc6c129caf29b05e0cc162b528e020aa7e ]"
 NEM=$U/NEMESIS.data
 check "os is Korean only" grep -q '^os="\*.KOR.\*"' "$NEM"
-check "depends has the LivePatch version, AutoPlay 1.4.4 or newer, no MAP menu 3.9.2 or older (0.8.4, owner 12-22) and the three refusals" grep -q '^depends="jmk-autoplay@>=1.4.4,usb-handler@>=1.17.1,!jmk-map-menu@<=3.9.2,!danpung,!enhanced.projection,!wireless.carplay.aa"' "$NEM"
+check "depends has the LivePatch version, AutoPlay 2.0.0 or newer, no MAP menu 3.9.2 or older (0.8.4, owner 12-22) and the three refusals" grep -q '^depends="jmk-autoplay@>=2.0.0,usb-handler@>=1.17.1,!jmk-map-menu@<=3.9.2,!danpung,!enhanced.projection,!wireless.carplay.aa"' "$NEM"
 check "the settings service runs with mode=background (no restart, 5 quick deaths would disable it past the boot)" bash -c "grep -A6 '^\[service.0\]' '$NEM' | grep -qx 'mode=background'"
 check "9 patch sections (5 odex, infobank, core, audio, the lane lib)" test "$(grep -c '^\[patch\.' "$NEM")" = 9
 check "every patch section is an exec step of tools/hud-step and optional" bash -c "[ \$(grep -c '^tool=tools/hud-step' '$NEM') = 9 ] && [ \$(grep -c '^optional=1' '$NEM') = 9 ] && [ \$(grep -c '^engine=exec' '$NEM') = 9 ]"

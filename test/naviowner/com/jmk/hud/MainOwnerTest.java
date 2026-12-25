@@ -153,7 +153,33 @@ public final class MainOwnerTest {
         check("at exact TTL boundary still valid", MainOwner.canClear(MainOwner.ROLE_AA) && MainOwner.activeRole() == MainOwner.ROLE_AA);
         e.now = 105001L;
         check("past TTL expired -> activeRole NONE", MainOwner.activeRole() == MainOwner.ROLE_NONE && !MainOwner.hasActivePhoneOwner());
-        check("past TTL expired -> canClear false", !MainOwner.canClear(MainOwner.ROLE_AA));
+        // audit D M8: our own token is still the one in the property: ours to clear at any age (a phone silent for more than three minutes, then its guidance ends)
+        check("past TTL, own token in the property -> canClear", MainOwner.canClear(MainOwner.ROLE_AA) && !MainOwner.isRetired(MainOwner.ROLE_AA));
+        e.now = 100000L + 7200000L;
+        check("two hours later the same, and the clear is written down", MainOwner.canClear(MainOwner.ROLE_AA) && MainOwner.commitCleared(MainOwner.ROLE_AA) != null
+                && !MainOwner.canClear(MainOwner.ROLE_AA));
+        for (int k = 0; k < 5; k++) {
+            e = setup();
+            e.pid = 7100;
+            e.now = 100000L;
+            MainOwner.expireMs = 5000L;
+            MainOwner.commitSent(MainOwner.ROLE_AA);
+            e.now = 200000L;   // our token is old
+            String what;
+            if (k == 0) { what = "another owner's fresh token"; e.props.put(MainOwner.PROP_MAIN, MainOwner.format(MainOwner.ROLE_CP, 7200, 1L, 199000L, true)); }
+            else if (k == 1) { what = "another owner's old token"; e.props.put(MainOwner.PROP_MAIN, MainOwner.format(MainOwner.ROLE_CP, 7200, 1L, 101000L, true)); }
+            else if (k == 2) { what = "a newer process of our role"; e.props.put(MainOwner.PROP_MAIN, MainOwner.format(MainOwner.ROLE_AA, 7300, 1L, 150000L, true)); }
+            else if (k == 3) { what = "no property"; e.props.remove(MainOwner.PROP_MAIN); }
+            else { what = "a property that cannot be read"; e.failGet = true; }
+            check("own old token, " + what + " -> no clear", !MainOwner.canClear(MainOwner.ROLE_AA) && MainOwner.isRetired(MainOwner.ROLE_AA));
+        }
+        e = setup();
+        e.now = 100000L;
+        MainOwner.expireMs = 5000L;
+        e.failSet = true;
+        MainOwner.commitSent(MainOwner.ROLE_AA);
+        e.now = 105001L;
+        check("a token that was never published, past TTL -> no clear, as before", !MainOwner.canClear(MainOwner.ROLE_AA));
         // Future timestamp beyond FUTURE_SKEW_MS
         e = setup();
         e.now = 10000L;

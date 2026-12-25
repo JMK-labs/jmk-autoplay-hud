@@ -17,6 +17,9 @@ public final class OutTest {
 
     static void yes(String what, boolean b) { eq(what, true, b); }
 
+    /** hud_aapair: the older tests are what 0 (0.8.4) must still do; HudPairTest has the shipped state */
+    static String pairOff = "1";
+
     static StringBuilder fresh() {
         Out.reset();
         StringBuilder b = new StringBuilder();
@@ -39,7 +42,7 @@ public final class OutTest {
         Trig.clock = 0;
         Trig.env = new Trig.Env() {
             public int kmh() { return kmh; }
-            public String prop(String k) { return P.get(k); }
+            public String prop(String k) { String v = P.get(k); return v == null && k.equals(Out.P_PAIR_OFF) ? pairOff : v; }
         };
         // ---------------------------------------------------------------- rule C
         StringBuilder b = fresh();

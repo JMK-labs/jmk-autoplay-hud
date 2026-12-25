@@ -24,7 +24,8 @@ import java.lang.reflect.Method;
  *   Android Auto and no lanes (n <= 0 and no lane in the last 120 s, the same test the gate uses for "the phone owns the lanes").
  *   Then: a lane frame (0xF1, at least 81 bytes, 1..8 lanes, bytes 75..79 zero: not a toll-plaza frame) -> a copy with every blue slot (2) white (1); a stock frame
  *   with 0 lanes after a picture of ours -> passed (the stock's own clear); anything else (a toll frame, a clear with nothing shown, not a lane frame) -> blocked as today.
- * Any Throwable -> the gate's answer. No thread, handler, timer or Binder call (the property by reflection, the hint and the owner are property reads).
+ * {@link StockHold} (next batch, on as shipped, hud_slhold=0;0 off): a clear or the next junction's picture right before the phone's turn waits until the turn is passed.
+ * Any Throwable -> the gate's answer. No thread, handler, timer or Binder call (StockHold, only while it holds: one queued check on NaviBar's thread, one late lane call; the property by reflection, the hint and the owner are property reads).
  */
 public final class StockLanes {
     private static final String TAG = "JMKHUD";
@@ -62,6 +63,11 @@ public final class StockLanes {
     /** the slack added to both when either distance is 1 km or more (server hud_sldkm*; 가설): {@link #DKM_DEFAULT} */
     public static final String PROP_DKM = "persist.gen5w.hud.sldkm";
     /** 가설: a stop line to the middle of a large junction 20..40 m, 0.5 s at 60 km/h about 8 m, town junctions 80 m or more apart; between same and pass: white */
+    /**
+     * 0.8.5 (30 B; server flag hud_slpaint, ON as shipped; "1" = 0.8.4): the blue lanes are those of the picture's own junction: LaneEngineV2.perPicture, the distance of a new section is used at
+     * once (it is this picture's: it comes 3..10 ms before it), and StockHold paints the picture on the screen again when the phone's turn is passed.
+     */
+    public static final String PROP_PAINT_OFF = "persist.gen5w.hud.slpaint.off";
     static final int DSAME_DEFAULT = 40, DPASS_DEFAULT = 70, DKM_DEFAULT = 150;
     /** the stock's RemainDis message; a distance pairs with a lane frame within PAIR_MS; a rise of more than JUMP_M = a new junction (the pair is dropped); 가설 */
     static final int T_REMAIN = 0x17e6, JUMP_M = 30, KM = 1000;
@@ -129,7 +135,7 @@ public final class StockLanes {
         }
 
         public int role() {
-            return MainOwner.activeRole();
+            return ownerOf(MainOwner.activeRole());
         }
 
         /** The projection gate's own hint (com.leafia.kr.LeafiaGuide.phone(), its fields role / n / lt and its clock now()), read by reflection: null when not there. */
@@ -210,6 +216,27 @@ public final class StockLanes {
         }
     }
 
+    private static Method winsM;
+    private static boolean winsAsked;
+
+    /**
+     * Whose guidance is shown: MainOwner's word, but nobody's of the phone while the stock navigation has the display by the driver's choice (NaviPri: the stock first, its route on): it writes no
+     * receipt, and the phone's, whose app lives on, stays the last one. By name: this class is also in the CarPlay pack, which has no NaviPri.
+     */
+    static int ownerOf(int role) {
+        if (role == MainOwner.ROLE_NONE) return role;
+        try {
+            if (!winsAsked) {
+                winsAsked = true;
+                winsM = Class.forName("com.jmk.hud.NaviPri").getMethod("stockWins");
+            }
+            if (winsM != null && Boolean.TRUE.equals(winsM.invoke(null))) return MainOwner.ROLE_NONE;
+        } catch (Throwable t) {
+            // not in this pack
+        }
+        return role;
+    }
+
     static Env env = new AndroidEnv();
 
     private static final ThreadLocal<byte[]> KEPT = new ThreadLocal<byte[]>();
@@ -245,6 +272,7 @@ public final class StockLanes {
                 propAt = now;
                 on = "1".equals(env.getProp(PROP_ON));
                 if (on) {
+                    LaneEngineV2.perPicture = !"1".equals(env.getProp(PROP_PAINT_OFF));
                     rec = "1".equals(env.getProp(PROP_REC));
                     nearM = near(env.getProp(PROP_NEAR), NEAR_DEFAULT);
                     nearXM = near(env.getProp(PROP_NEARX), NEARX_DEFAULT);
@@ -254,6 +282,7 @@ public final class StockLanes {
                     dSameM = near(env.getProp(PROP_DSAME), DSAME_DEFAULT);
                     dPassM = near(env.getProp(PROP_DPASS), DPASS_DEFAULT);
                     dKmM = near(env.getProp(PROP_DKM), DKM_DEFAULT);
+                    StockHold.config(env.getProp(StockHold.PROP));
                     v2On = "1".equals(env.getProp(LaneEngineV2.PROP_ON));
                     v2Grey = v2On && "1".equals(env.getProp(LaneEngineV2.PROP_GREY));
                     v2Cfg = v2On ? LaneEngineV2.Config.parse(env.getProp(LaneEngineV2.PROP_CFG)) : LaneEngineV2.Config.DEFAULT;
@@ -267,7 +296,7 @@ public final class StockLanes {
 
     /** The lane hunk, just before the projection gate: this thread's stock lane frame. OFF (and shadow OFF): nothing. */
     public static void keep(byte[] frame) {
-        if (!on() && !shown && !CpShadow.isOn()) return;   // H9: OFF with a picture shown still keeps the frame for its clear; 0.8.3: Path B shadow during CarPlay
+        if (!on() && !shown && !CpShadow.isOn() && !StockHold.busy()) return;   // H9: OFF with a picture shown still keeps the frame for its clear; 0.8.3: Path B shadow during CarPlay
         try {
             KEPT.set(frame);
         } catch (Throwable t) {
@@ -320,7 +349,7 @@ public final class StockLanes {
             dJump = false;
             dV = 0;
         } else if (dM >= 0 && m > dM + JUMP_M) {
-            dJump = true;   // a new junction: no pair until the next distance
+            dJump = !LaneEngineV2.perPicture;   // a new junction; 0.8.4 gave no pair until the next distance, but there is only one per picture
             dV = 0;
         } else {
             if (dM >= 0 && dMetric && metric && dAt != Long.MIN_VALUE) {
@@ -364,12 +393,30 @@ public final class StockLanes {
 
     /** The lane hunk, just after the projection gate: its answer, or (ON, see the class) a white copy / the stock's clear. OFF: {@code gated} itself. */
     public static byte[] gate(Object cluster, byte[] gated, boolean proj) {
+        if (gated != null) StockHold.theirs();   // the stock's own frame goes out: whatever becomes of it below, no picture of ours is on the cluster any more
         boolean on = on();
         boolean sh = CpShadow.isOn();
-        if (!on && !shown && !sh) return gated;
+        boolean busy = StockHold.busy();
+        if (!on && !shown && !sh && !busy) return gated;
         try {
             byte[] f = KEPT.get();
             KEPT.set(null);
+            if (busy || (StockHold.enabled() && (on || shown) && env.role() != MainOwner.ROLE_CP)) {   // 6y.7, hud_slhold 0;0 = never
+                try {
+                    return StockHold.gate(cluster, gated, proj, on, f);
+                } catch (Throwable t) {
+                    StockHold.fail(t);
+                }
+            }
+            return answer(on, sh, gated, proj, f);
+        } catch (Throwable t) {
+            return gated;
+        }
+    }
+
+    /** The answer without a hold: the gate's own, a white / recommended copy, or the stock's clear. */
+    static byte[] answer(boolean on, boolean sh, byte[] gated, boolean proj, byte[] f) {
+        try {
             // 0.8.3 Path B shadow (ROLE_CP, hud_slshadow=1): evaluate our AA stock-based pipeline on real stock 0x17ef/0x17e6
             // against CarPlay app's 0x5204 blue; NEVER alters cluster/HUD output (always returns gated unchanged).
             if (sh && proj && env.role() == MainOwner.ROLE_CP) {
@@ -394,6 +441,24 @@ public final class StockLanes {
                 if (on) block("frame=len" + f.length + ":h" + (f.length > 0 ? Integer.toHexString(f[0] & 0xff) : "-"));
                 return gated;
             }
+            return frame(f, on, h);
+        } catch (Throwable t) {
+            return gated;
+        }
+    }
+
+    /** A stock lane frame that may go out (the checks of {@link #answer} passed): the stock's clear itself, a copy of its picture, or null = not sent. */
+    static byte[] frame(byte[] f, boolean on, Hint h) {
+        return frame(f, on, h, MEASURED);
+    }
+
+    /** {@link #frame(byte[], boolean, Hint, int)}: the stock's own distance as it is now; no colour at all */
+    static final int MEASURED = -1, NO_COLOUR = -2;
+
+    /** section: the metres to the picture's junction when StockHold has worked them out (0 or more), else MEASURED / NO_COLOUR */
+    static byte[] frame(byte[] f, boolean on, Hint h, int section) {
+        final byte[] gated = null;
+        try {
             int n = f[1] & 0xff;
             if (n == 0) {
                 if (!clearShown()) return gated;
@@ -420,11 +485,14 @@ public final class StockLanes {
             StringBuilder dl = new StringBuilder();
             int dm = -1;
             if (!rec) dl.append("-");
-            else if (distOff) dl.append("off");
+            else if (section >= 0) {
+                dm = section;
+                dl.append("again now=").append(dm).append("(hyp)");
+            } else if (distOff) dl.append("off");
             else dm = distAt(env.nowMs(), dl);
             Rec r;
-            if (!rec) {
-                r = new Rec(0, 0, 0, "off");
+            if (!rec || section == NO_COLOUR) {
+                r = new Rec(0, 0, 0, rec ? "again-dist-gap" : "off");
                 paint(w, n, r);
             } else if (v2On) {
                 int kmh = env instanceof AndroidEnv ? ((AndroidEnv) env).curKmh() : parseKmh(env.getProp(KEY_CUR));
@@ -435,6 +503,7 @@ public final class StockLanes {
                 r = rule(w, n, cm, nf, gap, h.bd, nearM, nearXM, farM, farXM, dm, dSameM, dPassM, dKmM);
                 paint(w, n, r);
             }
+            EARLY.set(isEarly(r.why));
             markShown();
             lastBlock = null;
             line("SLanes: stock lanes " + (r.pick == 0 ? "white" : "rec") + " n=" + n + " st=" + statuses(f, n) + " -> " + statuses(w, n)
@@ -830,6 +899,42 @@ public final class StockLanes {
         passed++;
     }
 
+    static boolean isShown() { return shown; }
+
+    /** the picture last made was coloured (or left white) as one of a junction before the phone's turn: StockHold never keeps such advice up at the turn */
+    private static final ThreadLocal<Boolean> EARLY = new ThreadLocal<Boolean>();   // per thread: the two hunks may be in here at once
+
+    static boolean isEarly(String why) {
+        for (String w : new String[] { "far-straight", "dist-straight", "dist-gap", "ttc-far", "ttc-before", "ttc-gap" }) if (why.contains(w)) return true;
+        return false;
+    }
+
+    static boolean lastEarly() { return Boolean.TRUE.equals(EARLY.get()); }
+
+    /** StockHold: the stock's own metres to its lane section now, -1 unknown (no recommendation, sldist off, none within 2 s, a rise) */
+    static int sectionMetres(long now) { return rec && !distOff ? distAt(now, new StringBuilder()) : -1; }
+
+    /** StockHold: pictures are painted again after the turn (a recommendation is on, hud_slpaint) */
+    static boolean paintsAgain() { return on && rec && LaneEngineV2.perPicture; }
+
+    /** StockHold: GPM's record of the turn now is there and is the hint's turn */
+    static boolean told(Hint h) { return h != null && matched(env.cur(), h.bt) != null; }
+
+    /** StockHold: what the engine remembers is of the turn before */
+    static void newTurn() { V2_LIVE.reset(); }
+
+    /** StockHold.fail: our own call failed, what is up is not known: the stock's next clear passes */
+    static synchronized void markShownAgain() { shown = true; }
+
+    /** StockHold: an all-zero lane frame (as LeafiaLane.clearFrame and the stock clearHudExtras) and our picture forgotten */
+    static byte[] clearFrame() {
+        clearShown();
+        V2_LIVE.reset();
+        byte[] c = new byte[FRAME_MIN];
+        c[0] = (byte) 0xf1;
+        return c;
+    }
+
     private static synchronized boolean clearShown() {
         if (!shown) return false;
         shown = false;
@@ -859,6 +964,7 @@ public final class StockLanes {
         v2On = false;
         v2Grey = false;
         v2Cfg = LaneEngineV2.Config.DEFAULT;
+        LaneEngineV2.perPicture = true;
         V2_LIVE.reset();
         nearM = NEAR_DEFAULT;
         nearXM = NEARX_DEFAULT;
@@ -880,6 +986,7 @@ public final class StockLanes {
         logs = 0;
         logWindow = Long.MIN_VALUE;
         passed = 0;
+        StockHold.reset(null);
         KEPT.set(null);
     }
 }

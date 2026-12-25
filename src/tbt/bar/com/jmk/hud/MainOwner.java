@@ -30,7 +30,9 @@ import java.lang.reflect.Method;
  *       3. If {@code SystemProperties.set()} failed when publishing our receipt ({@code unpublished=true}), the
  *          unchanged pre-write property value is tolerated, whereas any subsequent change to a different valid
  *          receipt retires the role.
- *       4. An own receipt older than {@link #EXPIRE_MS} is treated as expired and cannot authorize a clear.
+ *       4. While {@link #PROP_MAIN} still holds our own receipt, it authorizes the clear whatever its age: a phone that was silent for longer than {@link #EXPIRE_MS} (a long stop)
+ *          and then ends its guidance must not leave its last picture up. In every other case an own receipt older than {@link #EXPIRE_MS} is expired and cannot authorize a clear.
+ *          To the others ({@link #activeRole()}) an owner whose process is gone is none at once (hud_ev, {@link Alive}); one silent that long is none only where that is not known.
  *
  * Integration calling conventions (for HKMC_GPM and HKMC_DiPO):
  *   - HKMC_GPM (Android Auto, role = MainOwner.ROLE_AA):
@@ -307,8 +309,8 @@ public final class MainOwner {
     }
 
     /**
-     * Returns true if {@code role} is still the valid, unexpired owner of the cluster main display and is allowed
-     * to clear it.
+     * Returns true if {@code role} is still the owner of the cluster main display and is allowed to clear it: its own receipt is the one in the property (at any age), or, when it
+     * could not be published, unexpired with the property unchanged.
      *
      * When {@link #PROP_OFF} is "1", returns true unconditionally (legacy behaviour).
      */
@@ -322,12 +324,13 @@ public final class MainOwner {
                     return false;
                 }
                 long now = env.nowMs();
+                String raw = env.getProp(PROP_MAIN);
+                if (raw != null && sl.own.sameToken(parse(raw))) return true;
                 if (sl.own.isExpired(now, expireMs)) {
                     sl.retired = true;
                     log("MainOwner: role=" + role + " receipt expired age=" + (now - sl.own.elapsedMs));
                     return false;
                 }
-                String raw = env.getProp(PROP_MAIN);
                 if (raw == null) {
                     // Property read failed transiently; fail-closed unless our own write was never published
                     // and nothing was previously published.
@@ -340,9 +343,6 @@ public final class MainOwner {
                 if (cur == null) {
                     // Unparseable garbage in prop: only tolerate if it is literally the unchanged pre-write string.
                     return sl.unpublished && raw.equals(sl.beforePublish);
-                }
-                if (cur.sameToken(sl.own)) {
-                    return true;
                 }
                 if (sl.unpublished && raw.equals(sl.beforePublish)) {
                     return true;
@@ -444,24 +444,37 @@ public final class MainOwner {
     }
 
     /**
-     * Returns the currently active, non-expired owner role from {@link #PROP_MAIN}, or {@link #ROLE_NONE} if unset,
-     * cleared (active=0), expired, malformed, or if the off-switch is enabled.
+     * Returns the currently active owner role from {@link #PROP_MAIN}, or {@link #ROLE_NONE} if unset, cleared (active=0), malformed, or if the off-switch is enabled.
+     * hud_ev (6z.6): its process is gone = none, at once; it lives = the owner however long it has been silent. Not known, or hud_ev=0: none after {@link #EXPIRE_MS}, as before.
+     * The receipt needs nothing new for it: it has the pid and the uptime it was written at, and a process that got the pid later started later. An older version reads and writes the same.
      */
     public static int activeRole() {
+        return role(true);
+    }
+
+    private static int role(boolean ageless) {
         try {
             if (isOff()) return ROLE_NONE;
             Receipt cur = current();
             if (cur == null || !cur.active) return ROLE_NONE;
-            if (cur.isExpired(env.nowMs(), expireMs)) return ROLE_NONE;
+            long now = env.nowMs();
+            int st = Alive.on() ? Alive.wrote(cur.pid, cur.elapsedMs) : Alive.UNKNOWN;
+            if (st == Alive.GONE) return ROLE_NONE;
+            if (ageless && st == Alive.HERE && cur.elapsedMs <= now + FUTURE_SKEW_MS) return cur.role;
+            if (cur.isExpired(now, expireMs)) return ROLE_NONE;
             return cur.role;
         } catch (Throwable t) {
             return ROLE_NONE;
         }
     }
 
-    /** Returns true when a phone projection process (AA or CP) currently holds an active, unexpired receipt. */
+    /**
+     * Returns true when a phone projection process (AA or CP) currently holds an active receipt. The age stays the last limit here also for a process that lives: who asks this
+     * (the restore, the junction pictures) takes the stock's own "a phone guides" beside it, which holds through any silence; a receipt that was never cleared must not keep the
+     * stock's pictures away for good.
+     */
     public static boolean hasActivePhoneOwner() {
-        int r = activeRole();
+        int r = role(false);
         return r == ROLE_AA || r == ROLE_CP;
     }
 

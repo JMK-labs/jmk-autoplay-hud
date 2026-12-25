@@ -543,6 +543,7 @@ public final class TurnsOut {
      */
     public static int cpFar(Object u, Object id, Object c, int table, int icon) {
         if (PhoneGate.off()) return 0;   // 0.7.1 the HUD switch (6w): 0 = u.a sends no turn frame and nothing after it; the first off clears once
+        if (Near.cpWaitTake()) return 0;   // 0.8.5 (hud_cpwait): the next maneuver has no distance of its own yet: the frame on the cluster and the HUD stays until it has
         syncTurnCfg();
         try {
             int[] f = facts(u, id, c);
@@ -587,6 +588,7 @@ public final class TurnsOut {
      * none: the phone gave no exit angle, the frame went out as before);
      * else (the default, any other value, another display) the same array back, untouched.
      * Then (0.7.1, opt-in hud_side) a frame ring8 did not change goes through sideOut (switch off: the same array).
+     * Last (1.0.0, hud_ringdir) the direction of a 32 / 33 frame goes to the step of its road (ringDir).
      */
     public static int[] cpNearOut(int[] near) {
         int[] out = near;
@@ -605,8 +607,23 @@ public final class TurnsOut {
         } catch (Throwable t) {
             out = near;
         }
-        if (out != near) return out;   // ring8 changed the frame: it is ring8's (hud_side does not touch it)
-        return sideOut(near);
+        if (out != near) return ringDir(out);   // ring8 changed the frame: it is ring8's (hud_side does not touch it)
+        return ringDir(sideOut(near));
+    }
+
+    /** 1.0.0: server flag hud_ringdir, ON as shipped; "1" = the phone's angle as it is (0.8.5). 29 B */
+    static final String P_RINGDIR_OFF = "persist.gen5w.hud.ringdir.off";
+
+    /** 1.0.0 (hud_ringdir): a 32 / 33 frame's arrow at the step of its road (Turns.ringDir); the turn line then ends "(<rule>+step)". Off, another display or already a step: the same array */
+    private static int[] ringDir(int[] near) {
+        try {
+            int[] r = Turns.ringDir(near);
+            if (r == near || off(P_RINGDIR_OFF)) return near;
+            cpNearRule = cpNearRule + "+step";
+            return r;
+        } catch (Throwable t) {
+            return near;
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ 0.7.1 side-street bits (opt-in hud_side)

@@ -98,6 +98,7 @@ public final class Lanes {
             }
             log(before, frame, n, values);
             shadow(frame);
+            goodAsPreferred(frame, n);   // last: the log and the comparison above have the app's own values
         } catch (Throwable t) {
             if (before != null) {
                 System.arraycopy(before, 0, frame, 0, before.length);
@@ -126,6 +127,69 @@ public final class Lanes {
             com.leafia.kr.LeafiaLane.capture(LOG_TAG, LOG_CALLER, 0, before, after, sb.toString());
         } catch (Throwable t) {
             // the log is never worth a lane frame
+        }
+    }
+
+    /** One app sends "good" (1) without any "preferred" (2) where the other apps send 2: its good lanes are blue as shipped, "1" = off (28 B; server flag hud_kkblue=0). */
+    static final String PROP_KKBLUE_OFF = "persist.gen5w.hud.kkblue.off";
+    static final String KKBLUE_APP = "x06e80903";
+    private static long kkAt = Long.MIN_VALUE;
+    private static boolean kkOn;
+    private static String kkLast;
+
+    /** The switch, read at most once a second and only for a message of that app and shape. A failed read: off. */
+    private static boolean kkblueOn() {
+        try {
+            long now = System.nanoTime() / 1000000L;
+            if (kkAt == Long.MIN_VALUE || now - kkAt >= 1000L || now < kkAt) {
+                kkOn = false;
+                kkAt = now;
+                Object r = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class).invoke(null, PROP_KKBLUE_OFF, "");
+                kkOn = !"1".equals(r == null ? "" : String.valueOf(r).trim());
+            }
+            return kkOn;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * next batch (PROCESS-FLOWS 6b): a message of {@link #KKBLUE_APP} with at least one lane 0, at least one lane 1 and no lane 2 (no blue at all): its
+     * lanes 1 are drawn as status 2 would be (the arrows on the route blue instead of white, the glyphs the same). Any other message, app or the
+     * switch off: the frame stays as it is. All new values are computed before the first byte is written, so a failure leaves the app's own colours.
+     */
+    private static void goodAsPreferred(byte[] frame, int n) {
+        try {
+            boolean bad = false, good = false;
+            for (int k = 0; k < n; k++) {
+                if (sStatus[k] == 2) {
+                    return;
+                }
+                bad |= sStatus[k] == 0;
+                good |= sStatus[k] == 1;
+            }
+            if (!bad || !good || !KKBLUE_APP.equals(Evt.appToken()) || !kkblueOn()) {
+                return;
+            }
+            int[] blue = new int[n];
+            StringBuilder st = new StringBuilder();
+            for (int k = 0; k < n; k++) {
+                int[] v = sStatus[k] == 1 ? laneValues(2, sAngles[k], sHighlight[k]) : null;
+                blue[k] = v == null ? -1 : v[0];
+                st.append(k == 0 ? "" : ",").append(sStatus[k]);
+            }
+            for (int k = 0; k < n; k++) {
+                if (blue[k] >= 0) {
+                    frame[3 + k] = (byte) blue[k];
+                }
+            }
+            String now = st.toString();
+            if (!now.equals(kkLast)) {
+                kkLast = now;
+                android.util.Log.i("JMKHUD", "cp lanes: good as preferred n=" + n + " st=" + now);
+            }
+        } catch (Throwable t) {
+            // the frame has the app's own colours
         }
     }
 

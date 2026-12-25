@@ -60,6 +60,7 @@ public final class RawLanesTest {
     static boolean arr(int[] a, int... e) { return java.util.Arrays.equals(a, e); }
 
     public static void main(String[] x) {
+        RawLanes.ownPropTest = "1";   // hud_cplanes: the older tests are what 0 (0.8.4) must still do; CpLaneLifeTest has the shipped state
         // one lane: straight, good, highlight on straight (the spec's fields in order)
         int n = run(msg(0, 0xb, tlv(0, 0, 7), 1, 0xb, tlv(1, 0, 1), 2, 0xb, lane(0, 1, new int[] { 0 }, 0), 3, 0xb, "Use the left lane".getBytes()));
         check("one lane: 1 lane, 'sent' line with n items lanes layout=a", n == 1 && log.contains("cp lanes: raw n=4 items=1 lanes=1 layout=a sent"));

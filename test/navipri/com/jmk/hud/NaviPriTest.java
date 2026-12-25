@@ -73,6 +73,11 @@ public final class NaviPriTest {
         }
 
         @Override
+        public boolean publishWho(String line) {
+            return true;   // 6z.6: test/ev looks at it
+        }
+
+        @Override
         public boolean unpublish() {
             unpublishes++;
             file = null;

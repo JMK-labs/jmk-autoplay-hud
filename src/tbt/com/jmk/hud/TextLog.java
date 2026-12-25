@@ -29,10 +29,9 @@ public final class TextLog {
     }
 
     static volatile Clock clock;
-    private static String cross, hud;
-    private static long crossAt, hudAt;
-    private static int hudBytes16;
-    private static boolean crossUsed, hudUsed;
+    private static String cross;
+    private static long crossAt;
+    private static boolean crossUsed;
     private static String lastCmp;
     private static int lines;
 
@@ -75,7 +74,11 @@ public final class TextLog {
     }
 
     // ------------------------------------------------------------------------------------------------ the compare (0.3.19)
-    /** one of the two texts of a step has come: when the other came less than PAIR_MS ago and was not compared yet, they are looked at together */
+    /**
+     * One of the two texts of a step has come. 0.8.5: both apps hand the road name to the cluster first and make the list frame right after it, so a list frame is compared with the name before it,
+     * once, when that came less than PAIR_MS ago. A name alone is compared with nothing: before, it was held against the list frame of the update before it, and every change of the road name
+     * gave a false "diff" line (30,364 of them in the logs of 12-23).
+     */
     private static void pair(boolean isCross, String s, int bytes16) {
         try {
             if (s == null) return;
@@ -87,20 +90,15 @@ public final class TextLog {
                     cross = s;
                     crossAt = t;
                     crossUsed = false;
-                } else {
-                    hud = s;
-                    hudAt = t;
-                    hudUsed = false;
-                    hudBytes16 = bytes16;
+                    return;
                 }
-                if (cross == null || hud == null || crossUsed || hudUsed) return;
-                long gap = crossAt > hudAt ? crossAt - hudAt : hudAt - crossAt;
-                if (gap > PAIR_MS) return;
+                if (cross == null || crossUsed) return;
                 crossUsed = true;
-                hudUsed = true;
+                long gap = t - crossAt;
+                if (gap < 0 || gap > PAIR_MS) return;
                 c = cross;
-                h = hud;
-                b16 = hudBytes16;
+                h = s;
+                b16 = bytes16;
             }
             compare(c, h, b16);
         } catch (Throwable t) {
@@ -189,12 +187,8 @@ public final class TextLog {
         synchronized (LAST) {
             LAST.clear();
             cross = null;
-            hud = null;
             crossAt = 0;
-            hudAt = 0;
-            hudBytes16 = -1;
             crossUsed = false;
-            hudUsed = false;
             lastCmp = null;
             lines = 0;
             clock = null;

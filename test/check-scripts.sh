@@ -23,7 +23,7 @@ count=$(echo "$scripts" | grep -c .)
 echo "scripts: $count"
 
 # ---------------------------------------------------------------- 1. syntax
-if command -v mksh >/dev/null 2>&1; then shells="mksh"; else shells="bash sh ksh"; echo "(mksh not installed: bash -n, sh -n, ksh -n)"; fi
+if command -v mksh >/dev/null 2>&1; then shells="mksh"; else shells="bash sh ksh"; echo "SKIP  the car's shell: mksh is not installed (brew install mksh); bash -n, sh -n, ksh -n only"; fi
 for f in $scripts; do
     for s in $shells; do
         out=$(cd "$PKG" && $s -n "$f" 2>&1)
@@ -71,16 +71,22 @@ check "zip: two builds give the same bytes ($a)" [ "$a" = "$b" ]
 LPV=$(grep -m1 "^LP_VERSION" "$P/lp/build_lp_package.py"); LPV=${LPV#*\'}; LPV=${LPV%%\'*}
 z="$P/dist/test/jmk-autoplay-hud-$LPV-lp.zip"
 list=$(unzip -Z1 "$z")
-for need in LICENSE NOTICE.md README.md LICENSES/GPL-3.0.txt NEMESIS.data migrate.meta tools/lpatch tools/hud-step svc/hud.sh; do
+for need in LICENSE NOTICE.md LICENSES/GPL-3.0.txt NEMESIS.data migrate.meta tools/lpatch tools/hud-step svc/hud.sh; do
     check "zip: has $need" eval 'echo "$list" | grep -qx "$need"'
 done
-check "zip: no dex, jar or apk but tools/codesum.jar (nothing compiled or obfuscated of ours without its source)" eval '! echo "$list" | grep -vx "tools/codesum.jar" | grep -qE "\.(dex|jar|apk)$"'
+check "zip: no README.md (since 0.6.2 the version history is on GitHub and in the notes: build_lp_package.py TOP_FILES)" eval '! echo "$list" | grep -qx README.md'
+# the porter's rules carry our classes as dex files (tools/nport/rules/dex, nport-only since 0.8.3); their sources ride along (test_class_lists.py, rule 5: every source is in TOP_FILES)
+check "zip: no dex, jar or apk but tools/codesum.jar and the porter's own rule classes (nothing compiled or obfuscated of ours without its source)" eval '! echo "$list" | grep -vx "tools/codesum.jar" | grep -vE "^tools/nport/rules/dex/[A-Za-z0-9._-]+\.dex$" | grep -qE "\.(dex|jar|apk)$"'
 check "zip: tools/codesum.jar's source and build script inside" eval 'echo "$list" | grep -qx src/jmkhud/CodeSum.java && echo "$list" | grep -qx src/build-codesum.sh'
-rm -rf "$T/x"; mkdir "$T/x"; unzip -q "$z" -d "$T/x"
+rm -rf "$T/x"; mkdir "$T/x"; unzip -q -DD "$z" -d "$T/x"
 for f in $scripts; do check "zip: ${f#./} as in lp/package/" cmp -s "$PKG/$f" "$T/x/$f"; done
 
 # ---------------------------------------------------------------- 5. closed packages stay clean
-leak=$(grep -rlE 'tools/lpatch|LEAFIA_OTHER_PROPS|prefill_dalvik|wipe_dalvik|\.jmkhud|knob_props|check_recipes|apply_recipe|persist\.leafia\.' "$REPO/apps" --include='*.sh' --include='*.java' --include='*.py' --exclude-dir='.venv*' --exclude-dir=site-packages --exclude-dir=node_modules 2>/dev/null | grep -v '/apps/jmk-autoplay-hud/')
+# two lines that name one of these words and are no code of ours: a stand-in in AutoPlay's own test, and a comment that says whose switch it reads (2026-12-24). The whole line, path (from the
+# repository's root) and text, has to be the same: a word added to one of them, or the same text in another file, is a leak again
+K1='apps/jmk-autoplay/lp-ci/stale-group.sh: printf '"'"'#!/bin/sh\necho "RESULT recipe status=MISMATCH"\n'"'"' > "$T/tools/lpatch"; chmod +x "$T/tools/lpatch"'
+K2='apps/jmk-autoplay/src/jmkautoplay/sops/CallWatch.java:  * reads of {@link Stock#callBits} and the keep-Bluetooth switch (HUD add-on, persist.leafia.cp.keepbt: 1 / 0 / -1 unknown). "Unknown" is never turned into a guess: an unknown front'
+leak=$(grep -rnE 'tools/lpatch|LEAFIA_OTHER_PROPS|prefill_dalvik|wipe_dalvik|\.jmkhud|knob_props|check_recipes|apply_recipe|persist\.leafia\.' "$REPO/apps" --include='*.sh' --include='*.java' --include='*.py' --exclude-dir='.venv*' --exclude-dir=site-packages --exclude-dir=node_modules 2>/dev/null | grep -v '/apps/jmk-autoplay-hud/' | while IFS= read -r l; do printf '%s\n' "${l#"$REPO/"}"; done | sed -E 's/^([^:]*):[0-9]+:/\1: /' | grep -vxF -e "$K1" -e "$K2")
 check "no code of this package in the other apps/ packages" [ -z "$leak" ]
 [ -n "$leak" ] && echo "$leak" | while IFS= read -r l; do echo "      $l"; done
 

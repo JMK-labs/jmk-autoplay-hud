@@ -162,7 +162,10 @@ public final class HookClient {
         }
     }
 
-    /** A one-way line (noreply=1): nobody waits for it, nothing is read back, never throws. */
+    /**
+     * A one-way line (noreply=1): nobody waits for it, nothing is read back, never throws. hello says noreply=1 too (audit 12-23): this end closes at once, an answer to hello would meet a closed
+     * connection, and the server gives a connection up at the first write that fails: with the line itself still unread.
+     */
     public void tell(final String verb, final Map<String, String> fields) {
         try {
             if (!gate.allow()) return;
@@ -171,7 +174,7 @@ public final class HookClient {
                     Transport.Conn c = open();
                     if (c == null) return Boolean.FALSE;
                     try {
-                        c.writeLine(Wire.encode(Frame.request(PROTO, seq.getAndIncrement(), "hello", Frame.kv("role", role, "ver", ver))));
+                        c.writeLine(Wire.encode(Frame.request(PROTO, seq.getAndIncrement(), "hello", Frame.kv("role", role, "ver", ver, "noreply", "1"))));
                         Map<String, String> m = new java.util.LinkedHashMap<String, String>();
                         if (fields != null) m.putAll(fields);
                         m.put("noreply", "1");

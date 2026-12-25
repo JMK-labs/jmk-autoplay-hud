@@ -183,10 +183,14 @@ public final class PhoneKey {
                 return;
             }
             boolean gsaTerminated = invokeBool(service, "isGSATerminated", true);
-            // Let stock handle voice-active KEYCODE_SEARCH (0x54); on stepofspec >= 31 stock
-            // never sends 0x10004, so delegating is safe. On stepofspec < 31 with GSA idle,
+            if (!gsaTerminated) {   // audit D-09: the assistant is open: the key is the stock's alone (0x54, and below stepofspec 31 its own 0x10004): ours came on top of it
+                clear();
+                orig.onKeyForService(action, flags, deviceId, keyCode, scanCode, metaState, repeatCount, isViewHandled);
+                return;
+            }
+            // On stepofspec >= 31 stock never sends 0x10004, so delegating is safe. On stepofspec < 31
             // skip stock so it does not emit an ungated raw 0x10004 on DOWN/UP.
-            if (!gsaTerminated || stepOfSpec() >= 31) {
+            if (stepOfSpec() >= 31) {
                 orig.onKeyForService(action, flags, deviceId, keyCode, scanCode, metaState, repeatCount, isViewHandled);
             }
             int res = step(orig, true, action, flags, nowNs());

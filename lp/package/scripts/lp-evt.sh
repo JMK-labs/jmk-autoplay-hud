@@ -20,8 +20,8 @@
 #       block; hb / cb = holds a replacement / control character. Numbers and classes only, never a character; report "hud text compare" with res= cap= rep= bad= n=; the lines themselves ride in the ring and the 제보 files)
 #   (0.3.19, only on SP2PE.* products: the stock cluster service's debug line "updateTPCrossroadName()::crossroadname is <text>" from the system buffer; read by the same one logcat child, never put in the ring, only its
 #       LENGTH is kept: compared with the last "Text: cross" length of the step (3 s); key xchk.<eq|short|long>.<difference>; report "hud cluster text check": "product=<ro.build.product>" and lines "res= d= n=")
-#   EVT out-sum proj=<cp|aa> frames=<n> dir=<n> hudpic=<n> text=<n> end=<n> rej=<n> late=<n> pass=<n> back=<n> fclr=<n> seq=<n> pid=<p>   (0.3.21; 0.8.4 adds back / fclr: the frame record of the cluster and the HUD, at each end and every 500 frames:
-#       key out.<proj>.<what> adds the number; report "hud out checks", lines "proj= what=<frames|dir|hudpic|text|end|rej|late|pass|back|fclr> n="; the "EVT out" / "out-c" / "out-end" lines are not counted, they ride in the ring)
+#   EVT out-sum proj=<cp|aa> frames=<n> dir=<n> hudpic=<n> text=<n> end=<n> rej=<n> late=<n> pass=<n> back=<n> fclr=<n> wait=<n> seq=<n> pid=<p>   (0.3.21; 0.8.4 adds back / fclr, 0.8.5 wait (Android Auto turns that waited for their distance): the frame record of the cluster and the HUD, at each end and every 500 frames:
+#       key out.<proj>.<what> adds the number; report "hud out checks", lines "proj= what=<frames|dir|hudpic|text|end|rej|late|pass|back|fclr|wait> n="; the "EVT out" / "out-c" / "out-end" lines are not counted, they ride in the ring)
 #   0.6.5: EVT aastep (why=) -> aastep.<why>; EVT aastep-sum (e2 e14 turn d opened held, gapd) -> aastep.<what> / aastep.gapd.<near|above|below>; report "aa primary step", lines "what= n=" / "gapd= n="
 #          EVT aafp (api u2 u3 gap) -> aafp.<N|L>.<tenth|whole|none>.<g20|g25|gx>; report "aa phone fingerprint", lines "api= unit= gap= n=" (numbers and fixed words only)
 #   Text: <turn|cross|dest|hud> chars=<n> utf16=<n> utf8=<n>                                (0.3.4: the length of a text handed to the cluster interface, written since 0.2.2 by TextLog (no seq / pid: the
@@ -88,21 +88,25 @@ evt_lstale() {   # evt_lstale <whole line>
     evt_mark "$1" lstale || return 0
     evt_add "lstale.cp" 1
 }
-# 0.3.22: the lane hold with a lead writes "cp lane: hold <held|replay|expire|drop> idx=<n> cur=<n> age=<ms>" (a log line, no seq): one count per day and word (lstale.<word>); replay = the kept
+# 0.3.22: the lane hold with a lead writes "cp lane: hold <held|replay|expire|drop|clear (0.8.5: the phone showed no lanes any more)> idx=<n> cur=<n> age=<ms>" (a log line, no seq): one count per day and word (lstale.<word>); replay = the kept
 # lane message of the next maneuver was drawn when its index came, expire = it never showed (the lead went by, a newer one, the guidance ended), drop = a lane of an older maneuver, held = kept
 evt_lhold() {   # evt_lhold <whole line>
     local r=${1#*cp lane: hold } w
     w=${r%% *}
-    case "$w" in held|replay|expire|drop) ;; *) return 0 ;; esac
+    case "$w" in held|replay|expire|drop|clear) ;; *) return 0 ;; esac
     evt_mark "$1" "lhold-$w" || return 0
     evt_add "lstale.$w" 1
 }
-# 0.8.3: CarPlay shadow recommended-lane verdict counter: "SLSH: path=<A|B> eng=<v1|v2> app=<token> b=<40|70|150|300> r=<exact|wide|narrow|part|miss|none|nocmp|nostock>"
+# 0.8.3: CarPlay shadow recommended-lane verdict counter: "SLSH: path=<A|B> eng=<v1|v2> app=<token> b=<40|70|150|300> r=<exact|wide|narrow|part|miss|none|nocmp|nostock>
+#   [u=<usable>;<usable we make grey>;<not usable>;<not usable we leave white>;<0|1 wrong>] [br=<branch>]" (next batch: u= only when the lanes are the same ones)
 # Zero location / road name. Key: slsh.<path>.<eng>.<app>.<b>.<r>, capped at 120 distinct keys/day.
+# next batch: two more counters per path, engine and app (no bucket: the report stays under twice its old size), each one file of several numbers:
+#   slsh+.s.<path>.<eng>.<app>: "<pictures counted lane by lane> <pictures wrong> <usable lanes> <of them we make grey> <not usable lanes> <of them we leave white>"
+#   slsh+.w.<path>.<eng>.<app>: "<branch>:<n>:<of them narrow> ...", at most 16 branches
 evt_slsh() {
-    local rest=${1#*SLSH: } w p= e= a= b= r= day f n=0
+    local rest=${1#*SLSH: } w p= e= a= b= r= u= br= day f n=0
     for w in $rest; do
-        case "$w" in path=*) p=${w#path=} ;; eng=*) e=${w#eng=} ;; app=*) a=${w#app=} ;; b=*) b=${w#b=} ;; r=*) r=${w#r=} ;; esac
+        case "$w" in path=*) p=${w#path=} ;; eng=*) e=${w#eng=} ;; app=*) a=${w#app=} ;; b=*) b=${w#b=} ;; r=*) r=${w#r=} ;; u=*) u=${w#u=} ;; br=*) br=${w#br=} ;; esac
     done
     case "$p" in A|B) ;; *) return 0 ;; esac
     case "$e" in v1|v2) ;; *) return 0 ;; esac
@@ -117,6 +121,64 @@ evt_slsh() {
         [ $n -lt 120 ] || return 0
     fi
     evt_add "slsh.$p.$e.$a.$b.$r" 1
+    evt_slsh_lanes "$EVT_DIR/$day/slsh+.s.$p.$e.$a" "$u"
+    evt_slsh_branch "$EVT_DIR/$day/slsh+.w.$p.$e.$a" "$br" "$r"
+}
+# next batch (6y.7): "SLanes: hold end=<passed|cap|turn|new|cleared|off|owner|nothread|err ..> ms= m=<start>-><least> got=<n> last=<clear|pic|->" (StockHold, one line a hold): one
+# count per end and kind of what waited, key slhold.<end>.<clear|pic|none>
+evt_slhold() {
+    local w e= l=none
+    for w in ${1#*SLanes: hold }; do case "$w" in end=*) e=${w#end=} ;; last=clear|last=pic) l=${w#last=} ;; esac; done
+    case "$e" in passed|cap|turn|new|cleared|off|owner|nothread|err) ;; *) return 0 ;; esac
+    evt_mark "$1" slhold || return 0
+    evt_add "slhold.$e.$l" 1
+}
+evt_slsh_lanes() {   # evt_slsh_lanes <file> <usable;grey;not usable;white;wrong>: the five numbers and one picture added to the file's six
+    local use ug un uw bad n1=0 n2=0 n3=0 n4=0 n5=0 n6=0 w
+    case "$2" in *[!0-9\;]*) return 0 ;; [0-9]\;[0-9]\;[0-9]\;[0-9]\;[01]) ;; *) return 0 ;; esac
+    w=$2; use=${w%%;*}; w=${w#*;}; ug=${w%%;*}; w=${w#*;}; un=${w%%;*}; w=${w#*;}; uw=${w%%;*}; bad=${w#*;}
+    [ -f "$1" ] && read -r n1 n2 n3 n4 n5 n6 < "$1"
+    case "$n1" in ''|*[!0-9]*) n1=0 ;; esac
+    case "$n1$n2$n3$n4$n5$n6" in *[!0-9]*) n1=0 ;; esac
+    [ -n "$n6" ] && [ "$n1" != 0 ] || { n1=0; n2=0; n3=0; n4=0; n5=0; n6=0; }   # an unreadable file starts again
+    echo "$((n1 + 1)) $((n2 + bad)) $((n3 + use)) $((n4 + ug)) $((n5 + un)) $((n6 + uw))" > "$1"
+}
+evt_slsh_branch() {   # evt_slsh_branch <file> <branch> <verdict>
+    local l= w o= n nw k=0 hit= add=0
+    evt_plain "$2" || return 0
+    [ "$3" = narrow ] && add=1
+    [ -f "$1" ] && IFS= read -r l < "$1"
+    while [ -n "$l" ]; do   # word by word, never "for w in $l": a broken file's * would be read as file names
+        w=${l%% *}; case "$l" in *" "*) l=${l#* } ;; *) l= ;; esac
+        slsh_item "$w" || continue
+        n=${w#*:}; nw=${n#*:}; n=${n%%:*}
+        if [ "${w%%:*}" = "$2" ]; then hit=1; n=$((n + 1)); nw=$((nw + add)); fi
+        o="$o${o:+ }${w%%:*}:$n:$nw"; k=$((k + 1))
+    done
+    if [ -z "$hit" ]; then [ $k -lt 16 ] || return 0; o="$o${o:+ }$2:1:$add"; fi
+    echo "$o" > "$1"
+}
+slsh_item() {   # <branch>:<n>:<narrow>, else 1
+    local n
+    case "$1" in *:*:*:*) return 1 ;; *:*:*) ;; *) return 1 ;; esac
+    evt_plain "${1%%:*}" || return 1
+    n=${1#*:}; case "${n%%:*}" in ''|*[!0-9]*) return 1 ;; esac
+    case "${n#*:}" in ''|*[!0-9]*) return 1 ;; esac
+    return 0
+}
+evt_slsh_more() {   # evt_slsh_more <day dir>: one line per path, engine and app: "path= eng= app= s=<six numbers, ;> w=<branch:n:narrow, ,>" (no b= / r=: the old reader passes over it)
+    local f k p e a s w x y
+    for f in "$1"/slsh+.w.* "$1"/slsh+.s.*; do
+        [ -f "$f" ] || continue
+        k=${f##*/slsh+.}; case "$k" in s.*) k=${k#s.}; [ -f "$1/slsh+.w.$k" ] && continue ;; *) k=${k#w.} ;; esac   # each path, engine and app once, with either file
+        p=${k%%.*}; a=${k#*.}; e=${a%%.*}; a=${a#*.}
+        s=; w=; x=
+        [ -f "$1/slsh+.w.$k" ] && IFS= read -r x < "$1/slsh+.w.$k"
+        while [ -n "$x" ]; do y=${x%% *}; case "$x" in *" "*) x=${x#* } ;; *) x= ;; esac; slsh_item "$y" && w="$w${w:+,}$y"; done
+        x=; [ -f "$1/slsh+.s.$k" ] && IFS= read -r x < "$1/slsh+.s.$k"
+        case "$x" in *[!0-9\ ]*|*" "*" "*" "*" "*" "*" "*) ;; [0-9]*" "[0-9]*" "[0-9]*" "[0-9]*" "[0-9]*" "[0-9]*) while [ -n "$x" ]; do s="$s${s:+;}${x%% *}"; case "$x" in *" "*) x=${x#* } ;; *) x= ;; esac; done ;; esac
+        [ -z "$s$w" ] || echo "path=$p eng=$e app=$a${s:+ s=$s}${w:+ w=$w}"
+    done
 }
 # evt_text <rest of a "Text: " line>: one flag file per (site, chars, utf16, utf8) and day, at most 80 per day (a replayed buffer sets the same flag again)
 evt_text() {
@@ -145,26 +207,32 @@ evt_text() {
 # The guidance-step file the JMK MAP menu reads: /data/nemesis/jmk-autoplay-hud/guide (v=1 state proj kind m exit t). Written whole through a temp file, read-only for the menu.
 GUIDE=$STORE/guide
 GUIDE_KINDS="left right straight uturn slight_left slight_right sharp_left sharp_right roundabout off_left off_right on_ramp keep_left keep_right change_hwy fork_left fork_right merge arrive ferry none"
-guide_write() {   # guide_write ended | guide_write guiding <cp|aa> <kind> <metres> <exit>
+GPID=; GSTART=
+guide_write() {   # guide_write ended | guide_write guiding <cp|aa> <kind> <metres> <exit> [<pid of the app that said it>]
     local tmp=$GUIDE.tmp now
+    # 6z.6: the app is written with its start time (read when the pid is a new one), so that guide_expire can tell that it died; the menu passes over keys it does not know
+    if [ -n "$6" ] && [ "$6" != "$GPID" ]; then GPID=$6; GSTART=; ! proc_start "$6" || GSTART=$PST; fi
     mkdir -p "$STORE" 2>/dev/null
     now=$(date +%s)
     if [ "$1" = guiding ]; then
-        { echo "v=1"; echo "state=guiding"; echo "proj=$2"; echo "kind=$3"; echo "m=$4"; echo "exit=$5"; echo "t=$now"; } > "$tmp" 2>/dev/null || return 1
+        { echo "v=1"; echo "state=guiding"; echo "proj=$2"; echo "kind=$3"; echo "m=$4"; echo "exit=$5"; echo "t=$now"; [ -z "$6" ] || [ -z "$GSTART" ] || echo "app=$6.$GSTART"; } > "$tmp" 2>/dev/null || return 1
     else
+        GPID=; GSTART=   # the next guidance looks its app up afresh: that pid may be another process's by then
         { echo "v=1"; echo "state=ended"; echo "t=$now"; } > "$tmp" 2>/dev/null || return 1
     fi
     chmod 0644 "$tmp" 2>/dev/null
     mv "$tmp" "$GUIDE"
 }
-# guide_expire: a file that says guiding and has not been written for 20 s (the apps beat every 5 s): the phone went quiet or the apps are gone, so it says ended
+# guide_expire: a file that says guiding: the app that said it is gone -> it says ended now (hud_ev, 6z.6); or it has not been written for 20 s (the apps beat every 5 s while the phone talks): the
+# phone went quiet, or a line was lost: the last limit, as before
 guide_expire() {
-    local l st= t=
+    local l st= t= a=
     [ -f "$GUIDE" ] || return 0
     while IFS= read -r l || [ -n "$l" ]; do
-        case "$l" in state=*) st=${l#state=} ;; t=*) t=${l#t=} ;; esac
+        case "$l" in state=*) st=${l#state=} ;; t=*) t=${l#t=} ;; app=*) a=${l#app=} ;; esac
     done < "$GUIDE"
     [ "$st" = guiding ] || return 0
+    case "$a" in ''|*[!0-9.]*) ;; *.*) if ev_on && ! proc_lives "${a%%.*}" "${a#*.}"; then guide_write ended; log "guide: the app that guided is gone (pid ${a%%.*})"; return 0; fi ;; esac
     case "$t" in ''|*[!0-9]*) guide_write ended; return 0 ;; esac
     [ $(( $(date +%s) - t )) -lt 20 ] || { guide_write ended; log "guide: expired"; }
 }
@@ -215,7 +283,7 @@ ring_line() {   # ring_line <one logcat line, -v time or -v brief>
     msg=${line#*"): "}
     [ "$msg" != "$line" ] || return 0
     case "$msg" in
-        "SLanes: "*) max=320 ;;   # 0.8.4 audit round2 #12: StockLanes diagnostic lines can reach ~260 B
+        "SLanes: "*|"EVT sl-sh "*) max=320 ;;   # 0.8.4 audit round2 #12: StockLanes diagnostic lines can reach ~260 B; next batch: the comparison's detail line too (an eight-lane one ~230 B)
         "EVT "*|"cp lanes:"*|"cp lane:"*|"Route:"*|"Guide end"*|"Text: "*|"Near: "*|"Bar: "*|"Turn: "*|"Word: "*|"TBT_CLEAR"*) ;;
         *) return 0 ;;
     esac
@@ -388,6 +456,7 @@ evt_line() {
     case "$1" in *JMKHUD*"Text: "*) evt_text "${1#*Text: }"; return 0 ;; esac
     case "$1" in *JMKHUD*"cp lane: cleared stale lanes of maneuver "*) evt_lstale "$1"; return 0 ;; esac   # 0.3.16: how often the stale lane clear ran (a log line, not an EVT line)
     case "$1" in *JMKHUD*"cp lane: hold "*) evt_lhold "$1"; return 0 ;; esac   # 0.3.22: the lane hold with a lead (a log line, not an EVT line)
+    case "$1" in *JMKHUD*"SLanes: hold end="*) evt_slhold "$1"; return 0 ;; esac   # next batch: how each lane hold ended
     case "$1" in *JMKHUD*"SLSH: "*) evt_slsh "$1"; return 0 ;; esac   # 0.8.3: CarPlay shadow recommended-lane verdict counter
     local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode= crd= rel= lane= pic= slot= got= tcap= thr= tcr= thb= tcb=
     case "$1" in
@@ -439,7 +508,7 @@ evt_line() {
                     case "$gx" in ''|*[!0-9]*) return 0 ;; esac
                     [ ${#gx} -le 2 ] || return 0
                     guide_time "$proj"   # 0.3.16: the seconds of guidance, per phone, from the time between two guiding lines
-                    guide_write guiding "$proj" "$gk" "$gm" "$gx" ;;
+                    guide_write guiding "$proj" "$gk" "$gm" "$gx" "$pid" ;;
             esac
             return 0 ;;
         desc)    # 0.3.9: the class of the phone's maneuver description (checked in the app, the text never leaves it), with the maneuver type and the angle step
@@ -506,7 +575,7 @@ evt_line() {
         outsum)   # 0.3.21 / 0.8.4: frames=<n> dir= hudpic= text= end= rej= late= pass= back= fclr=: each number added to out.<proj>.<what> (a number of 1..6 digits; 0 adds nothing)
             case "$proj" in cp|aa) ;; *) return 0 ;; esac
             for w in $rest; do
-                case "$w" in frames=*|dir=*|hudpic=*|text=*|end=*|rej=*|late=*|pass=*|back=*|fclr=*) ;; *) continue ;; esac
+                case "$w" in frames=*|dir=*|hudpic=*|text=*|end=*|rej=*|late=*|pass=*|back=*|fclr=*|wait=*) ;; *) continue ;; esac
                 n=${w#*=}
                 case "$n" in ''|*[!0-9]*) continue ;; esac
                 [ ${#n} -le 6 ] || continue
@@ -650,6 +719,8 @@ evt_lines() {
         elif [ "$2" = slsh ]; then
             sp_=${rest%%.*}; rest=${rest#*.}; se_=${rest%%.*}; rest=${rest#*.}; sa_=${rest%%.*}; rest=${rest#*.}; sb_=${rest%%.*}
             echo "path=$sp_ eng=$se_ app=$sa_ b=$sb_ r=${rest#*.} n=$n"
+        elif [ "$2" = slhold ]; then
+            echo "end=${rest%%.*} last=${rest#*.} n=$n"
         elif [ "$2" = lstale ]; then
             case "$rest" in cp) echo "proj=$rest n=$n" ;; *) echo "what=$rest n=$n" ;; esac   # 0.3.22: lstale.<held|replay|expire|drop> are the lane hold's counts
         elif [ "$2" = vals ]; then
@@ -683,6 +754,7 @@ evt_lines() {
             echo "app=$app proj=$proj n=$n"
         fi
     done
+    [ "$2" != slsh ] || evt_slsh_more "$1"
 }
 # the raw lane messages of the day as one line: raw_ok=<n> raw_bad=<n> bad_why=<the most frequent reason|-> layout=<the layout that matched most|->
 evt_raw_summary() {
@@ -707,7 +779,7 @@ evt_send() {
     [ -d "$box" ] || return 1
     case "$VER" in ''|*[!0-9.]*) return 1 ;; esac
     y=${day%????}; mm=${day#????}; dd=${mm#??}; mm=${mm%??}; d=$y-$mm-$dd
-    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; xcls) msg="hud cluster text ends" ;; out) msg="hud out checks" ;; aastep) msg="aa primary step" ;; aafp) msg="aa phone fingerprint" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; slsh) msg="hud slanes shadow" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
+    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; xcls) msg="hud cluster text ends" ;; out) msg="hud out checks" ;; aastep) msg="aa primary step" ;; aafp) msg="aa phone fingerprint" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; slsh) msg="hud slanes shadow" ;; slhold) msg="hud lane hold" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
     local _nl='
 ' _rem=$lines
     while [ -n "$_rem" ]; do
@@ -732,11 +804,12 @@ evt_flush() {
         day=${dd##*/}
         case "$day" in ''|*[!0-9]*|seen) continue ;; esac
         [ "$day" -lt "$today" ] || continue
-        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals textcmp xchk xcls out aastep aafp gdur lstale slsh; do
+        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals textcmp xchk xcls out aastep aafp gdur lstale slsh slhold; do
             if [ -f "$dd/.sent-$kind" ]; then
                 [ -f "$box/$ID-hud-$day-$kind.json" ] && continue
                 for f in "$dd"/$kind.*; do [ -f "$f" ] && rm -f "$f"; done
                 [ $kind != resub ] || for f in "$dd"/resubfirst.*; do [ -f "$f" ] && rm -f "$f"; done
+                [ $kind != slsh ] || for f in "$dd"/slsh+.*; do [ -f "$f" ] && rm -f "$f"; done
                 [ $kind != lanes ] || for f in "$dd"/raw.*; do [ -f "$f" ] && rm -f "$f"; done
                 rm -f "$dd/.sent-$kind"
                 continue

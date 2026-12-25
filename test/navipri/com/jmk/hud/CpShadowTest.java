@@ -43,6 +43,92 @@ public final class CpShadowTest {
         return f;
     }
 
+    /** the verdict part of a line (the lanes and the branch after it are checked in lanes()) */
+    static String verdict(String l) { int i = l.indexOf(" u="); if (i < 0) i = l.indexOf(" br="); return i < 0 ? l : l.substring(0, i); }
+
+    /** a frame as Lanes.patch leaves it: per lane the app's value 0 (grey), 1 (white), 2 (blue) */
+    static byte[] app(String values, int[]... ids) {
+        byte[] f = cpFrame(0, ids);
+        for (int k = 0; k < ids.length; k++) {
+            int c = values.charAt(k) == '0' ? 3 : values.charAt(k) - '0', st = 0;
+            for (int j = 0; j < ids[k].length; j++) st |= c << (2 * j);
+            f[3 + k] = (byte) st;
+        }
+        return f;
+    }
+
+    /** next batch: the white-only recommendation, the grey taken out, the lanes counted apart, the branch */
+    static void lanes(FakeEnv env) {
+        eq("appRec: blue lanes win", 0b0100, CpShadow.appRec(0b0100, 0b0110, 4));
+        eq("appRec: no blue, some grey: the white lanes", 0b0110, CpShadow.appRec(0, 0b0110, 4));
+        eq("appRec: every lane white: no recommendation", 0, CpShadow.appRec(0, 0b1111, 4));
+        // usable 1,2 (bits 0b0110) of 4; we pick lane 3 and make lanes 0 and 1 grey: usable grey 1, not usable 2, left white 0, wrong
+        eq("score: wrong = a recommended lane that is not usable", "2;1;2;0;1", CpShadow.score(4, 0b0110, 0b1000, 0b0011));
+        eq("score: a usable lane that is not the app's blue one is not wrong", "2;0;2;2;0", CpShadow.score(4, 0b0110, 0b0010, 0));
+        eq("score: no recommendation of ours is not wrong", "2;0;2;1;0", CpShadow.score(4, 0b0110, 0, 0b0001));
+        eq("score: a picked lane is not grey", "2;0;2;2;0", CpShadow.score(4, 0b0110, 0b0010, 0b0010));
+        String[][] w = { { "v2/ttc-far/turn", "ttc-far" }, { "v2/turn/cost-narrow", "cost-narrow" }, { "v2/turn-any/cost-all", "cost-all" }, { "v2/uturn", "all" }, { "v2/exit", "all" },
+                { "v2/elim/turn", "elim" }, { "v2/turn/elim-none", "elim-none" }, { "v2/fork-straight", "fork-straight" }, { "v2/ttc-before/uturn-none", "ttc-before" },
+                { "v2/pass-lock/v2/turn/cost-all", "pass-lock" }, { "v2/hyst-hold/v2/turn/cost-all", "hyst-hold" }, { "v2/turn-noside", "noside" }, { "v2/white-kind", "white-kind" },
+                { "dist-turn/turn/next-none", "dist-turn" }, { "turn-any/next-right-near", "next-right-near" }, { "far-straight/turn", "far-straight" }, { "cur-none", "cur-none" }, { null, "other" } };
+        for (String[] c : w) eq("branch " + c[0], c[1], CpShadow.branch(c[0]));
+
+        // the grey is the app's answer: our calculation gets the same picture whatever the app marks 0
+        String first = null;
+        long t = 100000L;
+        for (String v : new String[] { "0111", "0110", "1001", "0010", "2000", "0222", "0012" }) {
+            CpShadow.resetForTest();
+            env.now = t += 5000L;
+            int at = env.logs.size();
+            CpShadow.onCarPlayFrame(app(v, L, S, S, SR), "x06e80903", 2, 900, -1, -1, 50);
+            String d = env.logs.get(at + 2);
+            String picks = d.substring(d.indexOf(" arrows="), d.indexOf(" cp=")) + d.substring(d.indexOf(" v1="), d.indexOf(" r1=")) + d.substring(d.indexOf(" g="));
+            if (first == null) first = picks;
+            eq("the same answer of ours when the app sends " + v, first, picks);
+        }
+        // white-only: counted, against the white lanes; a right turn 900 m ahead: we take the right-hand straight lane (3), the app 1 and 2
+        CpShadow.resetForTest();
+        env.now = t += 5000L;
+        int at = env.logs.size();
+        CpShadow.onCarPlayFrame(app("0110", L, S, S, SR), "x06e80903", 2, 900, -1, -1, 50);
+        eq("white-only: v2 verdict, lanes, branch", "SLSH: path=A eng=v2 app=x06e80903 b=300 r=miss u=2;0;2;0;1 br=ttc-far", env.logs.get(at + 1));
+        eq("white-only: v1 makes no lane grey", "SLSH: path=A eng=v1 app=x06e80903 b=300 r=miss u=2;0;2;1;1 br=far-straight", env.logs.get(at));
+        eq("white-only: the Navi process gets the white lanes and the usable ones", "1;" + t + ";x06e80903;4;2;900;50;4;6;6", env.getProp(CpShadow.KEY_CPCUR));
+        CpShadow.resetForTest();
+        env.now = t += 5000L;
+        at = env.logs.size();
+        CpShadow.onCarPlayFrame(app("0112", L, S, S, SR), "x06e80903", 2, 900, -1, -1, 50);
+        eq("blue and white: right lane blue: exact, not wrong", "SLSH: path=A eng=v2 app=x06e80903 b=300 r=exact u=3;0;1;0;0 br=ttc-far", env.logs.get(at + 1));
+        at = env.logs.size();
+        env.now = t += 5000L;
+        CpShadow.resetForTest();
+        CpShadow.onCarPlayFrame(app("1111", L, S, S, SR), "x06e80903", 2, 900, -1, -1, 50);
+        eq("every lane white: nothing counted", at, env.logs.size());
+
+        // Path B: the stock's picture as the live calculation gets it; the usable lanes from the 10th field; without it (another build of the DiPO pack) no u=
+        CpShadow.onCarPlayFrame(app("0110", L, S, S, SR), "x06e80903", 2, 900, -1, -1, 50);
+        at = env.logs.size();
+        CpShadow.onStockFrameDuringCarPlay(cpFrame(0, L, S, S, SR), 890, 500, 1000, 300, 1000, 40, 70, 150);
+        eq("Path B counts the lanes", true, env.logs.get(at + 1).contains(" u=2;"));
+        CpShadow.resetForTest();
+        env.props.put(CpShadow.KEY_CPCUR, "1;" + t + ";x06e80903;4;2;900;50;4;6");
+        at = env.logs.size();
+        CpShadow.onStockFrameDuringCarPlay(cpFrame(0, L, S, S, SR), 890, 500, 1000, 300, 1000, 40, 70, 150);
+        eq("Path B without the usable lanes: a verdict and a branch only", false, env.logs.get(at + 1).contains(" u=") || !env.logs.get(at + 1).contains(" br="));
+        CpShadow.resetForTest();
+        env.props.put(CpShadow.KEY_CPCUR, "1;" + t + ";x06e80903;4;2;900;50;3;6;6");
+        at = env.logs.size();
+        CpShadow.onStockFrameDuringCarPlay(cpFrame(0, L, S, S, SR), 890, 500, 1000, 300, 1000, 40, 70, 150);
+        eq("Path B, another lane count: nocmp, no lanes counted", true, env.logs.get(at + 1).contains(" r=nocmp br="));
+
+        // an eight-lane detail line stays under the ring's limit for it (lp-evt.sh ring_line: 320)
+        CpShadow.resetForTest();
+        env.now = t += 5000L;
+        at = env.logs.size();
+        CpShadow.onCarPlayFrame(app("01101100", SR, SR, SR, SR, SR, SR, SR, SR), "x06e80903", 2, 45, 1, 300, 130);
+        for (int i = at; i < env.logs.size(); i++) eq("line " + i + " under 320", true, env.logs.get(i).length() < 320);
+    }
+
     static final int[] L = { 7 }, R = { 3 }, S = { 1 }, SR = { 16, 18 };
 
     public static void main(String[] a) {
@@ -78,10 +164,10 @@ public final class CpShadowTest {
         env.now = 7000L;
         CpShadow.onCarPlayFrame(cp4, "x51ada357", 2, 120, -1, -1, 50); // Naver Map right turn, blue on lane 3 only
         eq("ON Path A emits v1, v2, and EVT sl-sh", 3, env.logs.size());
-        eq("Path A v1 wide (picks SR+R vs Naver R)", "SLSH: path=A eng=v1 app=x51ada357 b=150 r=wide", env.logs.get(0));
-        eq("Path A v2 wide (picks SR+R vs Naver R)", "SLSH: path=A eng=v2 app=x51ada357 b=150 r=wide", env.logs.get(1));
+        eq("Path A v1 wide (picks SR+R vs Naver R)", "SLSH: path=A eng=v1 app=x51ada357 b=150 r=wide", verdict(env.logs.get(0)));
+        eq("Path A v2 wide (picks SR+R vs Naver R)", "SLSH: path=A eng=v2 app=x51ada357 b=150 r=wide", verdict(env.logs.get(1)));
         eq("Path A detail log contains EVT sl-sh without road name", true, env.logs.get(2).startsWith("EVT sl-sh path=A app=x51ada357 b=150 "));
-        eq("IPC cpcur written", true, env.getProp(CpShadow.KEY_CPCUR).startsWith("1;7000;x51ada357;4;2;120;50;4;8"));
+        eq("IPC cpcur written", true, env.getProp(CpShadow.KEY_CPCUR).equals("1;7000;x51ada357;4;2;120;50;4;8;15"));
 
         // Duplicate frame in same junction + same 150m bucket is deduplicated
         env.now = 7500L;
@@ -92,8 +178,8 @@ public final class CpShadowTest {
         byte[] stock4 = cpFrame(0, L, S, S, R);
         CpShadow.onStockFrameDuringCarPlay(stock4, 115, 500, 1000, 300, 1000, 40, 70, 150);
         eq("Path B emits v1, v2, and EVT sl-sh", 6, env.logs.size());
-        eq("Path B v1 exact match against Naver Map", "SLSH: path=B eng=v1 app=x51ada357 b=150 r=exact", env.logs.get(3));
-        eq("Path B v2 exact match against Naver Map", "SLSH: path=B eng=v2 app=x51ada357 b=150 r=exact", env.logs.get(4));
+        eq("Path B v1 exact match against Naver Map", "SLSH: path=B eng=v1 app=x51ada357 b=150 r=exact", verdict(env.logs.get(3)));
+        eq("Path B v2 exact match against Naver Map", "SLSH: path=B eng=v2 app=x51ada357 b=150 r=exact", verdict(env.logs.get(4)));
 
         // Path B with missing stock 0x17ef in next bucket (70m) -> nostock
         env.now = 8000L;
@@ -135,7 +221,7 @@ public final class CpShadowTest {
         byte[] sentinel = new byte[] { 1, 2, 3 };
         byte[] outGate = StockLanes.gate(null, sentinel, true);
         eq("StockLanes.gate during ROLE_CP returns exact gated reference untouched", true, outGate == sentinel);
-        eq("StockLanes.gate during ROLE_CP emitted Path B shadow verdict", "SLSH: path=B eng=v1 app=tmap b=70 r=exact", env.logs.get(beforeGate));
+        eq("StockLanes.gate during ROLE_CP emitted Path B shadow verdict", "SLSH: path=B eng=v1 app=tmap b=70 r=exact", verdict(env.logs.get(beforeGate)));
 
         // 6. End-to-end StockLanes.gate() during AA (ROLE_AA) with LaneEngineV2 ON + grey ON
         slProps.put(StockLanes.PROP_ON, "1");
@@ -160,6 +246,10 @@ public final class CpShadowTest {
         eq("AA v2 live output non-null", true, aaOut != null);
         eq("AA v2 live grey dims eliminated left lane 0 to grey(3)", 3, aaOut[3] & 3);
         eq("AA v2 live paints picked right lane 3 blue(2)", 2, aaOut[6] & 3);
+
+        env.props.put(CpShadow.PROP_ON, "1");
+        env.props.put(CpShadow.PROP_LOG, "1");
+        lanes(env);
 
         System.out.println("CpShadowTest: " + ok + " ok, " + bad + " bad");
         if (bad > 0) System.exit(1);

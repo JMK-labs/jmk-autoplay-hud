@@ -1,4 +1,7 @@
 # the classes this pack adds (the N lines of its delta): hud-ask odexcheck --ours
+Lcom/jmk/hud/Alive$AndroidEnv;
+Lcom/jmk/hud/Alive$Env;
+Lcom/jmk/hud/Alive;
 Lcom/jmk/hud/EndLog;
 Lcom/jmk/hud/Evt;
 Lcom/jmk/hud/EvtLine;

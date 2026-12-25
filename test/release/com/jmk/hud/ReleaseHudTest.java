@@ -215,6 +215,7 @@ public final class ReleaseHudTest {
         g.update(70, "A", 50);
         eq(m + "aa, a manager without the method: still cleared", true, REAL.clear());
         eq(m + "aa, a manager without the method: the three calls", "1/1", c.blanks + "/" + c.subs);
+        eq(m + "aa, a manager without the method: the no-picture call once (audit D-07)", 1, c.infos);
 
         // ---- CarPlay
         reset();
@@ -226,6 +227,7 @@ public final class ReleaseHudTest {
         eq(m + "cp: the same frame again is held", "1/1", u.Ak.lists + "/" + u.held);
         eq(m + "cp: Release clears", true, REAL.clear());
         eq(m + "cp: the three calls", "8,0,-1 1/1", u.Ak.lastInfo + " " + u.Ak.blanks + "/" + u.Ak.subs);
+        eq(m + "cp: each once, the no-picture call too (audit D-07)", 1, u.Ak.infos);
         eq(m + "cp: the frame record as the stock sendHudBlank leaves it (off: untouched)", w(on, "-1/0/null", "67/0/B"), u.mHudType + "/" + u.mHudNext + "/" + u.mHudRoad);
         u.update(67, "B", 200);
         eq(m + "cp: after the clear the same picture and distance goes out again (off: held)", w(on, "2/1", "1/2"), u.Ak.lists + "/" + u.held);

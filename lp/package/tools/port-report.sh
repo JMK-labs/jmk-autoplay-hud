@@ -27,3 +27,35 @@ port_send() {
     mv "$tmp" "$box/jmk-autoplay-hud-install-$2.json" 2>/dev/null && echo "$1 $2" >> "$rep"
     return 0
 }
+# ports_lock / ports_unlock (0.8.5, audit D M1): around every read-change-write of /data/nemesis/jmk-autoplay-hud.ports. NEMESIS 1.17.4 runs up to three steps at once: two that ended
+# together each wrote the file from what they had read, and one app's line was gone. The lock is a folder (mkdir says yes to one) with its owner's pid; it goes by one rename. An owner that is
+# dead (NEMESIS kills the other steps when one refuses): taken over by one, the maker of steal.<that pid> in it. Not to be had in 10 s: removed, tried once more, then without it (as before 0.8.5).
+ports_lock() {
+    local d=${PR_ROOT}/data/nemesis/jmk-autoplay-hud.ports.lock o m n=0 forced=
+    while :; do
+        mkdir "$d" 2>/dev/null && { echo $$ > "$d/pid"; return 0; }
+        o=; { read -r o < "$d/pid"; } 2>/dev/null
+        [ "$o" != $$ ] || return 0   # ours: a signal came while we held it
+        case "$o" in
+            ''|*[!0-9]*) ;;
+            *) if ! kill -0 "$o" 2>/dev/null && mkdir "$d/steal.$o" 2>/dev/null; then
+                   m=; { read -r m < "$d/pid"; } 2>/dev/null
+                   [ "$m" != "$o" ] || { echo $$ > "$d/pid"; rmdir "$d/steal.$o" 2>/dev/null; return 0; }
+                   rmdir "$d/steal.$o" 2>/dev/null
+               fi ;;
+        esac
+        n=$((n + 1))
+        if [ $n -gt $((10 * ${TICKS:-1})) ]; then
+            [ -z "$forced" ] || return 1
+            forced=1; n=0; mv "$d" "$d.$$" 2>/dev/null; rm -rf "$d.$$" 2>/dev/null; continue
+        fi
+        sleep ${TICK:-1}
+    done
+}
+ports_unlock() {
+    local d=${PR_ROOT}/data/nemesis/jmk-autoplay-hud.ports.lock o=
+    { read -r o < "$d/pid"; } 2>/dev/null
+    [ "$o" = $$ ] || return 0
+    mv "$d" "$d.$$" 2>/dev/null; rm -rf "$d.$$" 2>/dev/null
+    return 0
+}

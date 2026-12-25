@@ -16,7 +16,10 @@ import java.lang.reflect.Method;
  *                        boot = phone. The boot second (wall clock minus uptime, Env.bootSec) tells the boots apart: uptime starts again at every boot, so
  *                        a line left by the last boot would read as fresh while the new uptime passes it. Within
  *                        {@link #BOOT_SLACK_S} it is this boot; a wall-clock jump makes it "phone" until the writer's next line (<= 2.5 s), today's answer.
- * Each answer is kept {@link #CACHE_MS}: one property read and one small file read per second at most, on the caller's own thread, no binder.
+ *                        hud_ev (6z.6): the same process also says once WHO it is ({@link #NAVI_WHO}, "stock <pid> <start> <boot id>"): while that very process
+ *                        lives and the user's setting says stock, that is the answer, however long ago it was said; it is gone = phone at once. No such record (an older
+ *                        navigation patch, hud_ev=0) = the line above.
+ * Each answer is kept {@link #CACHE_MS}: one property read and two small file reads per second at most (while the stock is shown: its process looked up in /proc too), on the caller's own thread, no binder.
  * Nothing here ever throws into stock code; every Throwable gives "send" (today's behaviour).
  *
  * 0.7.1 the HUD switch (6w, hud-071 gate helper): where the hooks ask
@@ -36,6 +39,11 @@ public final class PhoneGate {
     public static final String PROP_USER_OFF = "persist.gen5w.hud.user.off";
     /** NaviPri.FILE (the stock navigation's own files folder) */
     public static final String NAVI_FILE = "/data/data/com.mnsoft.navi/files/jmk-navi-pri";
+    /** 6z.6: NaviPri.WHO_FILE */
+    public static final String NAVI_WHO = NAVI_FILE + ".who";
+    static final int WHO_MAX_BYTES = 96;
+    /** NaviPri.PROP_STOCK, PROP_STOCK_OFF (that class is not in the phone packs; EvTest compares) */
+    static final String PROP_PRI_STOCK = "persist.gen5w.hud.pri.stock", PROP_STOCK_OFF = "persist.gen5w.hud.stock.off";
     public static final long CACHE_MS = 1000L;
     public static final long NAVI_STALE_MS = 8000L;
     /** seconds two readings of the same boot's start may differ (both sides compute it from the wall clock at most 2.5 s apart) */
@@ -220,8 +228,11 @@ public final class PhoneGate {
         try {
             long now = env.nowMs();
             if (naviRead && now - naviAt >= 0 && now - naviAt < CACHE_MS) return naviVal;
-            boolean v = naviLine(env.readHead(NAVI_FILE, NAVI_MAX_BYTES), now, env.bootSec());
-            if (!naviRead || v != naviVal) env.log(v ? "PhoneGate: navi says stock (its guidance is shown; no phone guidance)" : "PhoneGate: navi says phone");
+            int who = Alive.on() ? naviWho(env.readHead(NAVI_WHO, WHO_MAX_BYTES)) : 0;
+            boolean v = who != 0 ? who > 0 : naviLine(env.readHead(NAVI_FILE, NAVI_MAX_BYTES), now, env.bootSec());
+            if (!naviRead || v != naviVal) {
+                env.log(v ? "PhoneGate: navi says stock (its guidance is shown; no phone guidance)" : who < 0 ? "PhoneGate: navi says phone (its process is gone or the setting changed)" : "PhoneGate: navi says phone");
+            }
             naviVal = v;
             naviRead = true;
             naviAt = now;
@@ -229,6 +240,14 @@ public final class PhoneGate {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    /** 6z.6: 1 = the stock navigation's process says stock and lives; -1 = it is gone, or the setting it said it under is taken back; 0 = no such record, or it cannot be told: the line decides */
+    private static int naviWho(String s) {
+        if (s == null || !s.startsWith("stock ")) return 0;
+        int st = Alive.same(s.substring(6).trim());
+        if (st == Alive.UNKNOWN) return 0;
+        return st == Alive.HERE && "1".equals(env.getProp(PROP_PRI_STOCK)) && !"1".equals(env.getProp(PROP_STOCK_OFF)) ? 1 : -1;
     }
 
     /** "stock <ms> b<boot second>" (one line, optional end of line) with 0 <= now - ms <= 8 s and the boot second within BOOT_SLACK_S of this boot's;

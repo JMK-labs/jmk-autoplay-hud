@@ -26,6 +26,13 @@ public final class AaBlankTest {
 
     /** a new guidance: Out and Release forgotten, the switches as P says, the shown maneuver at m metres on Android Auto */
     static void fresh(int m) {
+        MainOwner.env = new MainOwner.Env() {   // audit D-07: every clear allowed here (persist.gen5w.hud.owner.off=1); the owner's veto is ReleaseTest's
+            public String getProp(String key) { return MainOwner.PROP_OFF.equals(key) ? "1" : ""; }
+            public boolean setProp(String key, String value) { return true; }
+            public long nowMs() { return 0L; }
+            public int pid() { return 1; }
+        };
+        MainOwner.resetForTest();
         Out.reset();
         Trig.reset();
         Release.forget();

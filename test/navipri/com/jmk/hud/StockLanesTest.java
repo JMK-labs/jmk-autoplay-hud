@@ -31,7 +31,7 @@ public final class StockLanesTest {
         StockLanes.Hint hint = new StockLanes.Hint("aa", 0, Long.MAX_VALUE);
         boolean throwRole;
 
-        public String getProp(String key) { reads++; String v = props.get(key); return v == null ? "" : v; }
+        public String getProp(String key) { reads++; String v = props.get(key); return v == null ? key.equals(StockLanes.PROP_PAINT_OFF) ? paintOff : "" : v; }
 
         public int role() {
             if (throwRole) throw new RuntimeException("role");
@@ -502,6 +502,9 @@ public final class StockLanesTest {
         StockLanes.keep(stock);
         return StockLanes.gate(new Object(), gated, proj);
     }
+
+    /** hud_slpaint: the older tests are what 0 (0.8.4) must still do; the end of main has the shipped state */
+    static String paintOff = "1";
 
     public static void main(String[] args) throws Exception {
         Fake f = new Fake();

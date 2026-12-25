@@ -15,10 +15,17 @@ public final class SpeedWindowTest {
         final Map<String, String> p = new HashMap<String, String>();
         volatile int v = -1;
         volatile int reads;
+        /** A read waits for this: the first answer is taken before the sampler thread, which that very call starts, can have read (on a busy machine it had: 12-23). */
+        volatile java.util.concurrent.CountDownLatch hold;
 
         public String prop(String k) { String s = p.get(k); return s == null ? "" : s; }
 
-        public int speed() { reads++; return v; }
+        public int speed() {
+            java.util.concurrent.CountDownLatch h = hold;
+            if (h != null) try { h.await(); } catch (InterruptedException e) { }
+            reads++;
+            return v;
+        }
     }
 
     static void settle() { try { Thread.sleep(250); } catch (InterruptedException e) { } }
@@ -73,7 +80,11 @@ public final class SpeedWindowTest {
         f.p.put("persist.gen5w.hud.ar.speed", "1");
         f.v = 50;
         SpeedWindow.clock += 4000;
+        f.hold = new java.util.concurrent.CountDownLatch(1);
         int first = SpeedWindow.general();
+        settle();
+        eq("general: still no reading: the fixed 400 again", 400, SpeedWindow.general());
+        f.hold.countDown();
         eq("general: the first call of the speed mode, no reading yet: the fixed 400", 400, first);
         waitFor(f, 1);
         eq("the sampler read the speed", 1, f.reads >= 1 ? 1 : 0);

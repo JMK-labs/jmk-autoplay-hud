@@ -21,7 +21,25 @@ public final class ReleaseTest {
     static boolean laneOn, clearOk = true;
     static int laneClears;
 
+
+    /** audit D-07: MainOwner as the car has it (on), or bypassed (off: persist.gen5w.hud.owner.off=1, every clear allowed) */
+    static final java.util.HashMap<String, String> OWN = new java.util.HashMap<String, String>();
+
+    static void owner(boolean on) {
+        OWN.clear();
+        if (!on) OWN.put(MainOwner.PROP_OFF, "1");
+        MainOwner.env = new MainOwner.Env() {
+            public String getProp(String key) { String v = OWN.get(key); return v == null ? "" : v; }
+            public boolean setProp(String key, String value) { OWN.put(key, value); return true; }
+            public long nowMs() { return 100000L; }
+            public int pid() { return 4242; }
+        };
+        MainOwner.sink = new StringBuilder();
+        MainOwner.resetForTest();
+    }
+
     static void setup(String r) {
+        owner(false);
         Trig.reset();
         Release.forget();
         Release.noTicker = true;
@@ -227,6 +245,24 @@ public final class ReleaseTest {
         Trig.update("aa", "left", small, 1, -1, 0);
         ticks(1, need);
         check("phone side on again: released once as before", clears == 1);
+
+        // audit D-07: the cluster is another owner's: nothing cleared, one line; ours: as before. Both rules' projections
+        for (String pj : new String[] { "aa", "cp" }) {
+            int role = "cp".equals(pj) ? MainOwner.ROLE_CP : MainOwner.ROLE_AA, other = "cp".equals(pj) ? MainOwner.ROLE_AA : MainOwner.ROLE_CP;
+            for (int k = 0; k < 3; k++) {
+                setup(R_ON);
+                owner(true);
+                if (k < 2) MainOwner.commitSent(role);
+                if (k == 1) OWN.put(MainOwner.PROP_MAIN, MainOwner.format(other, 4300, 1L, 100000L, true));
+                kmh = 36;
+                laneOn = true;
+                Trig.update(pj, "left", small, 1, -1, 0);
+                ticks(1, need + 3);
+                check(pj + (k == 0 ? ": our picture is up: released once" : k == 1 ? ": the other side has it: nothing cleared, no EVT, no lanes" : ": we drew nothing: nothing cleared"),
+                    k == 0 ? clears == 1 : clears == 0 && laneClears == 0 && Release.sink.indexOf("EVT release") < 0
+                        && count(Release.sink.toString(), "Release: the cluster is not this side's (MainOwner): no clear") == 1);
+            }
+        }
 
         System.out.println("release: " + ok + " ok, " + bad_() + " bad");
         if (bad != 0) System.exit(1);
