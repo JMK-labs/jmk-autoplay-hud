@@ -537,7 +537,7 @@ public final class StockLanesTest {
         for (int i = 0; i < 81; i++) if (i < 3 || i > 6) rest &= w[i] == st[i];
         eq("on: every other byte the same", true, rest);
         eq("on: the stock array untouched", true, java.util.Arrays.equals(keep, st));
-        eq("on: one line", "SLanes: stock lanes white n=4 st=1,2,9,1 -> 1,1,5,1 cur=none far=0/0m next=none gap=? dist=- cand=- pick=- why=off n=1", f.lines.get(f.lines.size() - 1));
+        eq("on: one line", "SLanes: stock lanes white n=4 st=1,2,9,1 -> 1,1,5,1 cur=none far=0/0m next=none gap=? dist=- cand=- pick=- why=off unk=2:0 n=1", f.lines.get(f.lines.size() - 1));
         // the gate let it through or answered its own clear: as it came
         same("on: the gate's pass (the same array) stays", st, pass(f, st, st, true));
         same("on: the gate's clear stays", clear, pass(f, st, clear, true));

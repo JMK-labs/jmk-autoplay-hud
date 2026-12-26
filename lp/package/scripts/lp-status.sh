@@ -221,16 +221,105 @@ checked_out() {   # checked_out <names>: CK_LEFT = the names without those whose
         CK_LEFT=${CK_LEFT:+$CK_LEFT }$n
     done
 }
+canary_line() { local n rest; [ -f "$STORE/ports-pass" ] || return 1; while read -r n rest; do [ "${n%.odex}" = "$1" ] && return 0; done < "$STORE/ports-pass"; return 1; }   # this car's canary sent it back
 sent_back() {   # sent_back <App>: 0 = stock on purpose although there is a build of ours: a canary's pass line, or it is of the bridge and the bridge is closed for this set (PhoneProjection: or it was built here before)
-    local n rest set= bo=
+    local set= bo=
     [ "$1" != PhoneProjection ] || [ ! -f "$PORTS_DIR/$1" ] || return 0   # this car had a build of ours for it (its record), so there is one: a server's switch took it out
-    if [ -f "$STORE/ports-pass" ]; then while read -r n rest; do [ "${n%.odex}" = "$1" ] && return 0; done < "$STORE/ports-pass"; fi
+    ! canary_line "$1" || return 0
     case "$1" in HKMC_DiPO|Iap2ServerApp|PhoneProjection) ;; *) return 1 ;; esac
     [ -f "$PKG/tools/p/set" ] && read -r set < "$PKG/tools/p/set" 2>/dev/null
     [ -f "$STORE/bridge-off" ] && read -r bo < "$STORE/bridge-off" 2>/dev/null
     case "$bo" in "set=$set "?*) return 0 ;; esac
     return 1
 }
+# lp_left (12-25, PROCESS-FLOWS 6z.9): what NEMESIS left as the stock file. Up to 1.17.4 it mounted a copy of the stock file when every step had passed it through (10) and kept its row: such a target read
+# "mounted", and everything below judges it so (stock_apps=, stale, no-answer, the half bridge). 1.18.0 mounts nothing for it and keeps no row (livepatch.c build_target, lp_commit), and does not mount the
+# copies an older NEMESIS left either (lp_boot_apply): "none" and "unmounted", which read here as a mount that failed. Told by facts, never by NEMESIS's version, and said to the rest of this file as "mounted":
+#   waits   swap.wait names the target with this boot's id, or swap.job names it (a job between its commit and its swap): the change comes with the restart, until then the system shows what it showed (1.18.0
+#           lists the new row at once, 1.17.4 what is mounted). LP_WAITS: every target of ours that waits, one that is up with an older output too. It is neither repaired nor judged: no count ends for it, no
+#           port is reported as mounted, the firmware is not written down as good
+#   copy    unmounted, its row's output is the row's stock file, and that is the file there now
+#   ours    no row, the file is there, and our own record says why: STORE/no-answer/<App>, .ports: 10 for this very file, or a canary's pass line with the md5 of this very file
+#   weaker  no row; a canary's pass line that holds another word (an app's holds the md5 of its code: canary_code asks for it, only when nothing else has an answer); the bridge is closed or PhoneProjection was built here before (sent_back), or only NEMESIS's note livepatch/cache/pass/<md5 of the file>.<key>. Enough for an app that Wireless AutoPlay's
+#           profile leaves out; one it still names is to be built, so there it is asked about like the others, and neither stale nor waiting for an answer it is what it was: failed
+# Not in the boot the install ran in: there everything waits for the restart. LP_LEFT: the apps and libraries read so; LP_NOTED: those of the weaker kind
+LP_PASS=$R/data/nemesis/livepatch/cache/pass; LP_WAIT=$R/data/nemesis/livepatch/swap.wait; LP_JOB=$R/data/nemesis/livepatch/swap.job; LP_SAFEB=$R/data/nemesis/livepatch/safeboot
+LP_LEFT=; LP_NOTED=; LP_WAITS=
+lp_safe() {   # NEMESIS is in safe mode: `livepatch status` says only the one that was switched on; 1.18.0 writes "<boot id> <2|3>" for the one it takes by itself, for that boot (Android did not start, or restarted again and again)
+    local b w id
+    case "$LPST" in *safe=1*) return 0 ;; esac
+    [ -f "$LP_SAFEB" ] || return 1
+    { read -r id < "$R/proc/sys/kernel/random/boot_id"; read -r b w < "$LP_SAFEB"; } 2>/dev/null
+    [ -n "$id" ] && [ "$b" = "$id" ] || return 1
+    case "$w" in 2|3) return 0 ;; esac
+    return 1
+}
+lp_waits() {   # lp_waits <target>
+    local b t id
+    # swap.job has no boot id; the boot takes it away, so with the wrapper on it is this boot's
+    case "$LP_HEAD" in *wrapper=1*) if [ -f "$LP_JOB" ]; then while IFS='	' read -r t b || [ -n "$t" ]; do [ "$t" = "$1" ] && return 0; done < "$LP_JOB"; fi ;; esac
+    [ -f "$LP_WAIT" ] || return 1
+    { read -r id < "$R/proc/sys/kernel/random/boot_id"; } 2>/dev/null; [ -n "$id" ] || return 1
+    while read -r b t || [ -n "$b" ]; do [ "$b" = "$id" ] && [ "$t" = "$1" ] && return 0; done < "$LP_WAIT"
+    return 1
+}
+canary_code() {   # canary_code <App>: 0 = a canary's pass line of this app holds the md5 of the code in the file there now, or the code could not be read; 1 = there is no such line. A VM (tools/codesum.jar, at most 20 s)
+    # Its ANDROID_DATA is a folder of its own, made for the run and removed after it: this service has the one of whoever started NEMESIS's watchdog (init: /data; the Manager, adb, another package's program: any, or none),
+    # and KitKat's app_process dies without a dalvik-cache it can write; a cache folder is not shared with a program that may have a file of it mapped
+    local n i rest f=$STORE/canary.code d=$STORE/canary.var pid k=0 l= rc
+    canary_line "$1" || return 1
+    rm -rf "${d:?}"; mkdir -p "$d/dalvik-cache" 2>/dev/null
+    ANDROID_DATA=$d CLASSPATH=$PKG/tools/codesum.jar app_process /system/bin jmkhud.CodeSum "$R/system/app/$1.odex" > "$f" 2>/dev/null </dev/null &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null && [ $k -lt 20 ]; do sleep 1; k=$((k + 1)); done
+    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rc=$?
+    read -r l < "$f" 2>/dev/null; rm -f "$f"; rm -rf "${d:?}"; l=${l#"$1.code="}
+    is_hex "$l" 32 || { log "boot: the code of $1 could not be read (exit $rc after $k s): its canary line stands"; return 0; }
+    while read -r n i rest; do [ "${n%.odex}" = "$1" ] && [ "$i" = "$l" ] && { log "boot: $1 is the stock file and not a failed mount (this car's canary, by its code)"; return 0; }; done < "$STORE/ports-pass"
+    log "boot: the canary line of $1 is of another file (its code now $l)"
+    return 1
+}
+lp_left() {
+    local t a ts w m x n i row add= nl='
+'
+    LP_LEFT=; LP_NOTED=; LP_WAITS=
+    for t in $FW_TARGETS; do lp_waits "$t" && { a=${t##*/}; LP_WAITS="$LP_WAITS ${a%.odex}"; }; done
+    [ -z "$LP_WAITS" ] || log "boot: a change of$LP_WAITS waits for the restart: neither repaired nor judged"
+    [ -n "$LPST" ] && ! first_boot_after_install || return 0
+    for t in $FW_TARGETS; do
+        ts=$(target_state "$t"); [ "$ts" != mounted ] && [ -f "$R$t" ] || continue
+        a=${t##*/}; a=${a%.odex}; w=
+        if waiting "$a"; then w="its change comes with the restart"
+        elif [ "$ts" = unmounted ]; then
+            [ -n "$FW_ROWS" ] || fw_table || continue
+            row=${FW_ROWS#*"|$t|"}; [ "$row" != "$FW_ROWS" ] || continue
+            x=${row%%"|"*}; row=${row#*"|"}
+            [ "$x" = "${row%%"|"*}" ] && [ "$(md5_of "$R$t")" = "$x" ] && w="a copy of the stock file that NEMESIS does not mount any more"
+        else
+            case "$t" in *.odex) ;; *) continue ;; esac   # no row for a library: nothing below asks for one
+            if [ -f "$STORE/no-answer/$a" ]; then w="no answer at the install"
+            else
+                m=$(md5_of "$R$t"); [ ${#m} = 32 ] || continue
+                PA=$a
+                if port_line && port_none; then case " $PL " in *" $m - "*) w="its step let it through" ;; esac; fi
+                [ -n "$w" ] || ! canary_line "$a" || while read -r n i x; do [ "${n%.odex}" = "$a" ] && [ "$i" = "$m" ] && w="this car's canary"; done < "$STORE/ports-pass"
+                if [ -z "$w" ]; then
+                    if canary_line "$a"; then w="a canary's line"
+                    elif sent_back "$a"; then w="its bridge is closed, or a switch took it out"
+                    else for x in "$LP_PASS/$m".*; do [ ! -f "$x" ] || { w="NEMESIS's note only"; break; }; done; fi
+                    [ -z "$w" ] || LP_NOTED="$LP_NOTED $a"
+                fi
+            fi
+        fi
+        [ -n "$w" ] || continue
+        LP_LEFT="$LP_LEFT $a"; add="$add$t mounted$nl"
+        log "boot: ${t##*/} is the stock file and not a failed mount ($w)"
+    done
+    [ -z "$add" ] || LPST=$add$LPST
+    return 0
+}
+waiting() { case " $LP_WAITS " in *" $1 "*) return 0 ;; esac; return 1; }
+was_left() { case " $LP_LEFT " in *" $1 "*) return 0 ;; esac; return 1; }
 port_detail() {   # the report detail of the line in PL (RCW = the rc word, SW = the switch word), with the boot words
     local pv=
     set -- $PL
@@ -260,7 +349,7 @@ port_mounted() {
 ports_check() {
     local out rc names n k=0 s0= n0= set=
     out=$(boot_ask ports); rc=$?
-    [ $rc -ne 0 ] || rm -f "$STORE/ports-off" 2>/dev/null   # nothing that is up is switched off: the count goes (no answer keeps it)
+    [ $rc -ne 0 ] || [ -n "$LP_WAITS" ] || rm -f "$STORE/ports-off" 2>/dev/null   # nothing that is up is switched off: the count goes (no answer keeps it, nor a change that waits for the restart)
     [ $rc -eq 13 ] || return 0
     names=; for n in $out; do case "$n" in ports=off:*) names=${n#ports=off:} ;; esac; done
     log "boot: a mounted port is switched off by the server ($names)"
@@ -326,7 +415,7 @@ nport_off_check() {
 # so HudAsk (seeing STORE/bridge-off) closes the bridge atomically for all 3 apps. Capped once per key in STORE/bridge-half.
 row_kind() {   # row_kind <App>: ours | stock | none, from NEMESIS's table (fw_table read it): the output's md5 against the stock's
     local row=${FW_ROWS#*"|/system/app/$1.odex|"} s
-    [ "$row" != "$FW_ROWS" ] || { echo none; return 0; }
+    [ "$row" != "$FW_ROWS" ] || { if was_left "$1"; then echo stock; else echo none; fi; return 0; }   # (1.18.0 has no row for what it left stock)
     s=${row%%"|"*}; row=${row#*"|"}
     if [ "$s" = "${row%%"|"*}" ]; then echo stock; else echo ours; fi
 }
@@ -743,7 +832,9 @@ repair_mark_sweep() {
 # a boot finds it no longer stale (stale_fixed: hud-step stale answered 0, never on no answer) or with the whole folder at a real uninstall; an update keeps it.
 STALE_MAX=2; [ -z "$R" ] || STALE_MAX=${JMK_STALE_MAX:-2}   # the Mac tests of the repair's own mechanics raise it (a sandbox root only)
 stale_repair() {
-    local k=0 b n0=; b=$(boot_token)
+    local k=0 b n n0=; b=$(boot_token)
+    for n in $1 ""; do [ -z "$n" ] || waiting "$n" || break; done   # 12-25: all of them are built already and wait for the restart (a repair by the Manager; an AutoPlay that does not know the list): no second one
+    [ -n "$n" ] || { log "boot: $1 waits for the restart: no repair is asked"; return 0; }
     [ -f "$STORE/stale-asked" ] && { read -r k n0 < "$STORE/stale-asked"; case "$k" in ''|*[!0-9]*) k=0; n0= ;; esac; }
     [ "$n0" = "$1" ] || k=0   # other names: a new count
     if [ "$k" -ge "$STALE_MAX" ]; then
@@ -937,7 +1028,7 @@ fw_try() {   # 0 = this path has the car (it ran, or it waits: FW_PEND=1); 1 = c
     return 0
 }
 decide() {
-    local prof rc a l apps libs miss= unm= t k st ts phr naw=
+    local prof rc a l apps libs miss= unm= t k st ts phr naw= noted=
     NO_ANSWER=; LIB_DOWN=; STOCK_APPS=
     STATE=; REASON=; PROFILE=; PATCHED=; KNOBS=; LP_HEAD=; TARGETS=; TOGGLE=no; REPAIR_WAIT=
     NAVI_PRI=no; STOCKOFF=no; SLANES=no
@@ -951,8 +1042,10 @@ decide() {
     LP_HEAD=${LP_HEAD:0:80}
     # 0.6.4: NEMESIS's own safe mode (livepatch/safe, or a boot loop) shows the stock files on purpose: not a failure of ours. Its own state word "safe"
     # (the menu: not "설치 실패"), no boot-failed report; the next boot without safe mode judges as always (active again when the targets are mounted).
-    case "$LPST" in *safe=1*) SAFE=1; STATE=safe; REASON="NEMESIS LivePatch safe mode is on: the stock files are shown"; return 0 ;; esac
+    # (12-25: and 1.18.0's livepatch/safeboot: lp_safe)
+    ! lp_safe || { SAFE=1; STATE=safe; REASON="NEMESIS LivePatch safe mode is on: the stock files are shown"; return 0; }
     SAFE=0
+    FW_ROWS=; lp_left
     boot_all
     prof=$(lp_profile); rc=$?
     PROFILE=$(pv profile "$prof")
@@ -981,9 +1074,9 @@ decide() {
     IFS=,; set -- $apps; IFS=" 	
 "
     for a in "$@"; do
-        ts=$(target_state "/system/app/$a.odex"); TARGETS="$TARGETS $a=$ts"
+        ts=$(target_state "/system/app/$a.odex"); if was_left "$a"; then TARGETS="$TARGETS $a=stock"; else TARGETS="$TARGETS $a=$ts"; fi
         case "$ts" in
-            mounted) PATCHED="$PATCHED,$(tag_of "$a")"; PA=$a; if port_line && port_none; then STOCK_APPS=${STOCK_APPS:+$STOCK_APPS,}$a; else port_mounted; fi ;;
+            mounted) case " $LP_NOTED " in *" $a "*) noted="$noted $a" ;; esac; PATCHED="$PATCHED,$(tag_of "$a")"; PA=$a; if port_line && port_none; then STOCK_APPS=${STOCK_APPS:+$STOCK_APPS,}$a; elif ! was_left "$a" && ! waiting "$a"; then port_mounted; fi ;;
             unmounted) unm="$unm $a" ;;
             *) miss="$miss $a" ;;
         esac
@@ -1034,6 +1127,18 @@ decide() {
     if na_names; then
         case $rc in 0|12) naw=1; [ $rc = 0 ] || for a in $st_names; do case " $NA " in *" $a "*) ;; *) naw= ;; esac; done; [ -z "$naw" ] || rc=0 ;; esac
     else rm -f "$STORE/na-asked" 2>/dev/null; fi
+    # 12-25: named by the profile, stock for none of the strong reasons, and neither stale nor waiting for an answer: nobody knows why, as before. (A canary's line of this very code is a strong one: asked for here)
+    if [ -n "$noted" ] && [ $rc -ne 12 ] && [ -z "$naw" ]; then t=; for a in $noted; do canary_code "$a" || t="$t $a"; done; noted=$t; fi
+    if [ -n "$noted" ] && [ $rc -ne 12 ] && [ -z "$naw" ]; then
+        STATE=failed; REASON="not mounted after the reboot:$noted"
+        [ "$DECIDE_REPAIR" = 1 ] && { ports_check; nport_off_check; bridge_half_check; }
+        return 0
+    fi
+    # 12-25: the mount this boot already judged stale was built again and waits for the restart: hud-ask does not judge it now, so what was said stays until then
+    if [ $rc -eq 0 ] && [ -n "$LP_WAITS" ] && [ "$(cat "$STORE/repair-boot" 2>/dev/null)" = "$(boot_token)" ] && [ "$(mark_field "$STATUS" state)" = failed ]; then
+        t=$(mark_field "$STATUS" reason)
+        case "$t" in "mounted result is stale: "*) STATE=failed; REASON=$t; ports_check; return 0 ;; esac
+    fi
     if [ $rc -eq 12 ]; then
         if [ "$st_bpopen" = 1 ]; then
             # Audit round2 #6: ONLY hud_bpopen-newly-stale bridge apps keep the already-mounted HUD active
@@ -1057,7 +1162,7 @@ decide() {
     [ $phr -eq 0 ] && TOGGLE=ok
     navi_pri_cap "$apps" $phr
     slanes_cap "$apps"
-    [ "$DECIDE_REPAIR" = 1 ] && [ $rc -eq 0 ] && [ -z "$naw" ] && stale_fixed   # 0.6.7 (review): only a real "not stale" ends the count; no answer (1: hud-ask timed out, a signal) keeps it
+    [ "$DECIDE_REPAIR" = 1 ] && [ $rc -eq 0 ] && [ -z "$naw" ] && [ -z "$LP_WAITS" ] && stale_fixed   # 0.6.7 (review): only a real "not stale" ends the count; no answer (1: hud-ask timed out, a signal) keeps it, and a change that waits for the restart (12-25)
     # audit D-05: the apps are up, a library of ours is not: a firmware update that changed only that library is one too (the add-on stays active; without this the new firmware became the good one)
     if [ -n "$LIB_DOWN" ] && ! first_boot_after_install; then
         REASON="LivePatch took these down at boot:$LIB_DOWN"; log "boot: $REASON"

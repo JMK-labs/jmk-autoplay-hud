@@ -119,6 +119,8 @@ final class StockHold {
         final long turn;
         /** metres from this turn to the phone's next (-1 unknown), and to the stock's own lane section (-1 unknown) */
         final int gap, lanes;
+        /** when the stock said {@code lanes} */
+        final long said;
 
         /** the same moment with the hold's hint, when the phone's is lost */
         Now(Now n, StockLanes.Hint h) {
@@ -128,6 +130,7 @@ final class StockHold {
             turn = n.turn;
             gap = n.gap;
             lanes = n.lanes;
+            said = n.said;
             this.h = h;
         }
 
@@ -140,6 +143,7 @@ final class StockHold {
             turn = turnOf(StockLanes.env.getProp(SlanesNext.KEY_TURN), ms);
             gap = h == null ? -1 : StockLanes.gap(null, StockLanes.fresh(StockLanes.env.next()), h.bd);
             lanes = StockLanes.sectionMetres(ms);
+            said = StockLanes.sectionSaid();
         }
 
         /** a stock picture may be made and go out now */
@@ -194,6 +198,11 @@ final class StockHold {
     private static Object lastCluster;
     private static byte[] shownOut;
     private static int shownM, shownSec, nearM;
+    /** 1.0.1 (hud_slagain): the metres to the turn when the stock sent the picture, what it says now (StockLanes.rank); blind: painted white after a turn because its junction is not known */
+    private static int cameM, shownRank;
+    /** when the metres in shownSec were said, or the picture came */
+    private static long secAt;
+    private static boolean blind;
     /** a turn that ended nearer than this was passed; one that ended farther away was replaced (another route) */
     static final int PASS_M = 50;
     /** a turn that had its hold and ran into the cap (or could not be held): not held again */
@@ -270,9 +279,18 @@ final class StockHold {
             return n.slot == THEIRS ? null : make(last, n, shows(end), call);
         }
         if (lane && n.mine() && begin(clu, f, n)) return null;
-        byte[] r = StockLanes.answer(on, false, gated, proj, f);
+        int prevCame = -1;
+        if (lane && !clear && n.mine() && n.lanes < 0 && StockLanes.looksAgain()) {
+            synchronized (LOCK) {
+                if (shownRaw != null && n.turn != 0 && n.turn == shownTurn && cameM > 0 && Arrays.equals(f, shownRaw)
+                        && !(shownSec >= 0 && shownM > 0 && shownSec - (shownM - n.h.bd) < 0)) {
+                    prevCame = cameM;
+                }
+            }
+        }
+        byte[] r = StockLanes.answer(on, false, gated, proj, f, prevCame);
         if (r == null && clear && n.slot == NOBODY && StockLanes.isShown()) return clear(call);   // our picture is up and nobody owns the slot: the stock's clear takes it away
-        return lane ? shown(r, f, n, call) : r;   // (a frame of the stock's own: theirs() has been here)
+        return lane ? (prevCame > 0 ? shown(r, f, n, call, n.lanes, prevCame, false) : shown(r, f, n, call)) : r;   // (a frame of the stock's own: theirs() has been here)
     }
 
     /**
@@ -410,12 +428,14 @@ final class StockHold {
      * 0.8.5 (hud_slpaint; needs the hold's own switch: the turn's number is only told then): the stock sends a junction's picture once, coloured for the phone's turn of that moment. When that turn
      * is over and the picture is still up, it is painted once more for the turn now. Where its junction is, is known from the moment it came: its lane section shownSec metres ahead, the turn
      * shownM: after the turn the section is shownSec - shownM ahead. Not ahead any more: the passed junction's own picture, the stock takes it away. Unknown: white, not the passed turn's lanes.
+     * 1.0.1 (hud_slagain, GitHub 79): on the way to the turn too: what was said when the picture came, often 300 m before, is judged again with the metres of now ({@link #nearer}).
      * One look every {@link #STEP_MS} on NaviBar's thread, only while a picture of ours is up and Android Auto owns the slot; nothing keeps the car awake (a handler message).
      */
     private static void watch(Watch w) {
         try {
             Now n = new Now(StockLanes.on());
             boolean told = n.h != null && StockLanes.told(n.h);
+            Nearer near = told ? nearer(w, n) : null;
             Object clu;
             byte[] last, before;
             int section;
@@ -428,32 +448,116 @@ final class StockHold {
                 if (dead || shownRaw == null || n.slot != OURS || !enabled() || !StockLanes.paintsAgain()) return;
                 boolean same = n.turn == shownTurn;
                 if (same && n.h != null && n.h.bd > 0 && (nearM <= 0 || n.h.bd < nearM)) nearM = n.h.bd;
-                if (held || sending || same || n.turn == 0 || !told) {
+                if (near != null && (held || sending || !same || near.at != shownAt)) near = null;
+                if (held || sending || (same && near == null) || n.turn == 0 || !told) {
                     arm();
                     return;
                 }
-                known = shownSec >= 0 && shownM > 0;
-                boolean passed = nearM > 0 && nearM <= PASS_M;
-                int ahead = !known ? -1 : passed ? shownSec - shownM : shownSec - (shownM - Math.max(0, nearM));
-                if (known && ahead <= (passed ? StockLanes.DSAME_DEFAULT : 0)) return;
-                section = known ? ahead : StockLanes.NO_COLOUR;
-                clu = lastCluster;
-                last = shownRaw;
-                before = shownOut;
-                call = ++calls;
-                line = "SLanes: again " + (passed ? "passed" : "replaced") + " m=" + shownM + "->" + nearM + " lanes=" + shownSec + " now=" + (known ? String.valueOf(ahead) : "?");
-                if (!port.canSend(clu)) return;
-                busy = sending = true;
+                if (near != null) {
+                    clu = lastCluster;
+                    last = shownRaw;
+                    before = shownOut;
+                    call = ++calls;
+                    if (!port.canSend(clu)) return;
+                    busy = sending = true;
+                    known = false;
+                    section = near.sec;
+                    line = null;
+                } else {
+                    known = shownSec >= 0 && shownM > 0;
+                    boolean passed = nearM > 0 && nearM <= PASS_M;
+                    int ahead = !known ? -1 : passed ? shownSec - shownM : shownSec - (shownM - Math.max(0, nearM));
+                    if (known && ahead <= (passed ? StockLanes.DSAME_DEFAULT : 0)) return;
+                    section = known ? ahead : StockLanes.NO_COLOUR;
+                    clu = lastCluster;
+                    last = shownRaw;
+                    before = shownOut;
+                    call = ++calls;
+                    line = "SLanes: again " + (passed ? "passed" : "replaced") + " m=" + shownM + "->" + nearM + " lanes=" + shownSec + " now=" + (known ? String.valueOf(ahead) : "?");
+                    if (!port.canSend(clu)) return;
+                    busy = sending = true;
+                }
             }
             log(line);
             StockLanes.newTurn();
-            byte[] out = StockLanes.frame(last, true, n.h, section);
+            byte[] out = near == null ? StockLanes.frame(last, true, n.h, section) : StockLanes.frame(last, true, n.h, section, near.came);   // (its own line has both distances)
             if (out == null) throw new IllegalStateException();
-            shown(out, last, n, call, known ? section : -1);
+            if (near != null) {
+                int nr = StockLanes.lastRank();
+                int[] mm = LaneEngineV2.metres;
+                int shortBy = n.h.bd - section;
+                boolean badTurn = nr >= StockLanes.R_TURN && (section < 0 || shortBy > mm[LaneEngineV2.SAME] || shortBy < -mm[LaneEngineV2.BEHIND]);
+                if (nr <= near.rank || badTurn) {   // the phone's word changed in between, or outside [-behind..same]: what is up stays
+                    emit(clu, null, call);
+                    synchronized (LOCK) {
+                        arm();
+                    }
+                    return;
+                }
+            }
+            if (near != null) shown(out, last, n, call, section, near.came, false);
+            else shown(out, last, n, call, known ? section : -1, n.h.bd, !known);
             emit(clu, Arrays.equals(out, before) ? null : out, call);
         } catch (Throwable x) {
             broken(x);
         }
+    }
+
+    /** another answer for the picture that is up: which picture (its call), the metres to its lane section now (-1 unknown), those to the turn when it came, and what it says until now */
+    private static final class Nearer {
+        final long at;
+        final int sec, came, rank;
+
+        Nearer(long at, int sec, int came, int rank) {
+            this.rank = rank;
+            this.at = at;
+            this.sec = sec;
+            this.came = came;
+        }
+    }
+
+    /**
+     * The picture that is up, for the turn it went out for: does it say more now than it did (StockLanes.rank: the straight lane, nothing, the turn's lanes; only upward)? The section's metres: what
+     * they were less what the turn came nearer since. A later word of the stock's takes their place, once, at the look right after it (it stands still between two words), unless it lies farther
+     * than this picture's junction can (another's). Null: no. (the properties are read without the lock)
+     */
+    private static Nearer nearer(Watch w, Now n) {
+        if (n.slot != OURS || n.turn == 0 || n.h.bd <= 0 || !StockLanes.looksAgain()) return null;
+        byte[] f;
+        long at;
+        int m, sec, came, rank;
+        synchronized (LOCK) {
+            if (watch != w || held || sending || shownRaw == null || n.turn != shownTurn || shownRank >= StockLanes.R_TURN) return null;
+            if (blind) return null;   // nobody can say whose it is, and a later distance is another's as likely as not
+            if (n.lanes >= 0 && n.said > secAt) {
+                // where it is expected to be: by its own count, or, when nothing was said of it, at the turn at the farthest
+                int most = shownSec >= 0 && shownM > 0 ? Math.max(0, shownSec - (shownM - n.h.bd)) : n.h.bd;
+                secAt = n.said;
+                if (n.lanes <= most + LaneEngineV2.metres[LaneEngineV2.JUMP]) {
+                    shownSec = n.lanes;
+                    shownM = n.h.bd;
+                }
+            }
+            f = shownRaw;
+            at = shownAt;
+            m = shownM;
+            sec = shownSec;
+            came = cameM;
+            rank = shownRank;
+        }
+        boolean known = sec >= 0 && m > 0;
+        if (!known) return null;   // unknown section distance: never promote blindly on re-look (audit 12-26 S4)
+        sec -= m - n.h.bd;
+        if (sec < 0) return null;   // the junction is passed: the stock takes its picture away
+        int nr = StockLanes.rankNow(f, n.h, sec, came);
+        if (nr <= rank) return null;
+        int[] mm = LaneEngineV2.metres;
+        int shortBy = n.h.bd - sec;
+        // Promoting to turn lanes (R_TURN) on re-look requires the metre window [-behind..same] itself, never speed/farM widening (audit 12-26 S1/S2/S3/S3x).
+        if (nr >= StockLanes.R_TURN && (shortBy > mm[LaneEngineV2.SAME] || shortBy < -mm[LaneEngineV2.BEHIND])) {
+            return null;
+        }
+        return new Nearer(at, sec, came, rank);
     }
 
     /** under the lock: the next look */
@@ -598,8 +702,12 @@ final class StockHold {
     private static byte[] shown(byte[] out, byte[] f, Now n, long call) { return shown(out, f, n, call, n == null ? -1 : n.lanes); }
 
     /** sec: the metres to the picture's own lane section (-1 unknown) */
-    private static byte[] shown(byte[] out, byte[] f, Now n, long call, int sec) {
+    private static byte[] shown(byte[] out, byte[] f, Now n, long call, int sec) { return shown(out, f, n, call, sec, n == null || n.h == null ? 0 : n.h.bd, false); }
+
+    /** came: the metres to the turn when the picture came; unsure: {@link #blind} */
+    private static byte[] shown(byte[] out, byte[] f, Now n, long call, int sec, int came, boolean unsure) {
         boolean pic = out != null && f != null && (f[1] & 0xff) > 0, early = pic && StockLanes.lastEarly();
+        int rank = StockLanes.lastRank();
         synchronized (LOCK) {
             if (call < shownAt) return out;
             shownAt = call;
@@ -613,6 +721,10 @@ final class StockHold {
             shownOut = out;
             shownM = nearM = n.h != null ? n.h.bd : 0;
             shownSec = sec;
+            cameM = came;
+            secAt = n.ms;
+            shownRank = rank;
+            blind = unsure;
             if (StockLanes.paintsAgain()) arm();
         }
         return out;
@@ -638,7 +750,8 @@ final class StockHold {
             watch = null;
             lastCluster = null;
             shownOut = null;
-            shownM = shownSec = nearM = 0;
+            shownM = shownSec = nearM = cameM = shownRank = 0;
+            blind = false;
             turn = shownTurn = spent = 0;
             hint = null;
             gen++;

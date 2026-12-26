@@ -132,6 +132,7 @@ Lcom/jmk/hud/SpeedWindow;
 Lcom/jmk/hud/Stock;
 Lcom/jmk/hud/StockHold$1;
 Lcom/jmk/hud/StockHold$CarPort;
+Lcom/jmk/hud/StockHold$Nearer;
 Lcom/jmk/hud/StockHold$Now;
 Lcom/jmk/hud/StockHold$Port;
 Lcom/jmk/hud/StockHold$Task;

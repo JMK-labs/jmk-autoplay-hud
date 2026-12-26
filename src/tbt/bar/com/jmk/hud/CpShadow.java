@@ -177,6 +177,7 @@ public final class CpShadow {
                 if (on) {
                     detailLog = "1".equals(env.getProp(PROP_LOG));
                     v2Cfg = LaneEngineV2.Config.parse(env.getProp(LaneEngineV2.PROP_CFG));
+                    LaneEngineV2.switches(env.getProp(StockLanes.PROP_PAINT_OFF), env.getProp(StockLanes.PROP_AGAIN_OFF), env.getProp(LaneEngineV2.PROP_AGAIN_CFG));   // 1.0.1: StockLanes reads them only while it is on
                 } else {
                     detailLog = false;
                     if (wasOn) clearIpc();
@@ -374,7 +375,7 @@ public final class CpShadow {
             byte[] white = allWhite(frame, n);
             StockLanes.Rec r1 = StockLanes.rule(white, n, cur, next, gap, bd,
                     StockLanes.NEAR_DEFAULT, StockLanes.NEARX_DEFAULT, StockLanes.FAR_DEFAULT, StockLanes.FARX_DEFAULT);
-            LaneEngineV2.Out o2 = V2_A.eval(white, n, cur, next, gap, bd, kmh, -1, now, v2Cfg);
+            LaneEngineV2.Out o2 = V2_A.eval(white, n, cur, next, gap, bd, kmh, -1, now, v2Cfg, 0);   // the app's own lanes, not a picture of the stock's that came too near the turn
             String v1Res = classify(n, n, cpBlue, r1.pick);
             String v2Res = classify(n, n, cpBlue, o2.rec.pick);
 
@@ -470,7 +471,7 @@ public final class CpShadow {
             long[] next = cp.next != null ? new long[] { cp.next[0], cp.next[1], cp.next[2] } : null;
 
             StockLanes.Rec r1 = StockLanes.rule(white, n, cur, next, gap, cp.bd, nearM, nearXM, farM, farXM, dm, dSameM, dPassM, dKmM);
-            LaneEngineV2.Out o2 = V2_B.eval(white, n, cur, next, gap, cp.bd, cp.kmh, dm, now, v2Cfg);
+            LaneEngineV2.Out o2 = V2_B.eval(white, n, cur, next, gap, cp.bd, cp.kmh, dm, now, v2Cfg, Math.max(0, cp.bd));
             String v1Res = classify(cp.cpN, n, cp.cpBlue, r1.pick);
             String v2Res = classify(cp.cpN, n, cp.cpBlue, o2.rec.pick);
 

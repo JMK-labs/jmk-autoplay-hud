@@ -6,6 +6,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/jmk-hud-fw.XXXXXX"); trap 'rm -rf "$WORK"' EXIT
 SH=${JMK_SH:-$(command -v mksh || echo sh)}
 PASS=0; FAILN=0
+# 12-25 (PROCESS-FLOWS 6z.9): JMK_NEM18=1 = the same car on a NEMESIS that keeps no copy of the stock file (1.18.0): no row for a target every step let through, only its note, and a copy's row of an older one is not mounted
+N18=${JMK_NEM18:-}; [ -z "$N18" ] || echo "NEMESIS as 1.18.0: no copies of the stock file"
 eq() { if [ "$2" = "$3" ]; then echo "ok    $1"; PASS=$((PASS + 1)); else echo "FAIL  $1"; echo "      want: $2"; echo "      got:  $3"; FAILN=$((FAILN + 1)); fi; }
 hash() { command md5 -q "$1" 2>/dev/null || { set -- $(md5sum "$1"); echo "$1"; }; }
 APPS="HKMC_GPM HKMC_DiPO Iap2ServerApp HKMC_Navi_ExSL PhoneProjection"
@@ -34,6 +36,7 @@ S
 R=$JMK_HUD_TEST_ROOT; LP=$R/data/nemesis/livepatch
 h() { command md5 -q "$1" 2>/dev/null || { set -- $(md5sum "$1"); echo "$1"; }; }
 build() { for a in HKMC_GPM HKMC_DiPO Iap2ServerApp HKMC_Navi_ExSL PhoneProjection; do s=$(h "$R/system/app/$a.odex"); o=$(echo "ours $s" | (command md5 -q 2>/dev/null || md5sum | cut -d' ' -f1)); grep -qx "$a" "$R/pass" 2>/dev/null && o=$s
+    [ ! -f "$R/n18" ] || [ "$o" != "$s" ] || { mkdir -p "$LP/cache/pass"; : > "$LP/cache/pass/$s.0123456789abcdef0123456789abcdef01234567"; continue; }
     echo "/system/app/$a.odex /data/nemesis/livepatch/out/system/app/$a.odex $s $o${KEY:+ $KEY}"; done > "$LP/table"
     [ ! -f "$R/lib" ] || echo "/system/lib/libautoreceiver_infobank.so /data/nemesis/livepatch/out/system/lib/x $(h "$R/system/lib/libautoreceiver_infobank.so") $(echo ours | (command md5 -q 2>/dev/null || md5sum | cut -d' ' -f1))" >> "$LP/table"; }
 case "$1 $2" in
@@ -48,12 +51,13 @@ esac
 exit 0
 N
     chmod +x "$T/system/xbin/nemesis" "$P/tools/hud-step"; echo lib > "$T/system/lib/libCarPlayUtils.so"; touch "$ST/installed"; mkdir -p "$T/data/local/tmp/jmk-autoplay"; echo power=up > "$T/data/local/tmp/jmk-autoplay/status"
+    [ -z "$N18" ] || : > "$T/n18"
     flash V039; JMK_HUD_TEST_ROOT=$T "$T/system/xbin/nemesis" x build; B=0; export JMK_PARK_WORD=p JMK_PARK_RC=0; unset NEM_CUT NEM_RC NEM_LEFT KEY; boot; svc
 }
 flash() { echo "$1" > "$T/fw"; for a in $APPS; do echo "stock $a $1" > "$T/system/app/$a.odex"; done; }
 boot() {   # as livepatch.c row_ok: the row's output is mounted only when the file is still the stock it was built from and the output is whole
     B=$((B + 1)); echo "boot-$B-abcdefgh" > "$T/proc/sys/kernel/random/boot_id"; : > "$T/up"
-    while read -r t o s m k || [ -n "$t" ]; do [ "$(hash "$T$t")" = "$s" ] && ! grep -qx "$t" "$T/broken" 2>/dev/null && echo "$t" >> "$T/up"; done < "$T/data/nemesis/livepatch/table"
+    while read -r t o s m k || [ -n "$t" ]; do [ -f "$T/n18" ] && [ "$s" = "$m" ] && continue; [ "$(hash "$T$t")" = "$s" ] && ! grep -qx "$t" "$T/broken" 2>/dev/null && echo "$t" >> "$T/up"; done < "$T/data/nemesis/livepatch/table"
 }
 run() { env JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$WORK/shims" JMK_LPATCH="$WORK/lpatch" JMK_HUD_PKG="$P" JMK_HUD_EVT_CMD="sleep 1" "$@" > "$T/out" 2>&1; }
 svc() { run JMK_HUD_ONCE=1 "$SH" "$P/svc/hud.sh"; }
@@ -88,7 +92,7 @@ car; flash V040; rm "$T/system/app/PhoneProjection.odex"; boot; svc; eq "a targe
 
 echo "---- down on purpose is no sign"
 car; printf '%s\n' $APPS > "$T/pass"; JMK_HUD_TEST_ROOT=$T "$T/system/xbin/nemesis" x build; flash V040; boot; svc
-eq "every target was passed through (stock on purpose): nothing" "failed 0  nothing of ours was in the targets that are down" "$(st state) $(runs) $(why)"
+eq "every target was passed through (stock on purpose): nothing" "failed 0 $([ -n "$N18" ] || echo " nothing of ours was in the targets that are down")" "$(st state) $(runs) $(why)"   # (1.18.0: no row, so nothing reads as down)
 car; for a in $APPS; do echo "$a $(hash "$T/system/app/$a.odex") key 1 hit"; done > "$ST/ports-pass"; flash V040; boot; svc
 eq "every target had a canary hit on its old stock file: nothing" "failed 0" "$(st state) $(runs)"
 car; for a in $APPS; do echo "$a 0 pk 1 boot x y s1 - odex eng=nport+1"; done > "$T/data/nemesis/jmk-autoplay-hud.ports"; printf '# jmk flags seq=7\n%s\n' hud_nport=0 > "$T/data/nemesis/jmk-updates/flags"; flash V040; boot; svc

@@ -68,6 +68,11 @@ public final class StockLanes {
      * once (it is this picture's: it comes 3..10 ms before it), and StockHold paints the picture on the screen again when the phone's turn is passed.
      */
     public static final String PROP_PAINT_OFF = "persist.gen5w.hud.slpaint.off";
+    /**
+     * 1.0.1 (29 B; server flag hud_slagain, ON as shipped; "1" = 1.0.0; GitHub 79): the picture that is up is judged again while the car comes nearer (StockHold), and the metres count beside the
+     * seconds (LaneEngineV2.nearer).
+     */
+    public static final String PROP_AGAIN_OFF = "persist.gen5w.hud.slagain.off";
     static final int DSAME_DEFAULT = 40, DPASS_DEFAULT = 70, DKM_DEFAULT = 150;
     /** the stock's RemainDis message; a distance pairs with a lane frame within PAIR_MS; a rise of more than JUMP_M = a new junction (the pair is dropped); 가설 */
     static final int T_REMAIN = 0x17e6, JUMP_M = 30, KM = 1000;
@@ -272,7 +277,7 @@ public final class StockLanes {
                 propAt = now;
                 on = "1".equals(env.getProp(PROP_ON));
                 if (on) {
-                    LaneEngineV2.perPicture = !"1".equals(env.getProp(PROP_PAINT_OFF));
+                    LaneEngineV2.switches(env.getProp(PROP_PAINT_OFF), env.getProp(PROP_AGAIN_OFF), env.getProp(LaneEngineV2.PROP_AGAIN_CFG));
                     rec = "1".equals(env.getProp(PROP_REC));
                     nearM = near(env.getProp(PROP_NEAR), NEAR_DEFAULT);
                     nearXM = near(env.getProp(PROP_NEARX), NEARX_DEFAULT);
@@ -416,6 +421,11 @@ public final class StockLanes {
 
     /** The answer without a hold: the gate's own, a white / recommended copy, or the stock's clear. */
     static byte[] answer(boolean on, boolean sh, byte[] gated, boolean proj, byte[] f) {
+        return answer(on, sh, gated, proj, f, -1);
+    }
+
+    /** {@link #answer(boolean, boolean, byte[], boolean, byte[])} with the turn distance when an identical picture first arrived ({@code prevCame} > 0, else -1). */
+    static byte[] answer(boolean on, boolean sh, byte[] gated, boolean proj, byte[] f, int prevCame) {
         try {
             // 0.8.3 Path B shadow (ROLE_CP, hud_slshadow=1): evaluate our AA stock-based pipeline on real stock 0x17ef/0x17e6
             // against CarPlay app's 0x5204 blue; NEVER alters cluster/HUD output (always returns gated unchanged).
@@ -441,7 +451,7 @@ public final class StockLanes {
                 if (on) block("frame=len" + f.length + ":h" + (f.length > 0 ? Integer.toHexString(f[0] & 0xff) : "-"));
                 return gated;
             }
-            return frame(f, on, h);
+            return prevCame > 0 ? frame(f, on, h, MEASURED, prevCame, false) : frame(f, on, h);
         } catch (Throwable t) {
             return gated;
         }
@@ -457,6 +467,16 @@ public final class StockLanes {
 
     /** section: the metres to the picture's junction when StockHold has worked them out (0 or more), else MEASURED / NO_COLOUR */
     static byte[] frame(byte[] f, boolean on, Hint h, int section) {
+        return frame(f, on, h, section, -1);
+    }
+
+    /** cameM: the picture is up already, it came that many metres before the turn and is judged again with {@code section} as it is, -1 unknown (StockHold has judged with it); -1: it comes now */
+    static byte[] frame(byte[] f, boolean on, Hint h, int section, int cameM) {
+        return frame(f, on, h, section, cameM, true);
+    }
+
+    /** relook: true when StockHold re-judges an already-shown frame (logs nearer and uses section as dm); false when the stock re-sent the same frame with prevCame preserved */
+    static byte[] frame(byte[] f, boolean on, Hint h, int section, int cameM, boolean relook) {
         final byte[] gated = null;
         try {
             int n = f[1] & 0xff;
@@ -485,9 +505,9 @@ public final class StockLanes {
             StringBuilder dl = new StringBuilder();
             int dm = -1;
             if (!rec) dl.append("-");
-            else if (section >= 0) {
+            else if (section >= 0 || (relook && cameM >= 0)) {
                 dm = section;
-                dl.append("again now=").append(dm).append("(hyp)");
+                dl.append(cameM < 0 ? "again now=" : "nearer came=" + cameM + " now=").append(dm).append("(hyp)");
             } else if (distOff) dl.append("off");
             else dm = distAt(env.nowMs(), dl);
             Rec r;
@@ -496,7 +516,7 @@ public final class StockLanes {
                 paint(w, n, r);
             } else if (v2On) {
                 int kmh = env instanceof AndroidEnv ? ((AndroidEnv) env).curKmh() : parseKmh(env.getProp(KEY_CUR));
-                LaneEngineV2.Out o2 = V2_LIVE.eval(w, n, cm, nf, gap, h.bd, kmh, dm, env.nowMs(), v2Cfg);
+                LaneEngineV2.Out o2 = V2_LIVE.eval(w, n, cm, nf, gap, h.bd, kmh, dm, env.nowMs(), v2Cfg, cameM < 0 ? h.bd : cameM);
                 r = o2.rec;
                 LaneEngineV2.paintV2(w, n, r, o2.elimMask, v2Grey);
             } else {
@@ -504,12 +524,13 @@ public final class StockLanes {
                 paint(w, n, r);
             }
             EARLY.set(isEarly(r.why));
+            RANK.set(rank(r));
             markShown();
             lastBlock = null;
             line("SLanes: stock lanes " + (r.pick == 0 ? "white" : "rec") + " n=" + n + " st=" + statuses(f, n) + " -> " + statuses(w, n)
                     + " cur=" + (cm == null ? "none" : cm[0] + "/" + cm[1]) + " far=" + h.bt + "/" + h.bd + "m"
                     + " next=" + (nf == null ? "none" : nf[0] + "/" + nf[1] + "/" + nf[2] + "m") + " gap=" + (gap < 0 ? "?" : gap + "m(hyp)")
-                    + " dist=" + dl + " cand=" + lanes(r.cand) + " pick=" + lanes(r.pick) + " why=" + r.why);
+                    + " dist=" + dl + " cand=" + lanes(r.cand) + " pick=" + lanes(r.pick) + " why=" + r.why + strange(f, n));
             return w;
         } catch (Throwable t) {
             return gated;
@@ -885,6 +906,26 @@ public final class StockLanes {
         return w;
     }
 
+    /**
+     * 1.0.1, for the log alone (GitHub 79): " unk=<lane>:<id>,.." the drawn arrows that are not grey and whose id the table does not know (at most 8), " pk=<left>/<right>" the pocket lanes the frame
+     * tells (byte 2: high nibble left, low nibble right). Nothing of either: "".
+     */
+    static String strange(byte[] f, int n) {
+        StringBuilder b = new StringBuilder();
+        int c = 0;
+        for (int k = 0; k < n; k++) {
+            int st = f[3 + k] & 0xff;
+            for (int j = 0; j < 3 && c < 8; j++) {
+                int s = (st >> (2 * j)) & 3, id = f[19 + 3 * k + j] & 0xff;
+                if (s == 0 || s == 3 || glyph(id) != 0) continue;
+                b.append(c++ == 0 ? " unk=" : ",").append(k).append(':').append(id);
+            }
+        }
+        int p = f[2] & 0xff;
+        if (p != 0) b.append(" pk=").append(p >> 4).append('/').append(p & 15);
+        return b.toString();
+    }
+
     private static String statuses(byte[] f, int n) {
         StringBuilder b = new StringBuilder();
         for (int k = 0; k < n; k++) {
@@ -911,8 +952,43 @@ public final class StockLanes {
 
     static boolean lastEarly() { return Boolean.TRUE.equals(EARLY.get()); }
 
+    /** What an answer says, in the one order a picture that is up may go through: the straight lane on the way to the turn, nothing, the turn's own lanes. Never back: at most two changes a picture. */
+    static final int R_BEFORE = 0, R_WHITE = 1, R_TURN = 2;
+    private static final ThreadLocal<Integer> RANK = new ThreadLocal<Integer>();
+
+    static int rank(Rec r) {
+        if (r.pick == 0) return R_WHITE;
+        for (String w : new String[] { "far-straight", "dist-straight", "ttc-far", "ttc-before" }) if (r.why.contains(w)) return R_BEFORE;
+        return R_TURN;
+    }
+
+    /** the rank of the picture last made on this thread */
+    static int lastRank() {
+        Integer r = RANK.get();
+        return r == null ? R_WHITE : r.intValue();
+    }
+
+    /** StockHold: a picture of ours that is up is judged again on the way to the turn (hud_slagain) */
+    static boolean looksAgain() { return paintsAgain() && LaneEngineV2.nearer; }
+
+    /** StockHold: the rank {@link #frame} would give this stock frame now; nothing is painted, kept or logged */
+    static int rankNow(byte[] f, Hint h, int section, int cameM) {
+        int n = f[1] & 0xff;
+        long[] cu = env.cur();
+        int[] cm = matched(cu, h.bt);
+        long[] nf = fresh(env.next());
+        int gap = gap(cu, nf, h.bd);
+        byte[] w = white(f);
+        if (!v2On) return rank(rule(w, n, cm, nf, gap, h.bd, nearM, nearXM, farM, farXM, section, dSameM, dPassM, dKmM));
+        int kmh = env instanceof AndroidEnv ? ((AndroidEnv) env).curKmh() : parseKmh(env.getProp(KEY_CUR));
+        return rank(LaneEngineV2.evalOnce(w, n, cm, nf, gap, h.bd, kmh, section, v2Cfg, cameM).rec);
+    }
+
     /** StockHold: the stock's own metres to its lane section now, -1 unknown (no recommendation, sldist off, none within 2 s, a rise) */
     static int sectionMetres(long now) { return rec && !distOff ? distAt(now, new StringBuilder()) : -1; }
+
+    /** when the stock last said its metres (elapsedRealtime; Long.MIN_VALUE: never) */
+    static synchronized long sectionSaid() { return dAt; }
 
     /** StockHold: pictures are painted again after the turn (a recommendation is on, hud_slpaint) */
     static boolean paintsAgain() { return on && rec && LaneEngineV2.perPicture; }
@@ -964,7 +1040,7 @@ public final class StockLanes {
         v2On = false;
         v2Grey = false;
         v2Cfg = LaneEngineV2.Config.DEFAULT;
-        LaneEngineV2.perPicture = true;
+        LaneEngineV2.switches("", "", "");
         V2_LIVE.reset();
         nearM = NEAR_DEFAULT;
         nearXM = NEARX_DEFAULT;

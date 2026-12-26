@@ -6,7 +6,7 @@
 # removed the old add-on in an update a refusal there leaves NO add-on (preinstall) or fails the step (exit 26).
 # Reads the installed version from `nemesis pkg-list` (id|name|locked|types|package-version|...), else from the installed package's own NEMESIS.data. Writes nothing.
 # Exit 0 = go on; 1 = refused (the last line says why).
-FLOOR=2.0.0   # next batch: AutoPlay 1.4.6 answers several questions in one VM and hands the stock facts on (hud-ask "# multi 1", "# facts 1"), waits for the repair after a firmware update (its 5f), and carries the canary's second chance.
+FLOOR=2.0.2   # HUD 1.0.1 (set h55): AutoPlay 2.0.2 carries set h55 (judge j46) for fresh/USB installs without a signed list yet.
 R=${JMK_HUD_TEST_ROOT:-}
 [ -n "$R" ] || export PATH=/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin
 [ -z "$JMK_LR_SHIMS" ] || . "$JMK_LR_SHIMS"

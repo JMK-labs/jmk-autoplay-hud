@@ -29,6 +29,41 @@ public final class LaneEngineV2 {
      */
     static volatile boolean perPicture = true;
 
+    /**
+     * 1.0.1 (GitHub 79; server flag hud_slagain, ON as shipped; StockLanes sets it from its property): seconds alone say too soon that a picture is of a junction before the turn: at 30 km/h a phone
+     * and a stock that are 28 m apart made the straight lane blue at the turn itself. The metres have their say too: a picture up to SAME short of the turn, or up to BEHIND past it, is the turn's own
+     * junction's; short of it up to BEFORE nobody knows (white). Past the turn the room is small: what lies there is the next junction's more often than not, while the stock is usually early.
+     * A picture that comes within NEW of the turn and whose distance is not known is the next junction's as likely as not (white). A later distance of the stock's that lies more than JUMP farther
+     * than expected is another junction's (StockHold). false = 1.0.0, whatever the metres say.
+     */
+    static volatile boolean nearer = true;
+    /** the metres of {@link #nearer} (29 B; signed server param hud_slagain_cfg "same;before;behind;new;jump"): not five numbers, or same more than before = the defaults; each is held in its bounds */
+    public static final String PROP_AGAIN_CFG = "persist.gen5w.hud.slagain.cfg";
+    static final String AGAIN_DEFAULT = "40;70;15;30;30";
+    private static final int[][] AGAIN_BOUNDS = { { 10, 100 }, { 40, 300 }, { 0, 100 }, { 0, 100 }, { 10, 150 } };
+    static final int SAME = 0, BEFORE = 1, BEHIND = 2, NEW = 3, JUMP = 4;
+    /** one array for all of them, so that nobody reads half of a new value */
+    static volatile int[] metres = again(AGAIN_DEFAULT);
+
+    static int[] again(String v) {
+        int[] m = new int[AGAIN_BOUNDS.length];
+        try {
+            String[] a = (v == null || v.length() == 0 ? AGAIN_DEFAULT : v).trim().split(";", -1);
+            if (a.length != m.length) return again(null);
+            for (int i = 0; i < m.length; i++) m[i] = Math.max(AGAIN_BOUNDS[i][0], Math.min(AGAIN_BOUNDS[i][1], Integer.parseInt(a[i])));
+            return m[SAME] <= m[BEFORE] ? m : again(null);
+        } catch (Throwable t) {
+            return again(null);
+        }
+    }
+
+    /** the switches of this class, for whoever asks the engine: StockLanes (Android Auto's lanes) and CpShadow (the CarPlay comparison, also when the lanes are off): slpaint.off, slagain.off, slagain.cfg */
+    static void switches(String paintOff, String againOff, String againCfg) {
+        perPicture = !"1".equals(paintOff);
+        nearer = !"1".equals(againOff);
+        metres = again(againCfg);
+    }
+
     /** the arrows of all lanes, whatever their colour: another value = another picture */
     static int pictureSig(byte[] f, int n) {
         int h = n;
@@ -162,6 +197,8 @@ public final class LaneEngineV2 {
         int prevDiff = Integer.MIN_VALUE;
         long prevAt = Long.MIN_VALUE;
         boolean diffStable = false;
+        /** the metres to the turn when this picture came */
+        int came = -1;
 
         public synchronized void reset() {
             state = ST_IDLE;
@@ -175,6 +212,11 @@ public final class LaneEngineV2 {
         }
 
         public synchronized Out eval(byte[] f, int n, int[] cur, long[] next, int gap, int bd, int kmh, int dm, long nowMs, Config cfg) {
+            return eval(f, n, cur, next, gap, bd, kmh, dm, nowMs, cfg, -1);
+        }
+
+        /** cameM: the metres to the turn when the picture came; -1: this session's own memory (another picture or turn than the last = it comes now) */
+        public synchronized Out eval(byte[] f, int n, int[] cur, long[] next, int gap, int bd, int kmh, int dm, long nowMs, Config cfg, int cameM) {
             Config c = cfg == null ? Config.DEFAULT : cfg;
             if (cur == null || f == null || n <= 0 || n > StockLanes.MAX_LANES) {
                 reset();
@@ -188,6 +230,8 @@ public final class LaneEngineV2 {
             boolean distJump = lastBd > 0 && bd > lastBd + 40;
             int firstSig = laneGlyphMask(f, 0);
             int lastSig = laneGlyphMask(f, n - 1);
+            if (cameM >= 0) came = cameM;
+            else if (ev != lastEv || sd != lastSd || distJump || n != lastN || pictureSig(f, n) != lastPic) came = bd;
             if (ev != lastEv || sd != lastSd || distJump) {
                 reset();
                 lastEv = ev; lastSd = sd; lastN = n; lastFirstSig = firstSig; lastLastSig = lastSig;
@@ -252,13 +296,13 @@ public final class LaneEngineV2 {
             double tTurn = bd > 0 ? bd / vMs : -1.0;
 
             // Compute raw stateless score
-            Out raw = score(f, n, cur, next, gap, bd, kmh, dm, diffStable, c);
+            Out raw = score(f, n, cur, next, gap, bd, kmh, dm, diffStable, c, came);
             int rawPick = raw.rec.pick;
             int rawCand = raw.rec.cand;
 
             // Passing lock: when very close to maneuver (<= passDistM or <= passTtc10/10 s) and already locked, hold valid locked lanes
             boolean inPassing = bd > 0 && (bd <= c.passDistM || (tTurn >= 0 && tTurn <= c.passTtc10 / 10.0));
-            if (inPassing && lockedPick != 0 && (state == ST_LOCKED || state == ST_PASSING)) {
+            if (inPassing && !raw.rec.why.endsWith(CAME) && lockedPick != 0 && (state == ST_LOCKED || state == ST_PASSING)) {
                 int validLocked = lockedPick & ((1 << n) - 1);
                 if (validLocked != 0 && (rawCand == 0 || (validLocked & rawCand) != 0)) {
                     state = ST_PASSING;
@@ -314,8 +358,16 @@ public final class LaneEngineV2 {
 
     /** Stateless evaluation (for single-frame unit tests or A-path shadow without temporal state). */
     public static Out evalOnce(byte[] f, int n, int[] cur, long[] next, int gap, int bd, int kmh, int dm, Config cfg) {
-        return score(f, n, cur, next, gap, bd, kmh, dm, false, cfg == null ? Config.DEFAULT : cfg);
+        return evalOnce(f, n, cur, next, gap, bd, kmh, dm, cfg, bd);
     }
+
+    /** the same for a picture that came {@code cameM} metres before the turn */
+    static Out evalOnce(byte[] f, int n, int[] cur, long[] next, int gap, int bd, int kmh, int dm, Config cfg, int cameM) {
+        return score(f, n, cur, next, gap, bd, kmh, dm, false, cfg == null ? Config.DEFAULT : cfg, cameM);
+    }
+
+    /** the end of the reason of a picture that came right before the turn without a distance */
+    private static final String CAME = "-new";
 
     static double speedMs(int kmh) {
         int k = kmh > 0 ? kmh : 50;
@@ -390,7 +442,7 @@ public final class LaneEngineV2 {
         return best;
     }
 
-    private static Out score(byte[] f, int n, int[] cur, long[] next, int gap, int bd, int kmh, int dm, boolean diffStable, Config cfg) {
+    private static Out score(byte[] f, int n, int[] cur, long[] next, int gap, int bd, int kmh, int dm, boolean diffStable, Config cfg, int cameM) {
         if (cur == null || f == null || n <= 0 || n > StockLanes.MAX_LANES) {
             return new Out(new StockLanes.Rec(0, 0, 0, "v2/cur-none"), 0, INF, ST_IDLE);
         }
@@ -444,6 +496,11 @@ public final class LaneEngineV2 {
                 return new Out(new StockLanes.Rec(0, 0, 0, "v2/not-lane"), 0, INF, ST_APPROACH);
         }
 
+        int[] m = metres;
+        if (nearer && dm < 0 && bd > 0 && cameM > 0 && cameM <= m[NEW]) {   // the next junction's picture as likely as this one's
+            return new Out(new StockLanes.Rec(0, 0, 0, "v2/ttc-gap/" + kind + CAME), 0, INF, ST_APPROACH);
+        }
+
         int all = (1 << n) - 1;
         boolean sideKind = "turn".equals(kind) || "exit".equals(kind) || "fork".equals(kind);
         boolean isExitOrFork = ev == StockLanes.EV_OFF_RAMP || ev == StockLanes.EV_FORK;
@@ -483,7 +540,10 @@ public final class LaneEngineV2 {
                 // Widen slightly for >=1km rounding quantization
                 if (Math.max(bd, dm) >= 1000) win += 150.0 / vMs;
                 double effWin = (topoCanExec && diffStable) ? win * 1.25 : win;
-                if (dt > win * 1.5) {
+                int shortBy = bd - dm;   // metres, as dt
+                boolean near = nearer && shortBy <= m[SAME] && shortBy >= -m[BEHIND];
+                if (near) dt = 0;   // the turn's own junction, whatever the speed makes of it
+                if (dt > win * 1.5 && (!nearer || shortBy > m[BEFORE])) {
                     if (straight == 0) {
                         return new Out(new StockLanes.Rec(0, 0, 0, "v2/ttc-before/" + kind + "-none"), elimMask, INF, ST_APPROACH);
                     }
@@ -495,6 +555,9 @@ public final class LaneEngineV2 {
                     return new Out(new StockLanes.Rec(0, 0, 0, "v2/ttc-gap/" + kind + "-behind"), 0, INF, ST_APPROACH);
                 }
                 if (Math.abs(dt) > effWin) {
+                    if (nearer && (dt > win * 1.5 || !(isExitOrFork || kmh >= 75))) {   // neither: nothing is said
+                        return new Out(new StockLanes.Rec(0, 0, 0, "v2/ttc-gap/" + kind), 0, INF, ST_APPROACH);
+                    }
                     // Between window and before-turn: only proceed if topology confirms and close enough, else white
                     double farM = isExitOrFork ? Math.min(1500.0, Math.max(400.0, vMs * 40.0)) : Math.min(450.0, Math.max(140.0, vMs * 16.0));
                     if (!topoCanExec || bd > farM) {

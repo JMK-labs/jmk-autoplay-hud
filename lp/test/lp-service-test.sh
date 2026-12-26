@@ -10,9 +10,14 @@ cat > "$WORK/shims" <<'SH'
 md5() { command md5 -r "$1" 2>/dev/null; }
 getprop() { case "$1" in sys.boot_completed) echo 1 ;; ro.build.product) echo NEEV.KOR.0000.V039.001.260902 ;; *) grep "^$1=" "$JMK_HUD_TEST_ROOT/props" 2>/dev/null | { IFS== read -r k v; echo "$v"; } ;; esac; }
 setprop() { if [ ${#1} -gt 31 ]; then echo "setprop: name exceeds 31 bytes: $1" >&2; return 1; fi; echo "$1=$2" >> "$JMK_HUD_TEST_ROOT/setprop.log"; grep -v "^$1=" "$JMK_HUD_TEST_ROOT/props" > "$JMK_HUD_TEST_ROOT/props.n" 2>/dev/null; echo "$1=$2" >> "$JMK_HUD_TEST_ROOT/props.n"; mv "$JMK_HUD_TEST_ROOT/props.n" "$JMK_HUD_TEST_ROOT/props"; case "$1" in persist.*) mkdir -p "$JMK_HUD_TEST_ROOT/data/property"; printf '%s' "$2" > "$JMK_HUD_TEST_ROOT/data/property/$1" ;; esac; }
-sleep() { :; }
+sleep() { [ -z "$REAL_WAIT" ] || /bin/sleep 0.1; }   # REAL_WAIT: a child that is waited for must get its time
 ps() { echo "USER PID PPID VSIZE RSS WCHAN PC NAME"; command ps -A -o user=,pid=,ppid=,comm= 2>/dev/null; }   # the toolbox columns: USER PID PPID … (killtree reads PPID as the 3rd word)
 am() { echo "am $*" >> "$JMK_HUD_TEST_ROOT/am.log"; return 0; }
+app_process() {   # tools/codesum.jar: the code inside an odex. As KitKat's: without an ANDROID_DATA whose dalvik-cache is there and can be written it dies (SIGABRT, 134) and says nothing; else it leaves the jar's cache there
+    echo "vm $3 data=$ANDROID_DATA" >> "$JMK_HUD_TEST_ROOT/vm.log"
+    [ -n "$ANDROID_DATA" ] && { : > "$ANDROID_DATA/dalvik-cache/codesum.jar@classes.dex"; } 2>/dev/null || return 134
+    echo "$(basename "$3" .odex).code=${CODE_NOW:-none}"
+}
 pm() { echo "pm $*" >> "$JMK_HUD_TEST_ROOT/pm.log"; case " $PM_ENABLE_FAIL " in *" $2 "*) [ "$1" = enable ] && return 1 ;; esac; return 0; }
 SH
 printf '#!/bin/sh\n[ "$1" = check ] && echo "status=$LPSTATE"; exit 0\n' > "$WORK/lpatch"; chmod +x "$WORK/lpatch"
@@ -572,6 +577,7 @@ hud_cplanes=0
 hud_cpwait=0
 hud_ringdir=0
 hud_slpaint=0
+hud_slagain=0
 hud_sstrace=0
 hud_aape14=1
 hud_v040facts=1
@@ -642,7 +648,7 @@ hud_ring8=1
 echo boot-T071-3 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "0.7.1 flags: the override line gone -> the menu's hud_side=1 sets side.on=1 again" bash -c "[ \"\$(grep '^persist.gen5w.hud.side.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.side.on=1' ]"
 check "next batch flags: the override gone -> the menu's =0 turns both off again" bash -c "[ \"\$(grep '^persist.gen5w.hud.kkblue.off=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.kkblue.off=1' ] && [ \"\$(grep '^persist.gen5w.hud.slhold=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slhold=0;0' ]"
-check "0.8.5 flags: the six display switches at 0 -> each .off=1" bash -c "for k in aapair.off aaarr.off cplanes.off cpwait.off ringdir.off slpaint.off; do grep -qx \"persist.gen5w.hud.\$k=1\" '$T/props' || exit 1; done"
+check "0.8.5 / 1.0.1 flags: the seven display switches at 0 -> each .off=1" bash -c "for k in aapair.off aaarr.off cplanes.off cpwait.off ringdir.off slpaint.off slagain.off; do grep -qx \"persist.gen5w.hud.\$k=1\" '$T/props' || exit 1; done"
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "0.7.1 flags: preuninstall clears cpring.off and removes its /data/property file" bash -c "grep -qx 'persist.gen5w.hud.cpring.off=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.cpring.off' ]"
 check "0.7.1 flags: preuninstall clears v040facts.on" bash -c "grep -qx 'persist.gen5w.hud.v040facts.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.v040facts.on' ]"
@@ -652,7 +658,7 @@ check "0.7.1 flags: preuninstall clears aape14.on" bash -c "grep -qx 'persist.ge
 check "6y.4 flags: preuninstall clears slnear and slnearx" bash -c "[ \"\$(grep '^persist.gen5w.hud.slnear=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slnear=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.slnear' ] && [ \"\$(grep '^persist.gen5w.hud.slnearx=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slnearx=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.slnearx' ]"
 check "0.8.1 6y.4 dist flags: preuninstall clears sldsame, sldpass and sldkm" bash -c "for k in sldsame sldpass sldkm; do [ \"\$(grep \"^persist.gen5w.hud.\$k=\" '$T/props' | tail -n 1)\" = \"persist.gen5w.hud.\$k=\" ] || exit 1; [ -e \"$T/data/property/persist.gen5w.hud.\$k\" ] && exit 1; done; exit 0"
 check "0.7.1 flags: preuninstall clears side.on" bash -c "[ \"\$(grep '^persist.gen5w.hud.side.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.side.on=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.side.on' ]"
-check "0.8.5 flags: preuninstall clears the six display switches" bash -c "for k in aapair.off aaarr.off cplanes.off cpwait.off ringdir.off slpaint.off; do [ \"\$(grep \"^persist.gen5w.hud.\$k=\" '$T/props' | tail -n 1)\" = \"persist.gen5w.hud.\$k=\" ] && [ ! -e \"$T/data/property/persist.gen5w.hud.\$k\" ] || exit 1; done"
+check "0.8.5 / 1.0.1 flags: preuninstall clears the seven display switches" bash -c "for k in aapair.off aaarr.off cplanes.off cpwait.off ringdir.off slpaint.off slagain.off; do [ \"\$(grep \"^persist.gen5w.hud.\$k=\" '$T/props' | tail -n 1)\" = \"persist.gen5w.hud.\$k=\" ] && [ ! -e \"$T/data/property/persist.gen5w.hud.\$k\" ] || exit 1; done"
 check "next batch flags: preuninstall clears kkblue.off and slhold" bash -c "for k in kkblue.off slhold; do [ \"\$(grep \"^persist.gen5w.hud.\$k=\" '$T/props' | tail -n 1)\" = \"persist.gen5w.hud.\$k=\" ] && [ ! -e \"$T/data/property/persist.gen5w.hud.\$k\" ] || exit 1; done"
 check "0.7.1 flags: preuninstall clears ring8.on" bash -c "[ \"\$(grep '^persist.gen5w.hud.ring8.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.ring8.on=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.ring8.on' ]"
 check "0.7.1 flags: preuninstall clears toll.off, rarea.on and short.on" bash -c "grep -qx 'persist.gen5w.hud.short.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.short.on' ] && grep -qx 'persist.gen5w.hud.toll.off=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.toll.off' ] && grep -qx 'persist.gen5w.hud.rarea.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.rarea.on' ]"
@@ -1229,8 +1235,9 @@ printf 'ar_dist=180\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
 echo boot-PG2 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "0.8.4 general guidance params: user MAP config ar_dist wins over server hud_ar_dist default" \
     bash -c "grep -qx 'persist.gen5w.hud.ar.dist=180' '$T/props'"
-printf '# jmk params seq=2026122210\nhud_rulec_cfg=120;40;3;45;4000\nhud_slhold=50;5\nhud_near_cfg=1100;60;120;35;25;12;600\nhud_turn_cfg=20;65;110;35;2000;60\n' > "$T/data/nemesis/jmk-updates/params"
+printf '# jmk params seq=2026122210\nhud_rulec_cfg=120;40;3;45;4000\nhud_slagain_cfg=50;90;0;20;30\nhud_slhold=50;5\nhud_near_cfg=1100;60;120;35;25;12;600\nhud_turn_cfg=20;65;110;35;2000;60\n' > "$T/data/nemesis/jmk-updates/params"
 echo boot-PG3 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "1.0.1 params: hud_slagain_cfg -> persist.gen5w.hud.slagain.cfg" bash -c "grep -qx 'persist.gen5w.hud.slagain.cfg=50;90;0;20;30' '$T/props'"
 check "next batch params: hud_slhold=50;5 -> persist.gen5w.hud.slhold" bash -c "grep -qx 'persist.gen5w.hud.slhold=50;5' '$T/props'"
 check "0.8.4 general guidance params: hud_rulec_cfg, hud_near_cfg, hud_turn_cfg bridged to persist props" \
     bash -c "grep -qx 'persist.gen5w.hud.rulec.cfg=120;40;3;45;4000' '$T/props' && grep -qx 'persist.gen5w.hud.near.cfg=1100;60;120;35;25;12;600' '$T/props' && grep -qx 'persist.gen5w.hud.turn.cfg=20;65;110;35;2000;60' '$T/props'"
@@ -1238,6 +1245,7 @@ check "0.8.4 general guidance params: hud_rulec_cfg, hud_near_cfg, hud_turn_cfg 
 : > "$T/data/local/tmp/jmk-autoplay-hud/config"
 printf '# jmk params seq=2026122210\n' > "$T/data/nemesis/jmk-updates/params"
 echo boot-PG4 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "1.0.1 params: hud_slagain_cfg gone -> persist.gen5w.hud.slagain.cfg cleared" bash -c "grep -qx 'persist.gen5w.hud.slagain.cfg=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.slagain.cfg' ]"
 check "next batch params: hud_slhold gone -> persist.gen5w.hud.slhold cleared" bash -c "grep -qx 'persist.gen5w.hud.slhold=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.slhold' ]"
 # next batch 6y.7: slhold_cfg's table (sh, and the car's shell mksh): nothing said -> empty (on, StockHold's 50;5), any damage of a params file or of the flags -> 0;0 (off)
 SHP=$T/data/nemesis/jmk-updates/params; SHO=$T/data/nemesis/jmk-autoplay-hud/params-override; SHF=$T/data/nemesis/jmk-updates/flags; SHH='# jmk params seq=2026122303\n'
@@ -1470,7 +1478,7 @@ bt M3h; : > "$T/nem.log"; rm -f "$SD/stale-asked"; STALE_LINE=stale=PhoneProject
 check "M3: a stale car whose other app the server switches off: the one repair of this boot is for the switch (at once, not at the next boot)" bash -c "[ \$(grep -c '^repair' '$T/nem.log') = 1 ] && grep -qx 'cause=ports-off:HKMC_GPM.odex' '$SD/repair-last'"
 bt M3i; : > "$T/nem.log"; LPS=${UP3/PhoneProjection.odex mounted/PhoneProjection.odex unmounted} PORTS_LINE=ports=off:HKMC_GPM.odex PORTS_RC=13 svc; check "  a car with one app down: the same" test "$(grep -c '^repair' "$T/nem.log")" = 1
 # D-11: a damaged list = off for every switch that ships on
-OFFS="rulec.off aablank.off aastep.off aastep.n36 dipo.fb.off dipo.c4.off dipo.ur.off dipo.au.off owner.off restore.off aastop.off wver.off callkey.off aac.off aaready.off grade.off cpring.off toll.off rgtrace.off lfrpl.off sstrace.off sldist.off kkblue.off ev.off aapair.off aaarr.off cplanes.off cpwait.off ringdir.off slpaint.off"
+OFFS="rulec.off aablank.off aastep.off aastep.n36 dipo.fb.off dipo.c4.off dipo.ur.off dipo.au.off owner.off restore.off aastop.off wver.off callkey.off aac.off aaready.off grade.off cpring.off toll.off rgtrace.off lfrpl.off sstrace.off sldist.off kkblue.off ev.off aapair.off aaarr.off cplanes.off cpwait.off ringdir.off slpaint.off slagain.off"
 flagcase() { : > "$T/props"; bt "D11-$1"; printf "$2" > "$FL"; svc; miss=; for q in $OFFS; do [ "$(pr "persist.gen5w.hud.$q")" = "$3" ] || miss="$miss $q"; done; }
 flagcase a '' 1;                                   check "D-11: an empty list: every switch that ships on is off ($miss )" test -z "$miss"
 flagcase b "${HDR}hud_toll=1\nhud_gra" 1;          check "D-11: a list cut in a line: the same ($miss )" test -z "$miss"
@@ -1574,5 +1582,127 @@ car c5; export LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex unmounted\n/sys
 PROFILE_LINE="profile=none (the code could not be read)" svc; check "  nor when the code could not be read then" test "$(st state)" = reboot
 echo boot-Z > "$T/proc/sys/kernel/random/boot_id"; echo 99 > "$T/mute"; svc; check "  the next boot asks: checking" test "$(st state)" = checking; rm -f "$T/mute"
 unset JMK_PARK_RC JMK_PARK_WORD
+
+# ================ NEMESIS 1.18.0 (12-25, PROCESS-FLOWS 6z.9): a file every step let through has no row and no mount. The same car in both shapes: the whole status file, the repairs and the reports are the same
+AP5="HKMC_GPM HKMC_DiPO Iap2ServerApp HKMC_Navi_ExSL PhoneProjection"; ILIB=libautoreceiver_infobank.so
+S_md5() { set -- $(command md5 -r "$T$1"); echo "$1"; }
+P2APPS='profile=p1 parts=a b apps=HKMC_GPM,HKMC_DiPO libs=libautoreceiver_infobank.so knobs=log via=stock'
+ncar() {   # ncar <name>: a car with the five apps and the library as the firmware has them, settled in another boot than the install's
+    car "$1"; mkdir -p "$T/system/app" "$T/data/nemesis/livepatch/cache/pass" "$T/data/local/tmp/jmk-map-menu/outbox"; local a
+    for a in $AP5; do echo "stock $a" > "$T/system/app/$a.odex"; done; echo "stock lib" > "$T/system/lib/$ILIB"
+    post; SD=$T/data/nemesis/jmk-autoplay-hud; NP=$T/data/nemesis/jmk-autoplay-hud.ports; HL=$T/data/nemesis/jmk-autoplay-hud.log; read -r CSET < "$P/tools/p/set"; export PROFILE_LINE=$P2APPS JMK_PARK_RC=0 JMK_PARK_WORD=p; : > "$T/nem.log"
+}
+rowof() { echo "$1 /data/nemesis/livepatch/out$1 $2 $3 0123456789abcdef0123456789abcdef01234567" >> "$T/data/nemesis/livepatch/table"; }
+shape() {   # shape <old|new|upd> <ours...> : <passed...>: what `livepatch status`, the table and the cache say. old = 1.17.4 (a copy, mounted), new = 1.18.0 (nothing, its note), upd = the first boot of 1.18.0 over 1.17.4 (the copy's row, not mounted)
+    local how=$1 pass= x t m l=$'wrapper=1 safe=0'; shift; : > "$T/data/nemesis/livepatch/table"; rm -f "$T/data/nemesis/livepatch/cache/pass"/*
+    for x in "$@"; do
+        [ "$x" != : ] || { pass=1; continue; }
+        case "$x" in *.so) t=/system/lib/$x ;; *) t=/system/app/$x.odex ;; esac; m=$(S_md5 "$t")
+        if [ -z "$pass" ]; then rowof "$t" "$m" 22222222222222222222222222222222; l="$l"$'\n'"$t mounted"
+        else case $how in old) rowof "$t" "$m" "$m"; l="$l"$'\n'"$t mounted" ;; upd) rowof "$t" "$m" "$m"; l="$l"$'\n'"$t unmounted" ;; new) : > "$T/data/nemesis/livepatch/cache/pass/$m.0123456789abcdef0123456789abcdef01234567" ;; esac; fi
+    done
+    export LPS=$l
+}
+rec10() { echo "$1 10 ${2:-table} 1 n $(S_md5 "/system/app/$1.odex") - $CSET partA odex fam=- ctx=on key=- fw=- eng=- deps=-${3:+ no=$3}" >> "$NP"; }
+said() { grep -v '^at=' "$SD/status"; echo "repairs=$(grep -c '^repair' "$T/nem.log") job=$(tail -1 "$T/nemjob.log" 2>/dev/null)"; ls "$SD/outbox" "$T/data/local/tmp/jmk-map-menu/outbox" 2>/dev/null | grep -v '^/' | grep -v 'port-' | sort -u; }
+both() {   # both <name> <function that makes the case, given the shape>: the three shapes say the same
+    local h; for h in old new upd; do ncar "n-$h"; "$2" $h; bt "$h-1"; sed "s/$h-1/x/" "$T/proc/sys/kernel/random/boot_id" > "$WORK/bid"; cat "$WORK/bid" > "$T/proc/sys/kernel/random/boot_id"; svc; said > "$WORK/said.$h"; done
+    if cmp -s "$WORK/said.old" "$WORK/said.new" && cmp -s "$WORK/said.old" "$WORK/said.upd"; then ok "$1: $(tr '\n' ' ' < "$WORK/said.old" | cut -c1-170)"; else fail "$1" "$(diff "$WORK/said.old" "$WORK/said.new" | tr '\n' ' ' | cut -c1-300) // $(diff "$WORK/said.old" "$WORK/said.upd" | tr '\n' ' ' | cut -c1-300)"; fi
+}
+c_chk() { shape $1 HKMC_DiPO $ILIB : HKMC_GPM; rec10 HKMC_GPM table odexcheck; export STALE_LINE=stale=HKMC_GPM STALE_RC=12; }
+both "1.18.0: the on-car check refused the build" c_chk; check "  and that is: active, named as stock, no repair" bash -c "grep -qx state=active '$WORK/said.new' && grep -qx stock_apps=HKMC_GPM '$WORK/said.new' && grep -q '^repairs=0' '$WORK/said.new'"
+check "  its log line says why" grep -q 'HKMC_GPM.odex is the stock file and not a failed mount (its step let it through)' "$T/../car.n-new/data/nemesis/jmk-autoplay-hud.log"
+c_n10() { shape $1 HKMC_DiPO $ILIB : HKMC_GPM; rec10 HKMC_GPM HKMC_GPM nport10; unset STALE_LINE STALE_RC; }
+both "  nport could not port it" c_n10
+c_two() { c_chk $1; STALE_LINE="stale=HKMC_GPM HKMC_DiPO"; }
+both "  another app beside it is stale: failed, one repair" c_two; check "  (one repair)" grep -q '^repairs=1' "$WORK/said.new"; unset STALE_LINE STALE_RC
+c_na() { shape $1 HKMC_DiPO $ILIB : HKMC_GPM; mkdir -p "$SD/no-answer"; echo "boot-0 1 $CSET no answer from hud-ask" > "$SD/no-answer/HKMC_GPM"; }
+both "1.18.0: no answer at the install: built again at the next boot" c_na; check "  one repair, in job mode, then 'reboot'" bash -c "grep -qx state=reboot '$WORK/said.new' && grep -qx 'repairs=1 job=job=jmk-autoplay-hud-repair' '$WORK/said.new'"
+for h in old new; do ncar "nn-$h"; c_na $h; for b in 1 2 3 4 5; do bt "nn$b"; svc; done; echo "$(grep -c '^repair' "$T/nem.log") $(st state) $(ls "$SD/outbox" | grep -c no-answer-stopped)" > "$WORK/nn.$h"; done
+check "  never an answer: three repairs, then none, one report, as with 1.17.4" bash -c "cmp -s '$WORK/nn.old' '$WORK/nn.new' && [ \"\$(cat '$WORK/nn.new')\" = '3 active 1' ]"
+c_half() { export PROFILE_LINE="profile=p1 parts=a apps=HKMC_GPM,HKMC_DiPO,Iap2ServerApp libs= knobs=log via=stock"; shape $1 HKMC_GPM HKMC_DiPO Iap2ServerApp : PhoneProjection; echo "HKMC_GPM 0 HKMC_GPM 1 boot aaaa bbbb $CSET p_tbt" > "$NP"; echo "set=$CSET app=PhoneProjection why=exit 10" > "$SD/bridge-off"; }
+both "1.18.0: half a bridge of the table" c_half; check "  one repair, swapped at once" grep -qx 'repairs=1 job=job=' "$WORK/said.new"
+for h in old new; do ncar "nh-$h"; c_half $h; bt nh1; svc; bt nh2; svc; bt nh3; svc; grep -c '^repair' "$T/nem.log" > "$WORK/nh.$h"; done; check "  once only, as with 1.17.4" bash -c "[ \"\$(cat '$WORK/nh.old') \$(cat '$WORK/nh.new')\" = '1 1' ]"
+c_can() { shape $1 HKMC_GPM HKMC_DiPO $ILIB : PhoneProjection; echo "PhoneProjection $(S_md5 /system/app/PhoneProjection.odex) k 1 crash" > "$SD/ports-pass"; }
+both "1.18.0: PhoneProjection sent back by the canary" c_can; check "  patched= keeps pp, stock_apps= names it" bash -c "grep -q '^patched=.*pp' '$WORK/said.new' && grep -qx stock_apps=PhoneProjection '$WORK/said.new'"
+c_rec() { shape $1 HKMC_GPM HKMC_DiPO $ILIB : PhoneProjection; rm -f "$T/data/nemesis/livepatch/cache/pass"/*; mkdir -p "$SD/ports"; echo file=PhoneProjection > "$SD/ports/PhoneProjection"; }
+both "1.18.0: PhoneProjection taken out by a switch after it was built here" c_rec; check "  named as stock too" grep -qx stock_apps=PhoneProjection "$WORK/said.new"
+c_gone() { shape $1 HKMC_DiPO $ILIB : HKMC_GPM; export STALE_LINE=stale=HKMC_GPM STALE_RC=12; }
+both "1.18.0: stock without a word of ours, and it is stale" c_gone; check "  failed, one repair" bash -c "grep -qx state=failed '$WORK/said.new' && grep -q '^repairs=1' '$WORK/said.new'"; unset STALE_LINE STALE_RC
+c_off() { shape $1 HKMC_GPM $ILIB : HKMC_DiPO; rec10 HKMC_DiPO; export PORTS_LINE=ports=off:HKMC_GPM PORTS_RC=13; }
+both "1.18.0: a server's switch takes another app out" c_off; unset PORTS_LINE PORTS_RC
+# what stays a failure
+f18() { check "$1" bash -c "[ '$(st state)' = failed ] && [ '$(st reason)' = '$2' ] && [ $(grep -c '^repair' "$T/nem.log") = 0 ]"; }
+ncar nf1; shape new HKMC_DiPO $ILIB; bt f1; svc; f18 "1.18.0: no row, no record, no note: failed as before" "not mounted after the reboot: HKMC_GPM"
+ncar nf2; shape new HKMC_DiPO $ILIB : HKMC_GPM; bt f2; svc; f18 "  NEMESIS's note, but no reason of ours and not stale: failed as before" "not mounted after the reboot: HKMC_GPM"
+ncar nf8; export PROFILE_LINE="${P2APPS/HKMC_DiPO/HKMC_DiPO,PhoneProjection}"; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$SD/ports"; echo file=PhoneProjection > "$SD/ports/PhoneProjection"; echo "set=$CSET app=Iap2ServerApp why=x" > "$SD/bridge-off"
+bt f8; svc; check "  the profile still names it: its old record and a closed bridge are no reason: failed" bash -c "[ '$(st state)' = failed ] && [ '$(st reason)' = 'not mounted after the reboot: PhoneProjection' ]"
+ncar nf3; shape new HKMC_DiPO $ILIB; rec10 HKMC_GPM; echo "another stock file" > "$T/system/app/HKMC_GPM.odex"; bt f3; svc; f18 "  a record of another file: failed" "not mounted after the reboot: HKMC_GPM"
+ncar nf4; shape new HKMC_DiPO $ILIB; rec10 HKMC_GPM; rm -f "$T/system/app/HKMC_GPM.odex"; bt f4; svc; f18 "  the file is not there: failed" "not mounted after the reboot: HKMC_GPM"
+ncar nf5; shape new HKMC_GPM HKMC_DiPO $ILIB; LPS=${LPS/HKMC_GPM.odex mounted/HKMC_GPM.odex unmounted}; rec10 HKMC_GPM; bt f5; svc; f18 "  a row of our own build that is not mounted: failed, whatever a record says" "LivePatch took these down at boot: HKMC_GPM"
+ncar nf6; shape upd HKMC_DiPO $ILIB : HKMC_GPM; rec10 HKMC_GPM; echo "V041" > "$T/system/app/HKMC_GPM.odex"; bt f6; svc; f18 "  a copy's row and another stock file now (a firmware update): not read as left" "LivePatch took these down at boot: HKMC_GPM"
+ncar nf7; shape upd HKMC_DiPO $ILIB : HKMC_GPM; rec10 HKMC_GPM; echo "half a li" >> "$T/data/nemesis/livepatch/table"; bt f7; svc; f18 "  a table of another shape: nothing is read from it" "LivePatch took these down at boot: HKMC_GPM"
+# the library's old copy, the restart that is still to come, the install's own boot
+for h in old upd; do ncar "nl-$h"; shape $h HKMC_GPM HKMC_DiPO : $ILIB; bt nl; svc; said > "$WORK/nl.$h"; done; check "1.18.0: the old copy of a library is not 'taken down': active, no reason" bash -c "cmp -s '$WORK/nl.old' '$WORK/nl.upd' && grep -qx state=active '$WORK/nl.upd'"
+ncar nw; shape new HKMC_GPM HKMC_DiPO $ILIB; LPS=${LPS/HKMC_GPM.odex mounted/HKMC_GPM.odex unmounted}; bt nw; echo "boot-nw /system/app/HKMC_GPM.odex" > "$T/data/nemesis/livepatch/swap.wait"; svc; check "1.18.0: a new build waits for the restart (swap.wait of this boot): not a failure" test "$(st state)" = active
+bt nw2; svc; check "  the same line in another boot says nothing" test "$(st state)" = failed
+ncar ni; shape new HKMC_DiPO $ILIB : HKMC_GPM; rec10 HKMC_GPM; svc; check "1.18.0: in the boot the install ran in: reboot, nothing is judged" bash -c "[ '$(st state)' = reboot ] && ! grep -q 'not a failed mount' '$HL'"
+
+# ---- the audit of 12-25: what waits for the restart is neither fixed nor judged, and what is only said to be up is not mounted
+unset JMK_STALE_MAX   # the shipped count again: it is what H2 is about
+nrp() { grep -c "^repair" "$T/nem.log"; }; nw() { WF=$T/data/nemesis/livepatch/swap.wait; JF=$T/data/nemesis/livepatch/swap.job; }   # NEMESIS's two lists of this car: the restart's, and a job's between its commit and its swap
+down() { LPS=${LPS/$1.odex mounted/$1.odex unmounted}; }
+rec0() { echo "$1 0 $1 1 n $(S_md5 "/system/app/$1.odex") 22222222222222222222222222222222 $CSET p_tbt odex fam=base ctx=on key=k fw=f eng=nport+1:2 deps=d" >> "$NP"; }
+boxes() { ls "$SD/outbox" "$T/data/local/tmp/jmk-map-menu/outbox" 2>/dev/null | grep -- "$1" | sort -u | grep -c .; }
+f5() { local l a b c d e x; while read -r a b c d e x; do [ "$a" != "$1" ] || echo "$e"; done < "$NP"; }
+ncar h1; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; down HKMC_GPM; rec0 HKMC_GPM; bt h1; echo "boot-h1 /system/app/HKMC_GPM.odex" > "$WF"; svc
+check "H1: a port that waits for the restart is not reported as mounted, its line keeps n" test "$(f5 HKMC_GPM) $(boxes mounted) $(st state)" = "n 0 active"
+bt h1b; shape new HKMC_GPM HKMC_DiPO $ILIB; svc; check "  the boot it is up in: reported, once" test "$(f5 HKMC_GPM | grep -c '^n$') $(boxes mounted) $(st state)" = "0 1 active"
+ncar h1c; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; rec0 HKMC_GPM; bt h1c; echo "boot-h1c /system/app/HKMC_GPM.odex" > "$WF"; svc
+check "  an older result of ours is still up while the new one waits: the same" test "$(f5 HKMC_GPM) $(boxes mounted) $(st state)" = "n 0 active"
+ncar h1d; nw; shape new HKMC_DiPO $ILIB : HKMC_GPM; rec0 HKMC_GPM; mkdir -p "$SD/no-answer"; echo "boot-0 1 $CSET x" > "$SD/no-answer/HKMC_GPM"; bt h1d; JMK_PARK_RC=1 svc
+check "  nor one that is the stock file for want of an answer" test "$(f5 HKMC_GPM) $(boxes mounted)" = "n 0"
+hw() {   # hw <name> <list: wait|job>: the boot service's repair ran in this boot, the service starts again before the restart
+    ncar "$1"; nw; shape new HKMC_DiPO $ILIB : HKMC_GPM; rec10 HKMC_GPM; bt "$1"; STALE_LINE="stale=HKMC_GPM kind=bpopen" STALE_RC=12 svc
+    shape new HKMC_GPM HKMC_DiPO $ILIB; down HKMC_GPM; if [ "$2" = wait ]; then echo "boot-$1 /system/app/HKMC_GPM.odex" > "$WF"; else printf '/system/app/HKMC_GPM.odex\tcom.x\t\n' > "$JF"; fi; svc
+}
+hw h2 wait; check "H2: the repair waits for the restart, the service starts again: the count of the repairs stays, nothing is said to be repaired" test "$(cat "$SD/stale-asked" 2>/dev/null) $(boxes stale-repaired) $(nrp)" = "1 HKMC_GPM 0 1"
+check "  that is active, as before the second look; the log says why nothing is judged" bash -c "[ '$(st state)' = active ] && grep -q 'waits for the restart: neither repaired nor judged' '$HL'"
+check "  this firmware is not written down as the good one yet" bash -c "! grep -q . '$SD/good-fw' 2>/dev/null"
+rm -f "$WF"; for b in 1 2 3 4; do shape new HKMC_DiPO $ILIB : HKMC_GPM; bt "h2-$b"; STALE_LINE="stale=HKMC_GPM kind=bpopen" STALE_RC=12 svc; shape new HKMC_GPM HKMC_DiPO $ILIB; down HKMC_GPM; echo "boot-h2-$b /system/app/HKMC_GPM.odex" > "$WF"; svc; done
+check "  a repair that never helps, the service started twice in every boot: two repairs in all, then none" test "$(nrp) $(boxes stale-repair-stopped)" = "2 1"
+bt h2z; rm -f "$WF"; shape new HKMC_GPM HKMC_DiPO $ILIB; svc; check "  up after the restart: now it is repaired, the count goes, one report" test "$([ -f "$SD/stale-asked" ] || echo gone) $(boxes stale-repaired)" = "gone 1"
+hw h2j job; check "H2, A3: between the commit and the swap (swap.job) the same" test "$(cat "$SD/stale-asked" 2>/dev/null) $(boxes stale-repaired) $(nrp) $(st state)" = "1 HKMC_GPM 0 1 active"
+bt h2j2; LPS=${LPS/wrapper=1/wrapper=0}; svc; check "  a list left there with the wrapper off says nothing (no boot of NEMESIS ever takes it away)" test "$(st state)" = failed
+ncar h2p; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; echo "1 $CSET HKMC_GPM" > "$SD/ports-off"; bt h2p; echo "boot-h2p /system/app/HKMC_DiPO.odex" > "$WF"; svc; check "  the count of the switched-off ports stays too" grep -q '^1 ' "$SD/ports-off"
+rm -f "$WF"; bt h2p2; svc; check "    and goes when nothing waits" test ! -f "$SD/ports-off"
+for h in old new; do ncar "h2f-$h"; nw; c_gone $h; bt h2f; svc; grep -E '^(state|reason)=' "$SD/status" > "$WORK/h2f.$h"
+    if [ $h = new ]; then unset STALE_LINE STALE_RC; shape new HKMC_GPM HKMC_DiPO $ILIB; down HKMC_GPM; echo "boot-h2f /system/app/HKMC_GPM.odex" > "$WF"; fi; svc; grep -E '^(state|reason)=' "$SD/status" >> "$WORK/h2f.$h"; echo "$(nrp)" >> "$WORK/h2f.$h"; unset STALE_LINE STALE_RC; done
+check "H2: a failed mount whose repair waits for the restart stays failed in that boot, as with 1.17.4" cmp -s "$WORK/h2f.old" "$WORK/h2f.new"
+ncar h2m; nw; export STALE_LINE=stale=HKMC_GPM STALE_RC=12; shape new HKMC_GPM HKMC_DiPO $ILIB; down HKMC_GPM; bt h2m; echo "boot-h2m /system/app/HKMC_GPM.odex" > "$WF"; svc
+check "  somebody else's repair waits for it (an older AutoPlay still calls it stale): no second repair, nothing counted" test "$(nrp) $([ -f "$SD/stale-asked" ] || echo none)" = "0 none"
+STALE_LINE="stale=HKMC_GPM HKMC_DiPO"; bt h2m2; echo "boot-h2m2 /system/app/HKMC_GPM.odex" > "$WF"; svc; check "    another app beside it does not wait: one repair" test "$(nrp)" = 1; unset STALE_LINE STALE_RC
+# H3: the canary's line is of the stock file it was written for. An app's line holds the md5 of the code, which only a VM can read: asked for only when nothing else has an answer
+C1=11111111111111111111111111111111; C2=22222222222222222222222222222222; NVA=HKMC_Navi_ExSL
+h3() {   # h3 <name> <2nd word of the line> <code now>: the profile names the navigation, hud-ask says not stale (AutoPlay 2.0.0)
+    ncar "$1"; export PROFILE_LINE="${P2APPS/HKMC_DiPO/HKMC_DiPO,$NVA}"; shape new HKMC_GPM HKMC_DiPO $ILIB; echo "$NVA $2 k 1 anr traces.txt" > "$SD/ports-pass"; bt "$1"; REAL_WAIT=1 CODE_NOW=$3 svc; }
+vms() { [ -f "$T/vm.log" ] && grep -c '^vm' "$T/vm.log" || echo 0; }
+h3 h3a $C1 $C2; check "H3: the canary's line of another firmware's file is no reason: failed as before" test "$(st state) $(st reason)" = "failed not mounted after the reboot: $NVA"
+h3 h3b $C1 $C1; check "  of this very code: this car's canary, active; one look into the file" test "$(st state) $(vms) $(nrp) $(grep -c "this car's canary, by its code" "$HL")" = "active 1 0 1"
+ncar h3c; M=$(S_md5 /system/app/$NVA.odex); h3 h3c "$M" $C2; check "  a line with the md5 of the file itself: active without a look" test "$(st state) $(vms)" = "active 0"
+h3 h3d $C1 none; check "  the code cannot be read: the line stands, the log says so" bash -c "[ '$(st state)' = active ] && grep -q 'could not be read (exit .*: its canary line stands' '$HL'"
+h3 h3e $C1 $C2; export PROFILE_LINE=$P2APPS; rm -f "$T/vm.log"; bt h3e2; svc; check "  the profile leaves it out: as before, no look" test "$(st state) $(vms)" = "active 0"
+# the re-audit of 12-25: the service has the ANDROID_DATA of whoever started NEMESIS's watchdog (init: /data; the Manager, adb or another package's program: anything, or none)
+for w in none unwritable foreign; do
+    case $w in none) AD= ;; unwritable) AD=$WORK/ro; mkdir -p "$AD/dalvik-cache"; chmod 500 "$AD/dalvik-cache" ;; foreign) AD=$WORK/other/var; mkdir -p "$AD/dalvik-cache" ;; esac
+    export ANDROID_DATA=$AD; [ -n "$AD" ] || unset ANDROID_DATA
+    h3 "h3v-$w" $C1 $C2; r="$(st state)"; h3 "h3w-$w" $C1 $C1; check "H3, ANDROID_DATA $w: another file's line is failed, this car's canary active, each by its code" test "$r $(st state) $(vms) $(grep -c 'could not be read' "$HL")" = "failed active 1 0"
+    check "  the VM's cache is a folder of its own, gone afterwards" test "$(ls "$WORK/other/var/dalvik-cache" 2>/dev/null | grep -c .) $(ls -d "$SD"/canary.* 2>/dev/null | grep -c .)" = "0 0"
+done; unset ANDROID_DATA; chmod 700 "$WORK/ro/dalvik-cache"
+# H4: NEMESIS's own safe mode of one boot is not in `livepatch status`
+for w in 2 3; do ncar "h4-$w"; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; down HKMC_GPM; down HKMC_DiPO; bt "h4-$w"; echo "boot-h4-$w $w" > "$T/data/nemesis/livepatch/safeboot"; svc
+    check "H4: safe mode of this boot (safeboot $w): state=safe, nothing reported or repaired" test "$(st state) $(boxes boot-failed) $(nrp)" = "safe 0 0"; done
+bt h4n; svc; check "  the word of another boot says nothing" test "$(st state)" = failed
+echo "boot-h4n 1" > "$T/data/nemesis/livepatch/safeboot"; svc; check "  nor a word NEMESIS does not write" test "$(st state)" = failed
 
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

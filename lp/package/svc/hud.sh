@@ -42,14 +42,14 @@ while [ "$(getprop sys.boot_completed)" != 1 ] && [ $n -lt 120 ]; do sleep 5; n=
 hud_dirs   # 0.6.3: our folders (the menu made them up to 3.7.2)
 repair_dir_ensure   # 0.6.4: the folder the menu watches for our repair marks
 repair_mark_sweep   # 0.6.4: a repair-running mark of an earlier boot (a power loss while it ran) goes first
-rm -rf "${STORE:?}"/facts.* "${STORE:?}/steptimes" 2>/dev/null   # left by an install or a repair that was stopped (another boot's are never read anyway)
+rm -rf "${STORE:?}"/facts.* "${STORE:?}/steptimes" "${STORE:?}/canary.var" "${STORE:?}/canary.code" 2>/dev/null   # left by an install or a repair that was stopped (another boot's are never read anyway)
 rm -f "$JUDGES_BOOT" "$JUDGES_BOOT".* 2>/dev/null   # AutoPlay's kept `judges` answer lives for this judgement only: one left when the power went goes first
 fw_early   # next batch (6z.4): the firmware changed since the last good boot: AutoPlay's own repair waits for our answer
 DECIDE_REPAIR=1; decide; DECIDE_REPAIR=   # 0.6.4: only the boot judgement asks for a repair of a stale mount (not the postinstall)
 rm -f "$JUDGES_BOOT" "$JUDGES_BOOT".* 2>/dev/null
 judged() {   # what is said after a judgement: the good firmware, AutoPlay's wait, the status, the log line, the report
     [ -n "$NO_ANSWER" ] || rm -f "$STORE/unanswered"   # an answer: the count of boots without one starts again
-    [ "$STATE" != active ] || [ -n "$LIB_DOWN" ] || fw_good   # audit D-05: with a library of ours down this firmware is not the good one yet
+    [ "$STATE" != active ] || [ -n "$LIB_DOWN" ] || [ -n "$LP_WAITS" ] || fw_good   # audit D-05: with a library of ours down this firmware is not the good one yet; nor with a change that waits for the restart
     [ -n "$FW_PEND" ] || [ ! -f "$FW_WAITF" ] || fw_wait done
     write_status "$STATE" "$REASON"
     log "boot: state=$STATE set=${PROFILE:-none} patched=${PATCHED:-none}${STOCK_APPS:+ stock_apps=$STOCK_APPS}${REASON:+ ($REASON)}"
