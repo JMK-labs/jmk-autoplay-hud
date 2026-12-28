@@ -278,6 +278,7 @@ public final class StockLanes {
                 on = "1".equals(env.getProp(PROP_ON));
                 if (on) {
                     LaneEngineV2.switches(env.getProp(PROP_PAINT_OFF), env.getProp(PROP_AGAIN_OFF), env.getProp(LaneEngineV2.PROP_AGAIN_CFG));
+                    LaneEngineV2.ext(env.getProp(LaneEngineV2.PROP_EXT));
                     rec = "1".equals(env.getProp(PROP_REC));
                     nearM = near(env.getProp(PROP_NEAR), NEAR_DEFAULT);
                     nearXM = near(env.getProp(PROP_NEARX), NEARX_DEFAULT);
@@ -288,6 +289,7 @@ public final class StockLanes {
                     dPassM = near(env.getProp(PROP_DPASS), DPASS_DEFAULT);
                     dKmM = near(env.getProp(PROP_DKM), DKM_DEFAULT);
                     StockHold.config(env.getProp(StockHold.PROP));
+                    StockHold.configExt(env.getProp(StockHold.PROP_CFG));
                     v2On = "1".equals(env.getProp(LaneEngineV2.PROP_ON));
                     v2Grey = v2On && "1".equals(env.getProp(LaneEngineV2.PROP_GREY));
                     v2Cfg = v2On ? LaneEngineV2.Config.parse(env.getProp(LaneEngineV2.PROP_CFG)) : LaneEngineV2.Config.DEFAULT;
@@ -1041,6 +1043,8 @@ public final class StockLanes {
         v2Grey = false;
         v2Cfg = LaneEngineV2.Config.DEFAULT;
         LaneEngineV2.switches("", "", "");
+        LaneEngineV2.ext("");
+        StockHold.configExt("");
         V2_LIVE.reset();
         nearM = NEAR_DEFAULT;
         nearXM = NEARX_DEFAULT;

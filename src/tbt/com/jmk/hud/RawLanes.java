@@ -382,6 +382,22 @@ public final class RawLanes {
         }
     }
 
+    private static volatile java.lang.reflect.Method effCpInM;
+    private static volatile boolean effLooked;
+
+    private static void notifyEffectCpIn() {
+        try {
+            if (!effLooked) {
+                effLooked = true;
+                effCpInM = Class.forName("com.jmk.hud.EffectCheck").getMethod("cpIn");
+            }
+            java.lang.reflect.Method m = effCpInM;
+            if (m != null) m.invoke(null);
+        } catch (Throwable ignored) {
+            // report-only: EffectCheck absent in standalone tests or tbt-only build
+        }
+    }
+
     private static final int[] STATUS = new int[MAX];
     private static final int[][] ANGLES = new int[MAX][];
     private static final int[][] HL = new int[MAX][];
@@ -485,6 +501,7 @@ public final class RawLanes {
         try {
             if (kind == 2) {   // 0.3.20 / 0.6.9: the maneuver message (0x5202) feeds Idx and CpDist (item 1 idx, item 3 type, item 5 segment distance)
                 rgManeuver();   // 0.7.1 late: the route guidance trace (log only; Resub, by name)
+                notifyEffectCpIn();   // porter redesign 4.9: report-only CarPlay 0x5202 input counter
                 Idx.man(msg);
                 if (msg instanceof Iap2NotiMsg) {
                     Iap2NotiMsg.Iap2ObjGroup g2 = ((Iap2NotiMsg) msg).getItemGroup();

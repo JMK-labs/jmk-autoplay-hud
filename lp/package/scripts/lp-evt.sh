@@ -238,7 +238,7 @@ guide_expire() {
 }
 # The ring (0.3.8): the last lines of our own JMKHUD log tag, kept in two files so a 제보 pressed after the drive still has the drive (the logcat buffer holds 1-2 minutes). Format of a line:
 #   <epoch s> <MM-DD HH:MM:SS.mmm> <pid> <message>      only our own messages (the allow-list below: kinds, metres, counts, reason codes; no route text), at most 200 bytes, others are dropped
-# ring.0 is the newer file, ring.1 the older: at 3000 lines ring.0 becomes ring.1 (and at every service start). Both 0644 root. JMK MAP menu 3.0.2 sends them with the 제보.
+# ring.0 is the newer file, ring.1 the older: at 3000 lines ring.0 becomes ring.1 (service restarts keep appending while ring.0 < 3000 lines). Both 0644 root. JMK MAP menu 3.0.2 sends them with the 제보.
 RING0=$STORE/ring.0; RING1=$STORE/ring.1; RING_N=0; RING_MAX=3000
 # 0.7.1: the turn snapshot. The 제보 (기록 보내기) carries ring.1 and ring.0, so a long drive pushes the turn lines of an earlier stretch out at the second rotation. At each
 # rotation (and service start) the new ring.0 starts with the last RING_SNAP "Turn: " lines of the file that just became ring.1 (input -> output of a turn, numbers only), as
@@ -270,9 +270,26 @@ ring_snap() {   # ring_snap <the file that just became the older one>: its last 
     done < "$f"
     return 0
 }
-ring_open() {   # at the service start: the run before is the older file
+ring_open() {   # at the service start: keep appending to ring.0 unless full (prevents empty/short restarts from wiping the previous drive in ring.1)
+    local l= n=0
     mkdir -p "$STORE" 2>/dev/null
-    [ -f "$RING0" ] && mv "$RING0" "$RING1" 2>/dev/null
+    if [ -f "$RING0" ]; then
+        while IFS= read -r l; do n=$((n + 1)); done < "$RING0"
+        if [ -n "$l" ]; then
+            echo "" >> "$RING0" 2>/dev/null   # power-cut partial last line without trailing newline: terminate before appending
+            n=$((n + 1))
+        fi
+        if [ $n -ge $RING_MAX ]; then
+            mv "$RING0" "$RING1" 2>/dev/null
+            : > "$RING0" 2>/dev/null && chmod 0644 "$RING0" 2>/dev/null
+            RING_N=0
+            ring_snap "$RING1"
+            return 0
+        fi
+        chmod 0644 "$RING0" 2>/dev/null
+        RING_N=$n
+        return 0
+    fi
     : > "$RING0" 2>/dev/null && chmod 0644 "$RING0" 2>/dev/null
     RING_N=0
     ring_snap "$RING1"
@@ -477,6 +494,7 @@ evt_line() {
         *"EVT release "*) kind=release; rest=${1#*EVT release } ;;   # 0.3.12: the passed-maneuver release (would = the rule fired with the switch off, done = the cluster and HUD were cleared)
         *"EVT cp-raw "*) kind=raw; rest=${1#*EVT cp-raw } ;;
         *"EVT out-sum "*) kind=outsum; rest=${1#*EVT out-sum } ;;   # 0.3.21: the frame record's sums (frames and the four checks, rule C's drops)
+        *"EVT eff-sum "*) kind=effsum; rest=${1#*EVT eff-sum } ;;   # porter redesign 4.9: report-only guidance effect sums (in/out/skip/badturn/baddist/badunit/zero/bad)
         *"EVT aastep-sum "*) kind=aasum; rest=${1#*EVT aastep-sum } ;;   # 0.6.5: what the legacy Android Auto events met at Leafia's primary step (numbers only)
         *"EVT aastep "*) kind=aastep; rest=${1#*EVT aastep } ;;   # 0.6.5: Leafia's primary step answered by Out (why: orig, stale, t12, t36, nomatch, off, err)
         *"EVT aafp "*) kind=aafp; rest=${1#*EVT aafp } ;;   # 0.6.5: the phone's distance units and resend gap per guidance (no place, no text)
@@ -488,7 +506,7 @@ evt_line() {
     case "$seq" in ''|*[!0-9]*) return 0 ;; esac
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
-    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig|release|facility|vals|textcmp|outsum|aastep|aasum|aafp) ;; *) evt_plain "$proj" || return 0 ;; esac
+    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig|release|facility|vals|textcmp|outsum|effsum|aastep|aasum|aafp) ;; *) evt_plain "$proj" || return 0 ;; esac
     mkdir -p "$EVT_SEEN" 2>/dev/null
     f=$EVT_SEEN/$(boot_token)-$pid
     [ -f "$f" ] && read -r last < "$f"
@@ -581,6 +599,17 @@ evt_line() {
                 [ ${#n} -le 6 ] || continue
                 [ "$n" -gt 0 ] || continue
                 evt_add "out.$proj.${w%%=*}" "$n"
+            done
+            return 0 ;;
+        effsum)   # porter redesign 4.9: report-only effect check sums added to eff.<proj>.<what> (1..6 digits; 0 adds nothing)
+            case "$proj" in cp|aa) ;; *) return 0 ;; esac
+            for w in $rest; do
+                case "$w" in in=*|out=*|skip=*|badturn=*|baddist=*|badunit=*|zero=*|bad=*) ;; *) continue ;; esac
+                n=${w#*=}
+                case "$n" in ''|*[!0-9]*) continue ;; esac
+                [ ${#n} -le 6 ] || continue
+                [ "$n" -gt 0 ] || continue
+                evt_add "eff.$proj.${w%%=*}" "$n"
             done
             return 0 ;;
         aastep)   # 0.6.5: one count per answer kind, Android Auto only
@@ -727,6 +756,8 @@ evt_lines() {
             echo "slot=${rest%%.*} got=${rest#*.got} n=$n"
         elif [ "$2" = out ]; then
             echo "proj=${rest%%.*} what=${rest#*.} n=$n"
+        elif [ "$2" = eff ]; then
+            echo "proj=${rest%%.*} what=${rest#*.} n=$n"
         elif [ "$2" = aastep ]; then
             case "$rest" in gapd.*) echo "gapd=${rest#gapd.} n=$n" ;; *) echo "what=$rest n=$n" ;; esac   # 0.6.5: aastep.<why|e2|e14|turn|d|opened|held> and aastep.gapd.<near|above|below>
         elif [ "$2" = aafp ]; then
@@ -779,7 +810,7 @@ evt_send() {
     [ -d "$box" ] || return 1
     case "$VER" in ''|*[!0-9.]*) return 1 ;; esac
     y=${day%????}; mm=${day#????}; dd=${mm#??}; mm=${mm%??}; d=$y-$mm-$dd
-    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; xcls) msg="hud cluster text ends" ;; out) msg="hud out checks" ;; aastep) msg="aa primary step" ;; aafp) msg="aa phone fingerprint" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; slsh) msg="hud slanes shadow" ;; slhold) msg="hud lane hold" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
+    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; xcls) msg="hud cluster text ends" ;; out) msg="hud out checks" ;; eff) msg="hud effect check" ;; aastep) msg="aa primary step" ;; aafp) msg="aa phone fingerprint" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; slsh) msg="hud slanes shadow" ;; slhold) msg="hud lane hold" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
     local _nl='
 ' _rem=$lines
     while [ -n "$_rem" ]; do
@@ -804,7 +835,7 @@ evt_flush() {
         day=${dd##*/}
         case "$day" in ''|*[!0-9]*|seen) continue ;; esac
         [ "$day" -lt "$today" ] || continue
-        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals textcmp xchk xcls out aastep aafp gdur lstale slsh slhold; do
+        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals textcmp xchk xcls out eff aastep aafp gdur lstale slsh slhold; do
             if [ -f "$dd/.sent-$kind" ]; then
                 [ -f "$box/$ID-hud-$day-$kind.json" ] && continue
                 for f in "$dd"/$kind.*; do [ -f "$f" ] && rm -f "$f"; done

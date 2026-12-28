@@ -171,6 +171,25 @@ public final class ResubTest {
         check("a new connection forgets a restart that never saw a message", !o.contains("EVT"));
         trace();
         rgtrace();
+        check("PROP_DELAY_MS fits KitKat (<=31B)", Resub.PROP_DELAY_MS.length() <= 31);
+        check("parseDelayMs: empty/0/low/high/bad -> 0",
+                Resub.parseDelayMs(null) == 0 && Resub.parseDelayMs("") == 0
+                && Resub.parseDelayMs("0") == 0 && Resub.parseDelayMs("1999") == 0
+                && Resub.parseDelayMs("15001") == 0 && Resub.parseDelayMs("abc") == 0);
+        check("parseDelayMs: bounds 2000..15000 accepted",
+                Resub.parseDelayMs("2000") == 2000 && Resub.parseDelayMs("5000") == 5000
+                && Resub.parseDelayMs("15000") == 15000);
+        // LOW-3: combined 0x5201 + 0x5202 in one buffer sets seenActive; traceRoute active/rerouting states set seenActive
+        Resub.session();
+        check("LOW-3: fresh session has seenActive=false", !Resub.isSeenActive());
+        byte[] combo = new byte[16];
+        System.arraycopy(msg(0x5201), 0, combo, 0, 8);
+        System.arraycopy(msg(0x5202), 0, combo, 8, 8);
+        Resub.iapIn(combo, combo.length);
+        check("LOW-3: 0x5201 followed by 0x5202 in same buffer sets seenActive", Resub.isSeenActive());
+        Resub.session();
+        Resub.traceRoute(5, -1);
+        check("LOW-3: traceRoute rerouting state=5 sets seenActive", Resub.isSeenActive());
         System.out.println(fails == 0 ? "resub: passed" : "resub: FAILED " + fails);
         System.exit(fails == 0 ? 0 : 1);
     }

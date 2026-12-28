@@ -105,7 +105,7 @@ canary_start() {
     CANARY_N=$((CANARY_N + 1)); local run="$(boot_token) $CANARY_N"; echo "$run" > "$STORE/canary.run"; rm -f "$STORE/canary.rc"
     ( { sh "$PKG/tools/hud-step" canary < /dev/null 2>&1; echo $? > "$STORE/canary.rc"; } | while IFS= read -r l; do log "canary: $l"; done
       l=; read -r l < "$STORE/canary.run" 2>/dev/null; rc=; read -r rc < "$STORE/canary.rc" 2>/dev/null
-      [ "$l" != "$run" ] || case "$rc" in ''|*[!0-9]*) ;; *) [ "$rc" -ge 128 ] || boot_token > "$STORE/canary.end" ;; esac ) &   # 0.6.4: the end mark names its boot
+      [ "$l" != "$run" ] || case "$rc" in ''|*[!0-9]*|72) ;; *) [ "$rc" -ge 128 ] || boot_token > "$STORE/canary.end" ;; esac ) &   # 0.6.4: the end mark names its boot; 72 = VM signal death (lp-launch.sh)
     echo $! > "$CANARY_PID"
     log "canary: started (pid $!)"
 }
@@ -115,6 +115,7 @@ canary_stop() {
     [ -f "$CANARY_PID" ] && read -r p < "$CANARY_PID" && [ -n "$p" ] && kill -0 "$p" 2>/dev/null && { killtree "$p"; log "canary: stopped (pid $p, $1)"; }
     rm -f "$CANARY_PID"
 }
+canary_may() { case "$STATE" in reboot|active) return 0 ;; safe|checking) return 1 ;; *) ours_mounted ;; esac; }
 canary_tick() {
     if [ -z "$CANARY_DONE" ] && [ -f "$STORE/canary.end" ]; then rm -f "$CANARY_PID"; CANARY_DONE=1; log "canary: ended by itself (no more to watch this boot)"; fi
 }
@@ -124,7 +125,7 @@ canary_tick() {
 power_down() { ap_power; [ "$AP_POWER" = down ]; }
 # 0.6.4: a second start of this service in the same boot (by hand; the mode stays background) leaves a canary that ended in THIS boot ended; an end mark of another boot goes
 if [ -f "$STORE/canary.end" ] && [ "$(cat "$STORE/canary.end" 2>/dev/null)" = "$(boot_token)" ]; then CANARY_DONE=1; log "canary: ended earlier in this boot (not started again)"; else rm -f "$STORE/canary.end"; fi
-case "$STATE" in reboot|active) canary_start ;; esac
+canary_may && canary_start
 n=0; ev_k=0; fw_k=0; fw_park=; ask_n=0; ask_w=0; ask_e=24; ask_end=; PAUSED=; USER_PREV=1   # USER_PREV=1: the first pass runs user_props each second (a property left from before this start is cleared)
 while [ -f "$STORE/installed" ]; do
     if [ -n "$JMK_HUD_LOOPS" ]; then [ "$JMK_HUD_LOOPS" -gt 0 ] || break; JMK_HUD_LOOPS=$((JMK_HUD_LOOPS - 1)); fi   # tests only: N passes of the loop
@@ -140,7 +141,7 @@ while [ -f "$STORE/installed" ]; do
     for s1 in 1 2 3 4 5; do sleep 1; [ -f "$STORE/installed" ] || break 2; req_tick; done
     canary_tick
     ! power_down || continue   # it went down in these seconds: nothing new begins
-    if [ -n "$PAUSED" ]; then PAUSED=; CONF_SIG=; USER_PREV=1; log "power: up again: work resumes (config applied again, log reader restarted)"; case "$STATE" in reboot|active) canary_start ;; esac; fi
+    if [ -n "$PAUSED" ]; then PAUSED=; CONF_SIG=; USER_PREV=1; log "power: up again: work resumes (config applied again, log reader restarted)"; canary_may && canary_start; fi
     # next batch (6z.4): a repair after a firmware update that waits (not P, busy): asked again every 30 s for five minutes, then every minute (P is a question to the menu's program). Not while down.
     if [ -n "$FW_PEND" ]; then
         fw_k=$((fw_k + 1)); fw_e=12; [ $fw_k -gt 60 ] || fw_e=6
@@ -170,7 +171,7 @@ while [ -f "$STORE/installed" ]; do
             [ -z "$ask_end" ] || STATE=failed
             [ $ask_n != 3 ] || report boot-no-answer "$(fail_detail)"
         fi
-        judged; [ -n "$NO_ANSWER" ] || { serve; case "$STATE" in reboot|active) canary_start ;; esac; }
+        judged; [ -n "$NO_ANSWER" ] || { serve; canary_may && canary_start; }
     fi
     case "$STATE" in
         reboot|active) ;;

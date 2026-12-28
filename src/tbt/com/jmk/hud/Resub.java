@@ -19,9 +19,13 @@ import android.util.Log;
  */
 public final class Resub {
     private static final String TAG = "JMKHUD";
+    /** 26 B <= KitKat 31 B; optional delayed 2nd resub (ms, 2000..15000; 0/empty = OFF; GitHub #74). */
+    static final String PROP_DELAY_MS = "persist.gen5w.hud.resub.ms";
+    static final int DELAY_MIN = 2000, DELAY_MAX = 15000;
     private static int gen;
     private static int doneGen = -1;
     private static volatile boolean waiting;
+    private static volatile boolean seenActive;
     private static long at;
     private static int waitGen;
 
@@ -33,6 +37,7 @@ public final class Resub {
             synchronized (Resub.class) {
                 gen++;
                 waiting = false;
+                seenActive = false;
             }
         } catch (Throwable t) {
             // never worth a failure
@@ -56,20 +61,28 @@ public final class Resub {
         }
     }
 
+    static boolean isSeenActive() { return seenActive; }
+
     /**
      * Bytes of the iAP2 relay on their way from the phone to the car's iAP2 service (the same three hand-overs as Evt.iapIn): while a restart waits for its first
      * route-guidance message (id 0x5200..0x5203; each message starts with 0x40 0x40, a length and the id), one line with the time since the restart. Nothing is kept of the bytes.
      */
     public static void iapIn(byte[] b, int len) {
         try {
-            if (!waiting || b == null || len < 6) return;
+            if (b == null || len < 6) return;
+            if (!waiting && seenActive) return;
             if (len > b.length) len = b.length;
+            boolean sawAny = false;
             for (int i = 0; i + 6 <= len; i++) {
                 if (b[i] == 0x40 && b[i + 1] == 0x40 && b[i + 4] == 0x52 && b[i + 5] >= 0 && b[i + 5] <= 3) {
-                    first();
-                    return;
+                    sawAny = true;
+                    if (b[i + 5] == 2) {
+                        seenActive = true;
+                        if (!waiting) break;
+                    }
                 }
             }
+            if (sawAny && waiting) first();
         } catch (Throwable t) {
             // never worth a failure
         }
@@ -94,6 +107,10 @@ public final class Resub {
 
     /** The restart of generation g; res: ok (the stock method ran), none (the owner is not there yet), err (the call threw). */
     static String restart(int g) {
+        return restartWhy(g, "restart", "handover");
+    }
+
+    static String restartWhy(int g, String why, String trig) {
         String res;
         try {
             Object owner = Stock.leafiaOwner();   // 6t F2: e/u.leafiaOwner read directly (was Class.forName of the obfuscated class name)
@@ -114,13 +131,33 @@ public final class Resub {
         } catch (Throwable t) {
             res = "err";
         }
-        if ("ok".equals(res)) trace("handover");
+        if ("ok".equals(res)) trace(trig);
         try {
-            Log.i(TAG, "EVT cp-resub why=restart gen=" + g + " res=" + res + " seq=" + Evt.nextSeq() + " pid=" + android.os.Process.myPid());
+            Log.i(TAG, "EVT cp-resub why=" + why + " gen=" + g + " res=" + res + " seq=" + Evt.nextSeq() + " pid=" + android.os.Process.myPid());
         } catch (Throwable t) {
             // never worth a failure
         }
         return res;
+    }
+
+    static int parseDelayMs(String s) {
+        if (s == null || s.length() == 0) return 0;
+        try {
+            int v = Integer.parseInt(s.trim());
+            return (v >= DELAY_MIN && v <= DELAY_MAX) ? v : 0;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private static int delayMs() {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Object v = sp.getMethod("get", String.class, String.class).invoke(null, PROP_DELAY_MS, "");
+            return parseDelayMs(v == null ? "" : String.valueOf(v));
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ the route guidance trace (log only, nothing decided by it)
@@ -189,6 +226,7 @@ public final class Resub {
     /** RawLanes.cur, a route guidance update (0x5201): its state (item 1, Integer.MIN_VALUE: not carried) and current maneuver (item 13, -1: not carried) */
     public static void traceRoute(int state, int curIdx) {
         try {
+            if (state == 1 || state == 3 || state == 4 || state == 5 || state == 6) seenActive = true;
             if (RawLanes.rgOff()) return;   // 0.7.1 late: the kill switch hud_rgtrace=0
             synchronized (Resub.class) {
                 if (state != Integer.MIN_VALUE) lastSt = state;
@@ -317,7 +355,15 @@ public final class Resub {
 
         public void run() {
             try {
-                restart(g);
+                String res = restart(g);
+                int delay = "ok".equals(res) ? delayMs() : 0;
+                if (delay >= DELAY_MIN) {
+                    Thread.sleep(delay);
+                    synchronized (Resub.class) {
+                        if (g != gen || seenActive) return;
+                    }
+                    restartWhy(g, "delay", "delay");
+                }
             } catch (Throwable t) {
                 // never worth a failure
             }

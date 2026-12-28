@@ -259,7 +259,14 @@ public final class StockHoldTest {
     static String paintOff = "1";
 
     public static void main(String[] x) throws Exception {
-        eq("the property name fits KitKat", true, StockHold.PROP.length() <= 31 && StockLanes.PROP_PAINT_OFF.length() <= 31);
+        eq("the property name fits KitKat", true, StockHold.PROP.length() <= 31 && StockHold.PROP_CFG.length() <= 31 && StockLanes.PROP_PAINT_OFF.length() <= 31);
+        eq("parseCfg default", "20 60 50", StockHold.parseCfg(null)[0] + " " + StockHold.parseCfg(null)[1] + " " + StockHold.parseCfg(null)[2]);
+        int[] pc = StockHold.parseCfg("10;120;80");
+        eq("parseCfg custom", "10 120 80", pc[0] + " " + pc[1] + " " + pc[2]);
+        int[] pcl = StockHold.parseCfg("-5;999;5");
+        eq("parseCfg clamps to bounds", "0 200 10", pcl[0] + " " + pcl[1] + " " + pcl[2]);
+        int[] pbad = StockHold.parseCfg("bad;1;2");
+        eq("parseCfg malformed -> defaults", "20 60 50", pbad[0] + " " + pbad[1] + " " + pbad[2]);
         again();
         for (String v : new String[] { "0;0", "50;0", "0;5", "50", "50;5;1", "151;5", "50;9", "-1;5", "a;b", "50;", "50 ;5" }) {
             Sim s = near(v);

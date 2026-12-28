@@ -556,6 +556,210 @@ pub fn cmd_dedup(rules_root: &Path) -> Res<String> {
     ))
 }
 
+/// Phase 1 (host-only): `nport stock-check <target> [--fw <dir>] [--ref <path> ...] [--group-stats <json>] [--hook-classes <txt>]`
+#[cfg(feature = "host")]
+pub fn cmd_stock_check(
+    target: &Path,
+    fw: Option<&Path>,
+    refs: &[PathBuf],
+    group_stats_path: Option<&Path>,
+    hook_classes_path: Option<&Path>,
+) -> Res<(bool, String)> {
+    use crate::stock::{check_stock, format_stock_json, FleetStats, StockVerdict};
+    let fleet = match group_stats_path {
+        Some(p) => {
+            let txt = match fs::read_to_string(p) {
+                Ok(s) => s,
+                Err(e) => bail!("{}: {}", p.display(), e),
+            };
+            FleetStats::parse_json(&txt)?
+        }
+        None => FleetStats::default(),
+    };
+    let mut hook_classes = std::collections::BTreeSet::new();
+    if let Some(hp) = hook_classes_path {
+        let txt = match fs::read_to_string(hp) {
+            Ok(s) => s,
+            Err(e) => bail!("{}: {}", hp.display(), e),
+        };
+        for l in txt.lines() {
+            let t = l.trim();
+            if !t.is_empty() && !t.starts_with('#') {
+                hook_classes.insert(t.to_string());
+            }
+        }
+    }
+    let ref_slices: Vec<&Path> = refs.iter().map(PathBuf::as_path).collect();
+    let rep = check_stock(target, fw, &ref_slices, &fleet, &hook_classes)?;
+    let is_stock = rep.verdict == StockVerdict::Stock;
+    Ok((is_stock, format_stock_json(&rep)))
+}
+
+/// Resolve a method in `sum` by `class_desc` and `spec` (`name:(args)ret`, `name(args)ret`, or bare `name`).
+/// Fails closed if zero or more than one overload matches (never silently picks the first overload).
+#[cfg(feature = "host")]
+pub fn resolve_method_spec<'a>(
+    sum: &'a crate::canon::DexSummary,
+    class_desc: &str,
+    spec: &str,
+    role: &str,
+) -> Res<&'a crate::canon::MethodCanon> {
+    let (want_name, want_proto) = if let Some(idx) = spec.find(":(") {
+        (&spec[..idx], Some(&spec[idx.saturating_add(1)..]))
+    } else if let Some(idx) = spec.find('(') {
+        (&spec[..idx], Some(&spec[idx..]))
+    } else {
+        (spec, None)
+    };
+    let matches: Vec<&crate::canon::MethodCanon> = sum
+        .methods
+        .iter()
+        .filter(|m| {
+            m.class_desc == class_desc
+                && m.method_name == want_name
+                && want_proto.is_none_or(|p| m.proto_raw == p)
+        })
+        .collect();
+    match matches.as_slice() {
+        [] => bail!("{} method {}->{} not found", role, class_desc, spec),
+        [one] => Ok(*one),
+        many => {
+            let overloads: Vec<String> = many
+                .iter()
+                .map(|m| format!("{}:{}", m.method_name, m.proto_raw))
+                .collect();
+            bail!(
+                "{} method {}->{} is ambiguous ({} overloads: {}); specify name:(args)ret",
+                role,
+                class_desc,
+                spec,
+                many.len(),
+                overloads.join(", ")
+            )
+        }
+    }
+}
+
+/// Phase 1 (host-only): `nport fn-compare <ref> <tgt> ...`
+#[cfg(feature = "host")]
+#[allow(clippy::too_many_arguments)]
+pub fn cmd_fn_compare(
+    ref_path: &Path,
+    tgt_path: &Path,
+    fw_ref: Option<&Path>,
+    fw_tgt: Option<&Path>,
+    ref_class: &str,
+    ref_method: &str,
+    tgt_class: Option<&str>,
+    tgt_method: Option<&str>,
+    hook_site: Option<u32>,
+    read_regs: &[u16],
+    write_regs: &[u16],
+) -> Res<(bool, String)> {
+    use crate::canon::{compare_methods, format_compare_json, summarize_model};
+    let load = |p: &Path, fw: Option<&Path>| -> Res<crate::canon::DexSummary> {
+        let bytes = read_file(p)?;
+        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("input");
+        if bytes.starts_with(DEY_MAGIC) {
+            if let Some(fdir) = fw {
+                let mut rep = Report::default();
+                let model = deodex_model(bytes, name, fdir, &mut rep)?;
+                return summarize_model(&model);
+            }
+        }
+        let dex = crate::stock::open_raw_dex(p)?;
+        let model = Model::parse(dex)?;
+        summarize_model(&model)
+    };
+    let rsum = load(ref_path, fw_ref)?;
+    let tsum = load(tgt_path, fw_tgt)?;
+    let ref_m = resolve_method_spec(&rsum, ref_class, ref_method, "reference")?;
+    let tc = tgt_class.unwrap_or(ref_class);
+    let tm = tgt_method.unwrap_or(ref_method);
+    let tgt_m = resolve_method_spec(&tsum, tc, tm, "target")?;
+    let ref_callers = rsum.caller_counts.get(&ref_m.method_id).copied().unwrap_or(0);
+    let tgt_callers = tsum.caller_counts.get(&tgt_m.method_id).copied().unwrap_or(0);
+    let ref_copies = crate::canon::count_copied_bodies(&rsum, ref_m);
+    let tgt_copies = crate::canon::count_copied_bodies(&tsum, tgt_m);
+    let rep = compare_methods(ref_m, tgt_m, ref_callers, tgt_callers, ref_copies, tgt_copies, hook_site, read_regs, write_regs);
+    Ok((rep.same_function, format_compare_json(&rep)))
+}
+
+/// Phase 2 (host-only): `nport check-spec <invariants.toml> <module-spec>`
+#[cfg(feature = "host")]
+pub fn cmd_check_spec(invariants_path: &Path, module_spec_path: &Path) -> Res<String> {
+    let spec = crate::spec::PackSpec::load(invariants_path)?;
+    spec.check_against_module_spec(module_spec_path)?;
+    Ok(format!(
+        "check-spec: OK pack={} modules={} hooks={}",
+        spec.id,
+        spec.modules.len(),
+        spec.hooks.len()
+    ))
+}
+
+/// Phase 2 (host-only): `nport find-verify <invariants.toml> <ref.dex> <ref.jnp> <target.dex> [...]`
+#[cfg(feature = "host")]
+#[allow(clippy::too_many_arguments)]
+pub fn cmd_find_verify(
+    spec_path: &Path,
+    ref_path: &Path,
+    ref_jnp_path: &Path,
+    tgt_path: &Path,
+    fw_ref: Option<&Path>,
+    fw_tgt: Option<&Path>,
+    fleet_path: Option<&Path>,
+    out_json: Option<&Path>,
+    out_jnp: Option<&Path>,
+) -> Res<(bool, String)> {
+    let spec = crate::spec::PackSpec::load(spec_path)?;
+    let fleet = match fleet_path {
+        Some(p) => {
+            let txt = match fs::read_to_string(p) {
+                Ok(s) => s,
+                Err(e) => bail!("{}: {}", p.display(), e),
+            };
+            crate::stock::FleetStats::parse_json(&txt)?
+        }
+        None => crate::stock::FleetStats::default(),
+    };
+    let (mut rep, ref_model, ref_sum, tgt_model, tgt_sum, ref_rules) =
+        crate::verify::run_find_verify(&spec, ref_path, ref_jnp_path, tgt_path, fw_ref, fw_tgt, &fleet)?;
+    let mut accepted = rep.verdict == "ACCEPT";
+    if accepted {
+        if let Some(op) = out_jnp {
+            let patched_tgt = crate::verify::load_dex_model(tgt_path, fw_tgt)?;
+            let proof_tgt = crate::verify::load_dex_model(tgt_path, fw_tgt)?;
+            let note = format!("migrated from {} onto {}", ref_jnp_path.display(), tgt_path.display());
+            match crate::migrate::migrate_rules(
+                &rep,
+                &ref_rules,
+                &ref_model,
+                &ref_sum,
+                &tgt_model,
+                patched_tgt,
+                proof_tgt,
+                &tgt_sum,
+                &note,
+            ) {
+                Ok((_rules, bytes, _st)) => {
+                    write_atomic(op, &bytes)?;
+                }
+                Err(e) => {
+                    accepted = false;
+                    rep.verdict = "REJECT";
+                    rep.stop_reason = Some(e.msg);
+                }
+            }
+        }
+    }
+    let json = crate::verify::format_find_verify_json(&rep);
+    if let Some(jp) = out_json {
+        write_atomic(jp, json.as_bytes())?;
+    }
+    Ok((accepted, json))
+}
+
 /// peak resident set size of this process in kB (Linux), 0 when it cannot be read
 pub fn rss_kb() -> u64 {
     if let Ok(s) = fs::read_to_string("/proc/self/status") {

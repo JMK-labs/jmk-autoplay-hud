@@ -6,7 +6,9 @@ jmk-autoplay-hud runs it inside its own LivePatch exec step (hud-step porter). T
 jmk-patch-1-nonres-constants.diff is here, it was applied (a 0x7f+6 hex constant that is not a resource id of the
 pack's reference apk is left as it is instead of failing the port). When jmk-patch-2-head-insert.diff is here too, it was
 applied as well (a change that is only lines put in front of a method's body is placed on a target body of another shape;
-the exact conditions are in the patch's comment). No other change.
+the exact conditions are in the patch's comment). When jmk-patch-3-context-hunk.diff is here, context-window hunk matching
+was applied (exact conditions in the patch's comment). When jmk-patch-4-paired-members.diff is here, paired-member priority
+(NEMESIS 1.18.0 Names.paired/members) was applied so paired members are preferred over later name collisions. No other change.
 
 porter.jar also contains these libraries, unchanged, from Maven Central:
   smali, baksmali, dexlib2, util 2.5.2 (org.smali)      BSD 3-clause    https://github.com/JesusFreke/smali (tag v2.5.2)

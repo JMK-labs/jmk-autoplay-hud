@@ -571,6 +571,7 @@ public final class Out {
             if (aaPending != null) { carry = aaPending; carryRaw = pendRaw; carryText = pendText; carryKey = curKey; }
             aaPending = null;
             dropped = true;
+            EffectCheck.aaDrop();
             return false;
         }
         dropped = false;
@@ -814,6 +815,7 @@ public final class Out {
     // ------------------------------------------------------------------------------------------------ the frame record
     private static String fProj;
     private static int fIdx = -1, fFar, fNear, fM = -1;
+    private static boolean fMSet;
     private static float fDir;
     private static String hudState = "none";
     private static boolean open;
@@ -827,6 +829,7 @@ public final class Out {
     /** Near.aa / Near.cp: the metres of the update (for the record only) */
     static synchronized void metres(int m) {
         fM = m;
+        fMSet = true;
     }
 
     /** TurnsOut.aaOut / cpSent, just before the cluster turn frame: a new record (proj aa / cp, the maneuver index or -1, the far id, the display type and direction the cluster gets) */
@@ -839,6 +842,10 @@ public final class Out {
             fDir = dir;
             hudState = "none";
             open = true;
+            boolean hm = fMSet;
+            int cm = fM;
+            fMSet = false;
+            EffectCheck.out(proj, far, display, hm, cm);
         } catch (Throwable x) {
             // never worth a frame
         }
@@ -917,6 +924,7 @@ public final class Out {
                 sum(p);
             }
             if (l != null) line(l);
+            EffectCheck.end(proj);
             if ("aa".equals(proj)) aaStepEnd();
         } catch (Throwable x) {
             Trig.err("out-end", x);
@@ -1367,6 +1375,7 @@ public final class Out {
             }
             if (f != null) line(f);
             if (l != null) line(l);
+            EffectCheck.aaIn(meters, unit);
         } catch (Throwable x) {
             // counting only
         }
@@ -1528,6 +1537,8 @@ public final class Out {
         logWindow = 0;
         rejWindow = 0;
         fM = -1;
+        fMSet = false;
+        EffectCheck.reset();
         for (int[] c : CNT) for (int i = 0; i < c.length; i++) c[i] = 0;
     }
 }

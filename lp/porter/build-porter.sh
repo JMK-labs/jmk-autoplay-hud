@@ -29,9 +29,9 @@ while read -r sha name url; do
 done < "$here/LIBS.sha1"
 mkdir -p "$work/src"
 cp -R "$vend/porter/src/porter" "$work/src/"
-# JMK_PORTER_PATCH: 0 = upstream, 1 = jmk patch 1 (the default), 2 = patches 1 and 2 (the head-insert rule), 3 = patches 1, 2 and 3 (the context-hunk rule, jmk-patch-3-context-hunk.diff)
-case "$patch" in 0|1|2|3) ;; *) echo "build-porter: JMK_PORTER_PATCH is 0, 1, 2 or 3" >&2; exit 2 ;; esac
-for n in 1 2 3; do
+# JMK_PORTER_PATCH: 0 = upstream, 1 = jmk patch 1 (the default), 2 = patches 1 and 2 (the head-insert rule), 3 = patches 1, 2 and 3 (the context-hunk rule), 4 = + paired-members priority (NEMESIS 1.18.0 Names.members)
+case "$patch" in 0|1|2|3|4) ;; *) echo "build-porter: JMK_PORTER_PATCH is 0, 1, 2, 3 or 4" >&2; exit 2 ;; esac
+for n in 1 2 3 4; do
     [ "$patch" -ge $n ] || continue
     f=$(ls "$here"/jmk-patch-$n-*.diff)
     (cd "$work" && mkdir -p porter && mv src porter/ && patch -s -p1 < "$f" && mv porter/src . && rmdir porter) || { echo "build-porter: $f does not apply" >&2; exit 3; }
@@ -53,7 +53,7 @@ EOF
 rm -rf "$out/porter-src"; mkdir -p "$out/porter-src"
 cp -R "$work/src/porter" "$out/porter-src/"
 cp "$here/NOTICE.porter" "$out/porter-src/NOTICE"
-for n in 1 2 3; do [ "$patch" -ge $n ] && cp "$here"/jmk-patch-$n-*.diff "$out/porter-src/"; done
+for n in 1 2 3 4; do [ "$patch" -ge $n ] && cp "$here"/jmk-patch-$n-*.diff "$out/porter-src/"; done
 echo "$(shasum -a 256 "$out/porter.jar" | cut -c1-64) nemesis-1.17.3-d154988 patch=$patch" > "$out/porter.id"
 echo "$CP" > "$out/host-cp.txt"
 echo "porter.jar $(wc -c < "$out/porter.jar" | tr -d ' ') bytes, patch=$patch, $(cut -c1-12 "$out/porter.id")"

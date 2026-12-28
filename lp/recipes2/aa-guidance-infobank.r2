@@ -59,6 +59,10 @@ ref vr+0x8 blx import _Znaj
 # vr+0x26 bl: the target is not exported (masked only)
 ref vr+0x2c blx import _ZdaPv
 ref vr+0x40 blx import __android_log_buf_print
+# Phase 2 native target-shape check: verify vr+0x26 unexported BL target shape (28B thumb wrapper)
+tgt vsend vr+0x26 bl
+win vs at vsend
+alt vs 28 22:4 e14fc308238a7bb03ffd394b08185438c5f729380091a42faf12cc1c7754e30a
 # aav: the protocol version from the value file (jmk-autoplay-hud src/aaver, 248 bytes at hook+0x1820)
 jump vr+0x10 bw hook+0x1820
 tgt logp vr+0x40 blx

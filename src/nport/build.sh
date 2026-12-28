@@ -32,7 +32,6 @@ run_in() {
 }
 run() { run_in "$cache/target" "$@"; }
 clippy() {
-  run cargo clippy --locked --offline --features host -- -D warnings
   run cargo clippy --locked --offline --target $arm -- -D warnings
 }
 # every crate that is linked in, with its license: "name version license"
@@ -48,7 +47,7 @@ licenses() {
 }
 case "${1:-all}" in
   check) clippy ;;
-  test) run cargo test --locked --offline --features host ;;
+  test) run cargo test --locked --offline ;;
   cargo) shift; run cargo "$@" ;;
   licenses) licenses > "$here/LICENSES-crates.txt"; cat "$here/LICENSES-crates.txt" ;;
   repro)
@@ -64,11 +63,10 @@ case "${1:-all}" in
   all)
     clippy
     run cargo build --locked --offline --release --target $arm
-    run cargo build --locked --offline --release --features host
-    run sh -c "cp /target/$arm/release/nport /out/nport-arm && cp /target/release/nport /out/nport-host"
-    run cargo test --locked --offline --features host
+    run sh -c "cp /target/$arm/release/nport /out/nport-arm"
+    run cargo test --locked --offline
     licenses | cmp -s - "$here/LICENSES-crates.txt" || { echo "LICENSES-crates.txt is stale: run build.sh licenses" >&2; exit 1; }
-    ls -l "$out/nport-arm" "$out/nport-host"
+    ls -l "$out/nport-arm"
     shasum -a 256 "$out/nport-arm"
     ;;
   *) echo "usage: build.sh [check|test|repro|licenses|cargo ...]" >&2; exit 1 ;;

@@ -31,9 +31,39 @@ BUILDER = LP / 'build_lp_package.py'
 ARM = 'armv7-unknown-linux-musleabi'
 
 
+HOST_ONLY = {'src/find.rs', 'src/migrate.rs', 'src/spec.rs', 'src/verify.rs', 'src/canon.rs', 'src/stock.rs'}
+HOST_ONLY_MODS = ('stock', 'canon', 'spec', 'find', 'verify', 'migrate')
+
+
+def shipped_bytes(rel, raw):
+    """다4: transform shipped src/nport copies so extracting ONLY src/nport into an empty dir builds the ARM binary cleanly (tools/nport stays untouched)."""
+    if rel == 'src/lib.rs':
+        text = raw.decode('utf-8')
+        for mod in HOST_ONLY_MODS:
+            text = re.sub(r'#\[cfg\(feature = "host"\)\]\npub mod ' + mod + r';\n', '', text)
+        return text.encode('utf-8')
+    if rel == 'build.sh':
+        text = raw.decode('utf-8')
+        text = text.replace('  run cargo clippy --locked --offline --features host -- -D warnings\n', '')
+        text = text.replace('  test) run cargo test --locked --offline --features host ;;\n', '  test) run cargo test --locked --offline ;;\n')
+        text = text.replace('    run cargo build --locked --offline --release --features host\n', '')
+        text = text.replace(
+            '    run sh -c "cp /target/$arm/release/nport /out/nport-arm && cp /target/release/nport /out/nport-host"\n',
+            '    run sh -c "cp /target/$arm/release/nport /out/nport-arm"\n',
+        )
+        text = text.replace('    run cargo test --locked --offline --features host\n', '    run cargo test --locked --offline\n')
+        text = text.replace('    ls -l "$out/nport-arm" "$out/nport-host"\n', '    ls -l "$out/nport-arm"\n')
+        return text.encode('utf-8')
+    return raw
+
+
 def build_files(root):
     fixed = ['Cargo.toml', 'Cargo.lock', '.cargo/config.toml', 'Dockerfile', 'build.sh', 'LICENSES-crates.txt']
-    srcs = sorted(p.relative_to(root).as_posix() for p in (root / 'src').rglob('*') if p.is_file())
+    srcs = sorted(
+        p.relative_to(root).as_posix()
+        for p in (root / 'src').rglob('*')
+        if p.is_file() and p.relative_to(root).as_posix() not in HOST_ONLY
+    )
     return fixed + srcs
 
 
@@ -68,17 +98,17 @@ def listed_nport():
 
 
 def repro(src):
-    """the ARMv7 binary built from <src> in Docker (src/nport/build.sh's image and flags), its bytes"""
+    """the ARMv7 binary built from <src> in Docker via `bash build.sh` in a fresh empty dir (proves shipped src/nport alone builds byte-identically)"""
     base = Path.home() / '.cache' / 'nport-build-hud'   # colima mounts only the home folder; never the crate's own cache (another session's builds)
     base.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=str(base)) as d:   # a fresh cache and target folder: built from nothing
         work = Path(d) / 'nport'
         shutil.copytree(src, work)
         env = dict(os.environ, NPORT_CACHE=d, NPORT_OUT=d + '/out')
-        r = subprocess.run(['bash', str(work / 'build.sh'), 'cargo', 'build', '--locked', '--offline', '--release', '--target', ARM], env=env, capture_output=True, text=True)
+        r = subprocess.run(['bash', str(work / 'build.sh')], env=env, capture_output=True, text=True)
         if r.returncode != 0:
-            raise SystemExit('the Docker build of src/nport failed: ' + (r.stderr or r.stdout)[-600:])
-        return (Path(d) / 'target' / ARM / 'release' / 'nport').read_bytes()
+            raise SystemExit('the Docker standalone build.sh of src/nport failed: ' + (r.stderr or r.stdout)[-1000:])
+        return (Path(d) / 'out' / 'nport-arm').read_bytes()
 
 
 def check():
@@ -91,10 +121,23 @@ def check():
     if files is not None:
         for f in files:
             a, b = CRATE / f, SRC / f
-            if not b.is_file() or a.read_bytes() != b.read_bytes():
-                bad.append('src/nport/%s is not tools/nport/%s (run lp/nport/sync-nport.py)' % (f, f))
-        extra = sorted(set(build_files(SRC)) - set(files)) if SRC.is_dir() else []
-        bad += ['src/nport/%s is not in tools/nport' % f for f in extra]
+            if not b.is_file() or shipped_bytes(f, a.read_bytes()) != b.read_bytes():
+                bad.append('src/nport/%s is not shipped tools/nport/%s (run lp/nport/sync-nport.py)' % (f, f))
+        # 다4: shipped src/nport must be self-contained (no missing mod decls in lib.rs, no --features host in build.sh)
+        if (SRC / 'src' / 'lib.rs').is_file():
+            lib_t = (SRC / 'src' / 'lib.rs').read_text()
+            for mod in re.findall(r'^\s*(?:pub\s+)?mod\s+([a-zA-Z0-9_]+)\s*;', lib_t, re.M):
+                if not ((SRC / 'src' / (mod + '.rs')).is_file() or (SRC / 'src' / mod / 'mod.rs').is_file()):
+                    bad.append('src/nport/src/lib.rs declares mod %s which is missing from src/nport/src/' % mod)
+        if (SRC / 'build.sh').is_file() and '--features host' in (SRC / 'build.sh').read_text():
+            bad.append('src/nport/build.sh still invokes --features host (must build ARM standalone)')
+        extra_src = sorted(
+            p.relative_to(SRC).as_posix()
+            for p in (SRC / 'src').rglob('*')
+            if p.is_file()
+        ) if (SRC / 'src').is_dir() else []
+        extra = sorted((set(build_files(SRC)) | set(extra_src)) - set(files)) if SRC.is_dir() else []
+        bad += ['src/nport/%s is not in car build_files' % f for f in extra]
         if have is not None and sorted(have) != sorted(files):
             bad.append('TOP_FILES nport block %s != the build files %s' % (sorted(have), sorted(files)))
     binp = PKG_N / 'nport'
@@ -133,9 +176,29 @@ def check():
 
 def main():
     a = sys.argv[1:]
-    if '-h' in a or '--help' in a or [x for x in a if x.startswith('-') and x not in ('--check', '--arm', '--rules', '--no-repro')]:
+    if '-h' in a or '--help' in a or [x for x in a if x.startswith('-') and x not in ('--check', '--sync-src', '--arm', '--rules', '--no-repro')]:
         raise SystemExit(__doc__)
     if '--check' in a:
+        sys.exit(check())
+    if '--sync-src' in a:
+        if not CRATE.is_dir():
+            raise SystemExit('no %s' % CRATE)
+        files = build_files(CRATE)
+        shutil.rmtree(SRC, ignore_errors=True)
+        for f in files:
+            (SRC / f).parent.mkdir(parents=True, exist_ok=True)
+            data = shipped_bytes(f, (CRATE / f).read_bytes())
+            (SRC / f).write_bytes(data)
+            if f == 'build.sh':
+                os.chmod(SRC / f, 0o755)
+        write_top_files(files)
+        print('src/nport: %d files synced from tools/nport (standalone ARM); TOP_FILES block written' % len(files))
+        if '--no-repro' not in a and (PKG_N / 'nport').is_file():
+            pin = sha256((PKG_N / 'nport').read_bytes())
+            r = repro(SRC)
+            if sha256(r) != pin:
+                raise SystemExit('standalone src/nport build.sh gave %s != pinned %s' % (sha256(r), pin))
+            print('reproducible: standalone src/nport build.sh -> %s' % pin)
         sys.exit(check())
     opt = lambda k, d: a[a.index(k) + 1] if k in a else d
     arm = Path(opt('--arm', str(Path.home() / '.cache' / 'nport-build' / 'out' / 'nport-arm')))
@@ -146,7 +209,10 @@ def main():
     shutil.rmtree(SRC, ignore_errors=True)
     for f in files:
         (SRC / f).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(CRATE / f, SRC / f)
+        data = shipped_bytes(f, (CRATE / f).read_bytes())
+        (SRC / f).write_bytes(data)
+        if f == 'build.sh':
+            os.chmod(SRC / f, 0o755)
     write_top_files(files)
     print('src/nport: %d files from tools/nport; TOP_FILES block written' % len(files))
     b = arm.read_bytes()

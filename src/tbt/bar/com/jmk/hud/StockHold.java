@@ -34,14 +34,38 @@ import java.util.Arrays;
 final class StockHold {
     /** "metres;seconds" (24 B) */
     static final String PROP = "persist.gen5w.hud.slhold";
+    /** "picM;nextM;passM" (25 B <= KitKat 31 B; signed server param hud_slhold_cfg) */
+    static final String PROP_CFG = "persist.gen5w.hud.slh.cfg";
     /** the property empty; tools/release/check_param_defaults.py reads it */
     static final String HOLD_DEFAULT = "50;5";
+    static final String CFG_DEFAULT = "20;60;50";
     static final int M_MAX = 150, S_MAX = 8;
     static final long STEP_MS = 500L;
     /** without the stock's own distance: a new picture nearer to the turn than this is taken for the next junction's (CarPlay, 5,615 pictures: 62..80 % of them; 가설 here) */
     static final int PIC_M = 20;
     /** the phone's next turn this close behind this one: nothing is held, its lanes are needed at once (가설) */
     static final int NEXT_M = 60;
+    private static final int[][] CFG_BOUNDS = { { 0, 80 }, { 0, 200 }, { 10, 150 } };
+    private static volatile int[] cfgVals = parseCfg(CFG_DEFAULT);
+
+    static int[] parseCfg(String v) {
+        int[] out = new int[CFG_BOUNDS.length];
+        try {
+            String[] a = (v == null || v.length() == 0 ? CFG_DEFAULT : v).trim().split(";", -1);
+            if (a.length != out.length) return parseCfg(null);
+            for (int i = 0; i < out.length; i++) {
+                out[i] = Math.max(CFG_BOUNDS[i][0], Math.min(CFG_BOUNDS[i][1], Integer.parseInt(a[i])));
+            }
+            return out;
+        } catch (Throwable t) {
+            return parseCfg(null);
+        }
+    }
+
+    static void configExt(String v) { cfgVals = parseCfg(v); }
+    static int picM() { return cfgVals[0]; }
+    static int nextM() { return cfgVals[1]; }
+    static int passM() { return cfgVals[2]; }
 
     /** the thread and the cluster call; the JVM tests put their own */
     interface Port {
@@ -331,7 +355,7 @@ final class StockHold {
      */
     private static boolean waits(byte[] f, Now n) {
         if ((f[1] & 0xff) == 0) return true;
-        return n.lanes >= 0 ? n.lanes > n.h.bd + StockLanes.DSAME_DEFAULT : n.h.bd <= PIC_M;
+        return n.lanes >= 0 ? n.lanes > n.h.bd + StockLanes.DSAME_DEFAULT : n.h.bd <= picM();
     }
 
     /** keep this frame? (nothing held, nothing out) */
@@ -339,7 +363,7 @@ final class StockHold {
         boolean thread;
         synchronized (LOCK) {
             if (!enabled() || dead || held || sending || shownRaw == null || shownEarly || !StockLanes.isShown() || n.turn == 0 || n.turn != shownTurn || n.turn == spent
-                    || n.h.bd <= 0 || n.h.bd > metres || (n.gap >= 0 && n.gap <= NEXT_M) || Arrays.equals(f, shownRaw) || !waits(f, n)) return false;
+                    || n.h.bd <= 0 || n.h.bd > metres || (n.gap >= 0 && n.gap <= nextM()) || Arrays.equals(f, shownRaw) || !waits(f, n)) return false;
         }
         thread = port.ready() && port.canSend(clu);
         synchronized (LOCK) {
@@ -465,7 +489,7 @@ final class StockHold {
                     line = null;
                 } else {
                     known = shownSec >= 0 && shownM > 0;
-                    boolean passed = nearM > 0 && nearM <= PASS_M;
+                    boolean passed = nearM > 0 && nearM <= passM();
                     int ahead = !known ? -1 : passed ? shownSec - shownM : shownSec - (shownM - Math.max(0, nearM));
                     if (known && ahead <= (passed ? StockLanes.DSAME_DEFAULT : 0)) return;
                     section = known ? ahead : StockLanes.NO_COLOUR;

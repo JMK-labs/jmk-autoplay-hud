@@ -341,10 +341,12 @@ def wire_gpm(smali_dir, new_smali_dir):
         'CpJunction',  # 0.7.1 (hud_aape14): TurnsOut.aaJunction uses the CarPlay PE14 rule on Android Auto
         'SlanesNext',  # 0.8.0 6y.4: the turn now and the next for StockLanes' recommended lane (GPM only)
         'AaReady',     # 6z.1: the reconnect guard (GPM only)
+        'AaNavLive',   # GitHub #74: opt-in mNavLive promotion for pre-started AA navigation (GPM only)
         'Alive', 'Bar', 'BarOut',   # hud_ev (6z.6): the process of a record or a bar; Bar and BarOut came with the older sets
         'PhoneKey', 'Trig',   # 0.8.5 (audit D-09, D-08): both came with the older sets and no wire compiled them: an edit of theirs reached no car
         'TextLog',     # 0.8.5: the text compare's false diff lines; as Trig
         'TurnWait', 'FrameWait',   # 0.8.5 (6z.7): the owners of the two waits; Out and Near name them in both packs
+        'EffectCheck',   # porter redesign 4.9: report-only guidance effect telemetry (hud_effcheck)
     ))
     print(f'  GPM copied smali: {copied}')
     wire_aa_ready(smali_dir)
@@ -492,6 +494,33 @@ def wire_gpm(smali_dir, new_smali_dir):
             '    invoke-static {p0, p1}, Lcom/jmk/hud/TurnsOut;->aaStatus(Ljava/lang/Object;I)V\n\n'
             '    invoke-static {p1}, Lcom/jmk/hud/SlanesNext;->status(I)V\n',
             'GPM onStatus SlanesNext.status',
+        )
+    #    (GitHub #74) AaNavLive: opt-in mNavLive promotion when AA connects mid-navigation (default OFF: persist.gen5w.hud.aanav.on)
+    if 'AaNavLive;->onStatus' not in s:
+        s = replace_once(
+            s,
+            '    invoke-static {p1}, Lcom/jmk/hud/SlanesNext;->status(I)V\n',
+            '    invoke-static {p1}, Lcom/jmk/hud/SlanesNext;->status(I)V\n\n'
+            '    invoke-static {p1}, Lcom/jmk/hud/AaNavLive;->onStatus(I)V\n',
+            'GPM onStatus AaNavLive.onStatus (#74)',
+        )
+    if 'AaNavLive;->onTurn' not in s:
+        s = replace_once(
+            s,
+            '    const/16 v0, 0x21\n\n'
+            '    if-ne p3, v0, :',
+            '    invoke-static {p0, p3}, Lcom/jmk/hud/AaNavLive;->onTurn(Ljava/lang/Object;I)V\n\n'
+            '    const/16 v0, 0x21\n\n'
+            '    if-ne p3, v0, :',
+            'GPM onNextTurn AaNavLive.onTurn (#74)',
+        )
+    if 'AaNavLive;->onDist' not in s:
+        s = replace_once(
+            s,
+            '    invoke-direct {p0, p1, p2, p3}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->setDistanceValue(III)V\n',
+            '    invoke-static {p0, p1}, Lcom/jmk/hud/AaNavLive;->onDist(Ljava/lang/Object;I)V\n\n'
+            '    invoke-direct {p0, p1, p2, p3}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->setDistanceValue(III)V\n',
+            'GPM onNextTurnDistance AaNavLive.onDist (#74)',
         )
     #    (HUD 0.8.0 6y.4) releaseGuidance entry, right after aaend.py's AaEnd.release: SlanesNext.release() clears the two keys
     if 'SlanesNext;->release' not in s:
@@ -882,6 +911,7 @@ def wire_dipo(smali_dir, new_smali_dir):
         'TextLog',    # 0.8.5: as wire_gpm
         'TurnWait', 'FrameWait',   # 0.8.5: as wire_gpm
         'Lanes', 'StockLanes', 'StockHold', 'LaneEngineV2', 'CpShadow',  # 0.8.3: Path A CarPlay shadow + DiPO->Navi IPC; next batch: StockHold because StockLanes names it (never used here)
+        'EffectCheck',   # porter redesign 4.9: report-only guidance effect telemetry (hud_effcheck)
     ))
     print(f'  DiPO copied smali: {copied}')
     copy_link_classes(new_smali_dir, smali_dir)
@@ -1470,6 +1500,7 @@ def main():
         java_files = [
             HUD / 'src/tbt/bar/com/jmk/hud/AaProto.java',
             HUD / 'src/tbt/bar/com/jmk/hud/AaReady.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/AaNavLive.java',
             HUD / 'src/tbt/bar/com/jmk/hud/Alive.java',
             HUD / 'src/tbt/bar/com/jmk/hud/Bar.java',
             HUD / 'src/tbt/bar/com/jmk/hud/BarOut.java',
@@ -1506,6 +1537,7 @@ def main():
             HUD / 'src/tbt/bar/com/jmk/hud/StockHold.java',
             HUD / 'src/tbt/bar/com/jmk/hud/LaneEngineV2.java',
             HUD / 'src/tbt/bar/com/jmk/hud/CpShadow.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/EffectCheck.java',
         ]
         java_files += [HUD / 'src/callout/jmkhud/link' / (c + '.java') for c in LINK_CLASSES]
         compile_java_to_smali(java_files, ntd)

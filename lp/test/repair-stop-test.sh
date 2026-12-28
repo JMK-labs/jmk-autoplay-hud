@@ -84,7 +84,7 @@ eval "$(declare -f car | sed '1s/car/car0/')"
 car() {   # the car of hud-fw-test with the real step, this NEMESIS and a hud-ask; a firmware update has taken every target down
     car0; cp "$here/../package/tools/hud-step" "$P/tools/hud-step.real"; [ -z "$JMK_STOP_LS" ] || cp "$JMK_STOP_LS" "$P/scripts/lp-status.sh"
     mkdir -p "$T/system/bin" "$T/data/nemesis/apps/jmk-autoplay/bin"; cp "$WORK/dexopt" "$T/system/bin/dexopt"; cp "$WORK/ask" "$T/data/nemesis/apps/jmk-autoplay/bin/hud-ask"; cp "$WORK/nemesis" "$T/system/xbin/nemesis"
-    printf 'id=jmk-autoplay\npackage-version=2.0.2\n' > "$T/data/nemesis/apps/jmk-autoplay/NEMESIS.data"; mkdir -p "$T/data/nemesis/livepatch/cache"
+    printf 'id=jmk-autoplay\npackage-version=2.0.3\n' > "$T/data/nemesis/apps/jmk-autoplay/NEMESIS.data"; mkdir -p "$T/data/nemesis/livepatch/cache"
     JMK_HUD_TEST_ROOT=$T "$T/system/xbin/nemesis" x build; flash V040; boot; echo 1 > "$T/gen"; rm -f "$T/nem.log"
 }
 agree() {   # the table and the files: "whole <run>" | what is wrong
@@ -117,6 +117,6 @@ hang() { car; sed "s/^: > \"\$R\/commit\"/$2/; s/^echo \"run job/$1\n&/" "$WORK/
 hang '[ "$1 $2" != "livepatch repair" ] || { mkdir -p "$W"; for a in $T5; do echo todo > "$W\/st.$a"; done; plan_save; \/bin\/sleep 25; }' '&'
 eq "  with work left: stopped, the files and the table as they were" "whole 0 yes" "$(agree) $(grep -q 'stopped with its whole tree' "$T/data/nemesis/jmk-autoplay-hud.log" && echo yes || echo no)"
 # the steps before the commit show progress all the time (the log grows until the commit begins): the limit of 2 s is for the hang alone. Until 12-24 one step slower than 2 s on a busy Mac was taken for it
-hang '( while [ ! -e "$R\/commit" ]; do echo . >> "$R\/data\/nemesis\/livepatch-jmk-autoplay-hud.log"; \/bin\/sleep 0.3; done ) \&' '&; \/bin\/sleep 12'; s1=$(grep -q 'in its last part and is not stopped' "$T/data/nemesis/jmk-autoplay-hud.log" && echo left); i=0; while [ -d "$T/data/nemesis/livepatch/work/jmk-autoplay-hud" ] && [ $i -lt 120 ]; do /bin/sleep 0.5; i=$((i + 1)); done
+hang '( while [ -d "$R" ] && [ ! -e "$R\/commit" ]; do echo . >> "$R\/data\/nemesis\/livepatch-jmk-autoplay-hud.log"; \/bin\/sleep 0.3; done ) \&' '&; \/bin\/sleep 12'; s1=$(grep -q 'in its last part and is not stopped' "$T/data/nemesis/jmk-autoplay-hud.log" && echo left); i=0; while [ -d "$T/data/nemesis/livepatch/work/jmk-autoplay-hud" ] && [ $i -lt 120 ]; do /bin/sleep 0.5; i=$((i + 1)); done
 eq "  with nothing left to make: never stopped, the service goes on, the commit ends whole" "left whole 1" "$s1 $(agree)"
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

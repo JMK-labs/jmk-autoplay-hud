@@ -2,3 +2,4 @@
 1 NonResTest
 2 HeadInsertTest
 3 ContextHunkTest
+4 PairedMembersTest

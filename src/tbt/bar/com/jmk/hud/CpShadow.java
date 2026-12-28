@@ -178,6 +178,7 @@ public final class CpShadow {
                     detailLog = "1".equals(env.getProp(PROP_LOG));
                     v2Cfg = LaneEngineV2.Config.parse(env.getProp(LaneEngineV2.PROP_CFG));
                     LaneEngineV2.switches(env.getProp(StockLanes.PROP_PAINT_OFF), env.getProp(StockLanes.PROP_AGAIN_OFF), env.getProp(LaneEngineV2.PROP_AGAIN_CFG));   // 1.0.1: StockLanes reads them only while it is on
+                    LaneEngineV2.ext(env.getProp(LaneEngineV2.PROP_EXT));
                 } else {
                     detailLog = false;
                     if (wasOn) clearIpc();

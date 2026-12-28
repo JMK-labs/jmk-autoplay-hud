@@ -33,7 +33,7 @@ case "$1" in
     profile) echo "$PROFILE_LINE"; if [ -s "$JMK_HUD_TEST_ROOT/mute" ]; then read -r n < "$JMK_HUD_TEST_ROOT/mute"; echo $((n - 1)) > "$JMK_HUD_TEST_ROOT/mute"; [ "$n" -gt 0 ] && exit 1; fi; case "$PROFILE_LINE" in profile=none*) exit 10 ;; esac; exit 0 ;;
     stale) echo "${STALE_LINE:-stale=none}"; exit ${STALE_RC:-0} ;;
     ports) echo "${PORTS_LINE:-ports=ok}"; exit ${PORTS_RC:-0} ;;
-    canary) echo "canary: watch HKMC_GPM"; [ -n "$CANARY_SLEEP" ] && /bin/sleep "$CANARY_SLEEP"; exit 0 ;;   # /bin/sleep: the loop tests put an instant sleep first in PATH (the child must really live)
+    canary) echo "canary: watch HKMC_GPM"; [ -n "$CANARY_SLEEP" ] && /bin/sleep "$CANARY_SLEEP"; exit ${CANARY_RC:-0} ;;   # /bin/sleep: the loop tests put an instant sleep first in PATH (the child must really live)
     *) exit 1 ;;
 esac
 S
@@ -578,6 +578,7 @@ hud_cpwait=0
 hud_ringdir=0
 hud_slpaint=0
 hud_slagain=0
+hud_effcheck=0
 hud_sstrace=0
 hud_aape14=1
 hud_v040facts=1
@@ -623,12 +624,14 @@ check "0.8.1 6y.4 dist flags: hud_sldist=0 -> sldist.off=1" bash -c "grep -qx 'p
 check "0.8.1 6y.4 dist flags: several on take the most careful: hud_sldsame20 + 50 -> sldsame=20 (the smallest); hud_sldpass50 + 80 -> sldpass=80 (the largest); hud_sldkm100 + 200 -> sldkm=200 (the largest)" bash -c "grep -qx 'persist.gen5w.hud.sldsame=20' '$T/props' && grep -qx 'persist.gen5w.hud.sldpass=80' '$T/props' && grep -qx 'persist.gen5w.hud.sldkm=200' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.sldkm' ]"
 check "0.7.1 flags: hud_side=1 -> side.on=1" bash -c "grep -qx 'persist.gen5w.hud.side.on=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.side.on' ]"
 check "next batch flags: hud_kkblue=0 -> kkblue.off=1; hud_slhold=0 -> slhold=0;0" bash -c "grep -qx 'persist.gen5w.hud.kkblue.off=1' '$T/props' && grep -qx 'persist.gen5w.hud.slhold=0;0' '$T/props'"
+check "porter 4.9 flag: hud_effcheck=0 -> effchk.off=1" bash -c "grep -qx 'persist.gen5w.hud.effchk.off=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.effchk.off' ]"
 check "0.7.1 flags: hud_toll=0 -> toll.off=1" bash -c "grep -qx 'persist.gen5w.hud.toll.off=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.toll.off' ]"
 check "0.7.1 flags: hud_rarea=1 -> rarea.on=1 (hud_restore=1 is not read as hud_rarea)" bash -c "grep -qx 'persist.gen5w.hud.rarea.on=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.rarea.on' ] && ! grep -qx 'persist.gen5w.hud.restore.off=1' '$T/props'"
 printf 'hud_grade=1
 hud_ring8=1
 hud_side=0
 hud_kkblue=1
+hud_effcheck=1
 hud_slhold=1
 hud_slnear1000=1
 hud_slnearx2000=1
@@ -642,6 +645,7 @@ check "0.7.1 flags: flags-override hud_grade=1 beats FLAGS hud_grade=0 (cleared)
 check "0.7.1 flags: the test car's own hud_ring8=1 beats the menu's ring8b -> ring8.on=1" bash -c "[ \"\$(grep '^persist.gen5w.hud.ring8.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.ring8.on=1' ]"
 check "0.7.1 flags: the test car's own hud_side=0 beats the menu's hud_side=1 -> side.on cleared" bash -c "[ \"\$(grep '^persist.gen5w.hud.side.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.side.on=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.side.on' ]"
 check "next batch flags: the test car's own =1 beats the menu's =0 -> kkblue.off and slhold cleared (on)" bash -c "[ \"\$(grep '^persist.gen5w.hud.kkblue.off=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.kkblue.off=' ] && [ \"\$(grep '^persist.gen5w.hud.slhold=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slhold=' ]"
+check "porter 4.9 flag: override hud_effcheck=1 clears effchk.off" bash -c "[ \"\$(grep '^persist.gen5w.hud.effchk.off=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.effchk.off=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.effchk.off' ]"
 printf 'hud_grade=1
 hud_ring8=1
 ' > "$T/data/nemesis/jmk-autoplay-hud/flags-override"
@@ -719,6 +723,18 @@ check "  the next boot: started again" grep -q 'canary: started' "$HL"
 rm -f "$S/canary.end"; echo boot-N3 > "$T/proc/sys/kernel/random/boot_id"
 APS=$T/data/local/tmp/jmk-autoplay/status; mkdir -p "${APS%/*}"; printf 'power=down\n' > "$APS"; : > "$HL"; CANARY_SLEEP=30 loop 2; rm -f "$APS"
 check "power=down: the canary child is stopped with the work" grep -q 'canary: stopped (pid .*, power=down)' "$HL"
+# audit 12-26 #3: STATE=failed with any ported app mounted still starts the canary; nothing mounted does not
+rm -f "$S/canary.end"; echo boot-N4 > "$T/proc/sys/kernel/random/boot_id"
+LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex mounted\n/system/app/HKMC_DiPO.odex missing' : > "$HL"; LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex mounted\n/system/app/HKMC_DiPO.odex missing' loop 1
+check "STATE=failed with ours_mounted: canary still starts" grep -q 'canary: started' "$HL"
+rm -f "$S/canary.end"; echo boot-N5 > "$T/proc/sys/kernel/random/boot_id"
+: > "$HL"; LPS=$'wrapper=1 safe=0\n/system/app/HKMC_GPM.odex missing\n/system/app/HKMC_DiPO.odex missing' loop 1
+check "STATE=failed with nothing mounted: canary does not start" bash -c "! grep -q 'canary: started' '$HL'"
+# after-batch-notes 12-25: exit 72 (VM signal death from lp-launch.sh) does not write canary.end
+rm -f "$S/canary.end"; echo boot-N6 > "$T/proc/sys/kernel/random/boot_id"
+: > "$HL"; CANARY_RC=72 loop 1
+for i in 1 2 3 4 5; do sleep 0.1; done
+check "canary exit 72 (VM signal death): canary.end is not written" test ! -f "$S/canary.end"
 mkdir -p "$T/data/local/tmp/jmk-map-menu/outbox"; rm -f "$T/data/nemesis/jmk-autoplay-hud.reported"; (cd "$P" && env_run sh -c '. ./scripts/lp-common.sh; report test-word "d"') > /dev/null 2>&1
 check "a report goes to our own outbox AND, while it is there, the menu's old one" bash -c "[ -f '$S/outbox/jmk-autoplay-hud-install-test-word.json' ] && [ -f '$T/data/local/tmp/jmk-map-menu/outbox/jmk-autoplay-hud-install-test-word.json' ]"
 echo keep > "$H/config"; printf 'nemesis\0uninstall\0jmk-autoplay-hud\0' > "$T/parent.cmdline"; (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
@@ -1235,18 +1251,22 @@ printf 'ar_dist=180\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
 echo boot-PG2 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "0.8.4 general guidance params: user MAP config ar_dist wins over server hud_ar_dist default" \
     bash -c "grep -qx 'persist.gen5w.hud.ar.dist=180' '$T/props'"
-printf '# jmk params seq=2026122210\nhud_rulec_cfg=120;40;3;45;4000\nhud_slagain_cfg=50;90;0;20;30\nhud_slhold=50;5\nhud_near_cfg=1100;60;120;35;25;12;600\nhud_turn_cfg=20;65;110;35;2000;60\n' > "$T/data/nemesis/jmk-updates/params"
+printf '# jmk params seq=2026122210\nhud_rulec_cfg=120;40;3;45;4000\nhud_slagain_cfg=50;90;0;20;30\nhud_slhold=50;5\nhud_slhold_cfg=15;80;40\nhud_slv2_ext=10;140;45;18;80;50;90\nhud_resub_delay_ms=12000\nhud_near_cfg=1100;60;120;35;25;12;600\nhud_turn_cfg=20;65;110;35;2000;60\n' > "$T/data/nemesis/jmk-updates/params"
+printf '# jmk flags seq=2026122210\nhud_aanavlive=1\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-PG3 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "1.0.1 params: hud_slagain_cfg -> persist.gen5w.hud.slagain.cfg" bash -c "grep -qx 'persist.gen5w.hud.slagain.cfg=50;90;0;20;30' '$T/props'"
 check "next batch params: hud_slhold=50;5 -> persist.gen5w.hud.slhold" bash -c "grep -qx 'persist.gen5w.hud.slhold=50;5' '$T/props'"
+check "next batch params/flags: hud_slhold_cfg, hud_slv2_ext, hud_resub_delay_ms(5-digit), hud_aanavlive" bash -c "grep -qx 'persist.gen5w.hud.slh.cfg=15;80;40' '$T/props' && grep -qx 'persist.gen5w.hud.slv2.ext=10;140;45;18;80;50;90' '$T/props' && grep -qx 'persist.gen5w.hud.resub.ms=12000' '$T/props' && grep -qx 'persist.gen5w.hud.aanav.on=1' '$T/props'"
 check "0.8.4 general guidance params: hud_rulec_cfg, hud_near_cfg, hud_turn_cfg bridged to persist props" \
     bash -c "grep -qx 'persist.gen5w.hud.rulec.cfg=120;40;3;45;4000' '$T/props' && grep -qx 'persist.gen5w.hud.near.cfg=1100;60;120;35;25;12;600' '$T/props' && grep -qx 'persist.gen5w.hud.turn.cfg=20;65;110;35;2000;60' '$T/props'"
 # Audit 12-22 #5: when both user config ar_dist and server param hud_ar_dist are removed, persist.gen5w.hud.ar.dist MUST be cleared (not left stale via knob_value return 1)
 : > "$T/data/local/tmp/jmk-autoplay-hud/config"
 printf '# jmk params seq=2026122210\n' > "$T/data/nemesis/jmk-updates/params"
+printf '# jmk flags seq=2026122210\n' > "$T/data/nemesis/jmk-updates/flags"
 echo boot-PG4 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "1.0.1 params: hud_slagain_cfg gone -> persist.gen5w.hud.slagain.cfg cleared" bash -c "grep -qx 'persist.gen5w.hud.slagain.cfg=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.slagain.cfg' ]"
 check "next batch params: hud_slhold gone -> persist.gen5w.hud.slhold cleared" bash -c "grep -qx 'persist.gen5w.hud.slhold=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.slhold' ]"
+check "next batch params/flags gone -> cleared" bash -c "grep -qx 'persist.gen5w.hud.slh.cfg=' '$T/props' && grep -qx 'persist.gen5w.hud.slv2.ext=' '$T/props' && grep -qx 'persist.gen5w.hud.resub.ms=' '$T/props' && grep -qx 'persist.gen5w.hud.aanav.on=' '$T/props'"
 # next batch 6y.7: slhold_cfg's table (sh, and the car's shell mksh): nothing said -> empty (on, StockHold's 50;5), any damage of a params file or of the flags -> 0;0 (off)
 SHP=$T/data/nemesis/jmk-updates/params; SHO=$T/data/nemesis/jmk-autoplay-hud/params-override; SHF=$T/data/nemesis/jmk-updates/flags; SHH='# jmk params seq=2026122303\n'
 cp "$SHP" "$WORK/shp.keep" 2>/dev/null; cp "$SHF" "$WORK/shf.keep" 2>/dev/null; rm -rf "$SHP" "$SHO" "$SHF"

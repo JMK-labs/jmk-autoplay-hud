@@ -475,6 +475,11 @@ public final class LaneAgainTest {
         audit();
         shadowSwitch();
         metres();
+        eq("PROP_EXT fits KitKat", true, LaneEngineV2.PROP_EXT.length() <= 31);
+        eq("parseExt default", "[15, 130, 50, 15, 75, 40, 80]", Arrays.toString(LaneEngineV2.parseExt(null)));
+        eq("parseExt custom", "[10, 150, 45, 20, 80, 50, 90]", Arrays.toString(LaneEngineV2.parseExt("10;150;45;20;80;50;90")));
+        eq("parseExt clamps to bounds", "[5, 200, 20, 30, 50, 15, 200]", Arrays.toString(LaneEngineV2.parseExt("1;999;1;99;1;1;999")));
+        eq("parseExt malformed -> defaults", "[15, 130, 50, 15, 75, 40, 80]", Arrays.toString(LaneEngineV2.parseExt("10;20;30")));
         photo();
         strange();
         recorded();

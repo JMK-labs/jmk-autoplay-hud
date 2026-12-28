@@ -82,7 +82,9 @@ TOP_FILES = ('LICENSE', 'NOTICE.md', 'src/jmkhud/CodeSum.java',   # README.md no
              'src/tbt/turns/com/jmk/hud/CpNavBridge.java', 'src/tbt/turns/com/jmk/hud/HudF2Nul.java',
              'src/tbt/bar/com/jmk/hud/PhoneGate.java',   # 0.7.1: the HUD switch's gate (6w)
              'src/tbt/bar/com/jmk/hud/AaReady.java',     # next batch: the reconnect guard (6z.1)
+             'src/tbt/bar/com/jmk/hud/AaNavLive.java',   # GitHub #74: opt-in mNavLive promotion on pre-started AA nav (default OFF)
              'src/tbt/bar/com/jmk/hud/TurnWait.java', 'src/tbt/bar/com/jmk/hud/FrameWait.java',   # 0.8.5: the turn that waits for its metres (Android Auto), the frame that does (CarPlay) (6z.7)
+             'src/tbt/bar/com/jmk/hud/EffectCheck.java', # porter redesign 4.9: report-only guidance effect telemetry (hud_effcheck)
              'src/tbt/bar/com/jmk/hud/Alive.java',       # hud_ev: does the process of a record still live (6z.6)
              # 0.7.1 (external audit 12-17): the sources of the 0.7.1 classes the packs carry, so the zip has every source of what it ships
              'src/tbt/bar/com/jmk/hud/NaviPri.java', 'src/tbt/bar/com/jmk/hud/StockLanes.java', 'src/tbt/bar/com/jmk/hud/StockHold.java', 'src/tbt/bar/com/jmk/hud/SlanesNext.java', 'src/tbt/bar/com/jmk/hud/LaneEngineV2.java', 'src/tbt/bar/com/jmk/hud/CpShadow.java', 'src/tbt/bar/com/jmk/hud/NaviTbtTrace.java', 'src/tbt/turns/com/jmk/hud/CpFields.java', 'src/tbt/navi_wire.py',
@@ -136,7 +138,7 @@ FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '1.0.1'    # 1.0.1 (2026-12-25): NEMESIS 1.18.0 no-copy stock handling, swap.wait/safe-mode, canary ANDROID_DATA isolation (fc2e1de9).
+LP_VERSION = '1.0.2'    # 1.0.2 (2026-12-28): set h56 (EffectCheck + #74 CarPlay delayed resub + locked nport 418c1324).
 LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(\.\d+)?$')   # 0.3.20: a test build may carry a fourth number (0.3.19.1); a release has three
 

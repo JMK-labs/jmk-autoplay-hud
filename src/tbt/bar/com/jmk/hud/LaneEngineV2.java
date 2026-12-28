@@ -18,6 +18,28 @@ public final class LaneEngineV2 {
 
     /** Server-tunable parameter vector property (26 B <= KitKat 31 B). Format: 8..10 ints separated by ';'. */
     public static final String PROP_CFG = "persist.gen5w.hud.slv2.cfg";
+    /** Extended online threshold vector (26 B <= KitKat 31 B; server param hud_slv2_ext): "minKmh;maxKmh;defKmh;beforeX10;hwyKmh;jumpM;rate10". */
+    public static final String PROP_EXT = "persist.gen5w.hud.slv2.ext";
+    static final String EXT_DEFAULT = "15;130;50;15;75;40;80";
+    private static final int[][] EXT_BOUNDS = { { 5, 40 }, { 80, 200 }, { 20, 90 }, { 10, 30 }, { 50, 110 }, { 15, 120 }, { 20, 200 } };
+    static final int EXT_MIN_KMH = 0, EXT_MAX_KMH = 1, EXT_DEF_KMH = 2, EXT_BEFORE_X10 = 3, EXT_HWY_KMH = 4, EXT_JUMP_M = 5, EXT_RATE_10 = 6;
+    static volatile int[] extVals = parseExt(EXT_DEFAULT);
+
+    static int[] parseExt(String v) {
+        int[] out = new int[EXT_BOUNDS.length];
+        try {
+            String[] a = (v == null || v.length() == 0 ? EXT_DEFAULT : v).trim().split(";", -1);
+            if (a.length != out.length) return parseExt(null);
+            for (int i = 0; i < out.length; i++) {
+                out[i] = Math.max(EXT_BOUNDS[i][0], Math.min(EXT_BOUNDS[i][1], Integer.parseInt(a[i])));
+            }
+            return out[EXT_MIN_KMH] <= out[EXT_MAX_KMH] ? out : parseExt(null);
+        } catch (Throwable t) {
+            return parseExt(null);
+        }
+    }
+
+    static void ext(String v) { extVals = parseExt(v); }
     /** Opt-in live engine v2 switch (25 B <= 31 B; server flag hud_slv2, default OFF). */
     public static final String PROP_ON = "persist.gen5w.hud.slv2.on";
     /** Opt-in 3-tier grey dimming switch (27 B <= 31 B; server flag hud_slv2_grey, default OFF). */
@@ -227,7 +249,7 @@ public final class LaneEngineV2 {
             int pocketBit = 0;
             // Detect new junction: maneuver changed, distance jumped up > 40 m, or lane count changed
             // (#59 pocketMode: when road widens by 1 pocket lane on the same maneuver, preserve TTC lock-on & FSM state)
-            boolean distJump = lastBd > 0 && bd > lastBd + 40;
+            boolean distJump = lastBd > 0 && bd > lastBd + extVals[EXT_JUMP_M];
             int firstSig = laneGlyphMask(f, 0);
             int lastSig = laneGlyphMask(f, n - 1);
             if (cameM >= 0) came = cameM;
@@ -282,7 +304,7 @@ public final class LaneEngineV2 {
                 int diff = bd - dm;
                 if (prevDiff != Integer.MIN_VALUE && prevAt != Long.MIN_VALUE && nowMs > prevAt && nowMs - prevAt <= 4000L) {
                     double rate = Math.abs(diff - prevDiff) * 1000.0 / (double) (nowMs - prevAt);
-                    diffStable = rate <= 8.0;
+                    diffStable = rate <= (extVals[EXT_RATE_10] / 10.0);
                 } else {
                     diffStable = false;
                 }
@@ -370,9 +392,10 @@ public final class LaneEngineV2 {
     private static final String CAME = "-new";
 
     static double speedMs(int kmh) {
-        int k = kmh > 0 ? kmh : 50;
-        if (k < 15) k = 15;
-        if (k > 130) k = 130;
+        int[] e = extVals;
+        int k = kmh > 0 ? kmh : e[EXT_DEF_KMH];
+        if (k < e[EXT_MIN_KMH]) k = e[EXT_MIN_KMH];
+        if (k > e[EXT_MAX_KMH]) k = e[EXT_MAX_KMH];
         return k / 3.6;
     }
 
@@ -533,17 +556,19 @@ public final class LaneEngineV2 {
         // Stage 1: TTC + topological alignment when dm (stock 0x17e6) is available
         if ((sideKind || ("uturn".equals(kind) && side)) && bd > 0) {
             if (dm >= 0) {
+                int[] e = extVals;
                 double tTurn = bd / vMs;
                 double tLane = dm / vMs;
                 double dt = tTurn - tLane; // > 0 means stock lane section is BEFORE the turn
-                double win = (isExitOrFork || kmh >= 75) ? (cfg.ttcHwy10 / 10.0) : (cfg.ttcTown10 / 10.0);
+                double win = (isExitOrFork || kmh >= e[EXT_HWY_KMH]) ? (cfg.ttcHwy10 / 10.0) : (cfg.ttcTown10 / 10.0);
                 // Widen slightly for >=1km rounding quantization
                 if (Math.max(bd, dm) >= 1000) win += 150.0 / vMs;
                 double effWin = (topoCanExec && diffStable) ? win * 1.25 : win;
+                double beforeMul = e[EXT_BEFORE_X10] / 10.0;
                 int shortBy = bd - dm;   // metres, as dt
                 boolean near = nearer && shortBy <= m[SAME] && shortBy >= -m[BEHIND];
                 if (near) dt = 0;   // the turn's own junction, whatever the speed makes of it
-                if (dt > win * 1.5 && (!nearer || shortBy > m[BEFORE])) {
+                if (dt > win * beforeMul && (!nearer || shortBy > m[BEFORE])) {
                     if (straight == 0) {
                         return new Out(new StockLanes.Rec(0, 0, 0, "v2/ttc-before/" + kind + "-none"), elimMask, INF, ST_APPROACH);
                     }
@@ -555,7 +580,7 @@ public final class LaneEngineV2 {
                     return new Out(new StockLanes.Rec(0, 0, 0, "v2/ttc-gap/" + kind + "-behind"), 0, INF, ST_APPROACH);
                 }
                 if (Math.abs(dt) > effWin) {
-                    if (nearer && (dt > win * 1.5 || !(isExitOrFork || kmh >= 75))) {   // neither: nothing is said
+                    if (nearer && (dt > win * beforeMul || !(isExitOrFork || kmh >= e[EXT_HWY_KMH]))) {   // neither: nothing is said
                         return new Out(new StockLanes.Rec(0, 0, 0, "v2/ttc-gap/" + kind), 0, INF, ST_APPROACH);
                     }
                     // Between window and before-turn: only proceed if topology confirms and close enough, else white
