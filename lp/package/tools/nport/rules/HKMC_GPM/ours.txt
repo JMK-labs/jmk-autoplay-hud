@@ -1,6 +1,9 @@
 # the classes this pack adds (the N lines of its delta): hud-ask odexcheck --ours
 Lcom/jmk/hud/AaConn;
 Lcom/jmk/hud/AaEnd;
+Lcom/jmk/hud/AaNavLive$1;
+Lcom/jmk/hud/AaNavLive$Env;
+Lcom/jmk/hud/AaNavLive;
 Lcom/jmk/hud/AaProto$Prop;
 Lcom/jmk/hud/AaProto;
 Lcom/jmk/hud/AaReady$Prop;
@@ -27,6 +30,7 @@ Lcom/jmk/hud/CpJunction$Lane;
 Lcom/jmk/hud/CpJunction$PropSource;
 Lcom/jmk/hud/CpJunction$Selection;
 Lcom/jmk/hud/CpJunction;
+Lcom/jmk/hud/EffectCheck;
 Lcom/jmk/hud/EvtLine;
 Lcom/jmk/hud/Facility;
 Lcom/jmk/hud/FrameWait;

@@ -9,7 +9,7 @@ A test build never goes to dist/release and is never published from here; the re
 Ships: the patch data (tools/p/<name>, with the one-line set id tools/p/set), the four CarPlay library recipes (the lane recipe for libiap2session.so, gated on one md5; no converter recipe, no libev6aac.so),
 tools/hud-step + lpatch, the legacy restore, the sources the legacy zip carries. NEMESIS.data's [patch.N] sections and migrate.meta are written here.
 """
-import datetime, hashlib, os, re, sys, zipfile
+import datetime, hashlib, os, re, struct, sys, zipfile
 from pathlib import Path
 
 LP = Path(__file__).resolve().parent
@@ -138,7 +138,7 @@ FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '1.0.2'    # 1.0.2 (2026-12-28): set h56 (EffectCheck + #74 CarPlay delayed resub + locked nport 418c1324).
+LP_VERSION = '1.0.3'    # 1.0.3 (2026-12-28): hotfix — regenerate stale ours.txt for HKMC_GPM (+AaNavLive*, +EffectCheck) and HKMC_DiPO.bridge (+EffectCheck); harden nport_gate / sync-nport / 8g gate-fail.
 LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(\.\d+)?$')   # 0.3.20: a test build may carry a fourth number (0.3.19.1); a release has three
 
@@ -212,9 +212,118 @@ def car_code_gate(entries):
     print('car-code gate: ok (%s)' % gate)
 
 
+def _uleb128(b, off):
+    res, shift = 0, 0
+    while True:
+        if off >= len(b):
+            raise ValueError('truncated uleb128')
+        byte = b[off]
+        off += 1
+        res |= (byte & 0x7f) << shift
+        if not (byte & 0x80):
+            return res, off
+        shift += 7
+
+
+def _dex_added_classes(dex, partial):
+    """Descriptors of all classes in a rule dex whose type_idx is not in partial (matches tools/nport/src/port.rs)."""
+    if len(dex) < 112 or dex[:4] != b'dex\n':
+        raise ValueError('rule dex is not a DEX file')
+    str_sz, str_off = struct.unpack_from('<II', dex, 56)
+    typ_sz, typ_off = struct.unpack_from('<II', dex, 64)
+    cls_sz, cls_off = struct.unpack_from('<II', dex, 96)
+    if str_off + str_sz * 4 > len(dex) or typ_off + typ_sz * 4 > len(dex) or cls_off + cls_sz * 32 > len(dex):
+        raise ValueError('rule dex tables lie outside file')
+    out = set()
+    for i in range(cls_sz):
+        tidx = struct.unpack_from('<I', dex, cls_off + i * 32)[0]
+        if tidx in partial:
+            continue
+        if tidx >= typ_sz:
+            raise ValueError('rule dex class type_idx out of bounds')
+        sidx = struct.unpack_from('<I', dex, typ_off + tidx * 4)[0]
+        if sidx >= str_sz:
+            raise ValueError('rule dex string_idx out of bounds')
+        soff = struct.unpack_from('<I', dex, str_off + sidx * 4)[0]
+        _, p = _uleb128(dex, soff)
+        end = dex.index(0, p)
+        out.add(dex[p:end].decode('utf-8'))
+    return out
+
+
+def jnp_added_classes(raw, dex_lookup, label):
+    """Parse JNP1/JNP2 rule bytes and return (pack_name, added_class_descriptors)."""
+    if len(raw) < 44 or raw[:4] not in (b'JNP1', b'JNP2'):
+        raise SystemExit('%s is not a JNP1/JNP2 rule file' % label)
+    is_v2 = raw[:4] == b'JNP2'
+    ver, blen = struct.unpack_from('<II', raw, 4)
+    if ver != (2 if is_v2 else 1):
+        raise SystemExit('%s bad JNP version %d' % (label, ver))
+    bsha = raw[12:44]
+    body = raw[44:]
+    if len(body) != blen or hashlib.sha256(body).digest() != bsha:
+        raise SystemExit('%s body length or sha256 mismatch' % label)
+    off = 0
+
+    def rd_str():
+        nonlocal off
+        if off + 4 > len(body):
+            raise SystemExit('%s truncated string' % label)
+        n = struct.unpack_from('<I', body, off)[0]
+        off += 4
+        if off + n > len(body):
+            raise SystemExit('%s truncated string data' % label)
+        s = body[off:off + n].decode('utf-8')
+        off += n
+        return s
+
+    pack = rd_str()
+    rd_str()  # app
+    rd_str()  # note
+    if off + 8 > len(body):
+        raise SystemExit('%s truncated header' % label)
+    off += 8  # head, ctx
+    if is_v2:
+        if off + 32 > len(body):
+            raise SystemExit('%s truncated JNP2 dex sha256' % label)
+        dsha = body[off:off + 32]
+        off += 32
+        dex = dex_lookup(dsha[:8].hex())
+        if dex is None:
+            raise SystemExit('%s references missing shared dex %s.dex' % (label, dsha[:8].hex()))
+        if hashlib.sha256(dex).digest() != dsha:
+            raise SystemExit('%s shared dex %s.dex sha256 mismatch' % (label, dsha[:8].hex()))
+    else:
+        if off + 4 > len(body):
+            raise SystemExit('%s truncated JNP1 dex length' % label)
+        dlen = struct.unpack_from('<I', body, off)[0]
+        off += 4
+        if off + dlen > len(body):
+            raise SystemExit('%s truncated JNP1 dex bytes' % label)
+        dex = body[off:off + dlen]
+        off += dlen
+    if off + 4 > len(body):
+        raise SystemExit('%s truncated partial count' % label)
+    pcnt = struct.unpack_from('<I', body, off)[0]
+    off += 4
+    if off + pcnt * 4 > len(body):
+        raise SystemExit('%s truncated partial list' % label)
+    partial = set(struct.unpack_from('<%dI' % pcnt, body, off))
+    try:
+        added = _dex_added_classes(dex, partial)
+    except (ValueError, struct.error) as e:
+        raise SystemExit('%s rule dex parse failed: %s' % (label, e))
+    return pack, added
+
+
+def _class_list_entries(raw):
+    return {l.strip() for l in raw.decode('utf-8').splitlines() if l.strip() and not l.strip().startswith('#')}
+
+
 def nport_gate(entries):
     """0.8.3 (PROCESS-FLOWS 6t "2c. nport", audit #4): nport-only HUD MUST carry tools/nport/nport, its pins and source, rules/PACKS, rules/INDEX,
-    at least one .jnp and ours.txt for every pack listed in rules/PACKS, and indexed rules/dex/*.dex when any JNP2 rule is present."""
+    at least one .jnp and ours.txt for every pack listed in rules/PACKS, indexed rules/dex/*.dex when any JNP2 rule is present,
+    and every pack's ours.txt MUST match the exact added classes of every .jnp rule in that pack (1.0.3)."""
     names = [n for n in entries if n.startswith('tools/nport/')]
     if 'tools/nport/nport' not in entries:
         raise SystemExit('tools/nport/nport is missing (HUD >= 0.8.3 is nport-only and requires the Rust porter binary)')
@@ -271,6 +380,7 @@ def nport_gate(entries):
             pk_dir = n[len('tools/nport/rules/'):].split('/', 1)[0]
             if pk_dir not in packs:
                 raise SystemExit('%s belongs to pack %s not listed in rules/PACKS' % (n, pk_dir))
+    dex_lookup = lambda sha16: entries.get('tools/nport/rules/dex/%s.dex' % sha16)
     for pk in packs:
         pk_jnps = [n for n in jnp if n.startswith('tools/nport/rules/%s/' % pk) and n.endswith('.jnp')]
         if not pk_jnps:
@@ -278,6 +388,21 @@ def nport_gate(entries):
         ours_key = 'tools/nport/rules/%s/ours.txt' % pk
         if ours_key not in entries or not entries[ours_key].strip():
             raise SystemExit('%s is missing or empty (odexcheck requires it)' % ours_key)
+        ours_set = _class_list_entries(entries[ours_key])
+        for n in pk_jnps:
+            rpk, added = jnp_added_classes(entries[n], dex_lookup, n)
+            if rpk != pk:
+                raise SystemExit('%s declares pack %r, expected %r' % (n, rpk, pk))
+            if added != ours_set:
+                miss = sorted(added - ours_set)
+                extra = sorted(ours_set - added)
+                raise SystemExit('%s does not match %s added classes (missing=%s, extra=%s)' % (ours_key, n, miss[:8], extra[:8]))
+        unv_key = 'tools/nport/rules/%s/unverified.txt' % pk
+        if unv_key in entries:
+            unv_set = _class_list_entries(entries[unv_key])
+            bad_unv = sorted(unv_set - ours_set)
+            if bad_unv:
+                raise SystemExit('%s lists classes not in %s: %s' % (unv_key, ours_key, bad_unv[:8]))
     has_jnp2 = any(entries[n][:4] == b'JNP2' for n in jnp if n.endswith('.jnp'))
     has_dex = any(n.startswith('tools/nport/rules/dex/') and n.endswith('.dex') for n in jnp)
     if has_jnp2 and not has_dex:

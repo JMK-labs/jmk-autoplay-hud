@@ -551,5 +551,21 @@ NEMP=4300 FAKE_DEX=1 nrun odex HKMC_GPM; FAKE_DEX=1 nrun odex HKMC_DiPO
 check "times: a step under a 1.17.4 worker and one without are lines of one install" test "$(cut -d' ' -f1 "$SD/steptimes" | sort -u)" = 4242.7700
 rm -rf "$R/proc/4300" "$FLAGS"
 
+# 1.0.3 hotfix recovery: a car on 1.0.2 whose HKMC_GPM & HKMC_DiPO failed odexcheck (leaving rc=10 in .ports + bridge-off) updates to 1.0.3 -> preinstall clears bridge-off, all steps succeed and overwrite .ports to 0
+rm -rf "${KD:?}" "$PF" "$BO"
+FAKE_VERIFY=fail run odex HKMC_GPM; R_G10=$RC
+FAKE_VERIFY=fail FAKE_PART=p_bridge run odex HKMC_DiPO; R_D10=$RC
+FAKE_PART=p_bridge run odex Iap2ServerApp; R_I10=$RC
+check "1.0.2 stale ours.txt failure state: GPM & DiPO fail odexcheck (10), bridge-off blocks peer (10), .ports records 10" \
+    bash -c "[ '$R_G10 $R_D10 $R_I10' = '10 10 10' ] && [ -f '$BO' ] && grep -q '^HKMC_GPM 10 ' '$PF' && grep -q '^HKMC_DiPO 10 ' '$PF' && grep -q '^Iap2ServerApp 10 ' '$PF'"
+# 1.0.3 preinstall removes bridge-off; NEMESIS runs steps with new 1.0.3 version key and fixed ours.txt
+rm -f "$BO" "$SD/bridge-half"
+run odex HKMC_GPM; R_G0=$RC
+FAKE_PART=p_bridge run odex HKMC_DiPO; R_D0=$RC
+FAKE_PART=p_bridge run odex Iap2ServerApp; R_I0=$RC
+check "1.0.2 -> 1.0.3 recovery: all 3 steps succeed (0), .ports overwritten to rc=0, no bridge-off or no-answer left" \
+    bash -c "[ '$R_G0 $R_D0 $R_I0' = '0 0 0' ] && [ ! -e '$BO' ] && grep -q '^HKMC_GPM 0 ' '$PF' && grep -q '^HKMC_DiPO 0 ' '$PF' && grep -q '^Iap2ServerApp 0 ' '$PF' && ! grep -q ' 10 ' '$PF'"
+rm -rf "${KD:?}" "$PF" "$BO"
+
 echo "---- $PASS passed, $FAILN failed"
 [ $FAILN -eq 0 ]

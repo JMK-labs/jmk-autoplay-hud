@@ -168,6 +168,38 @@ def check():
             p = PKG_N / 'rules' / n
             if p.exists() and (sha256(p.read_bytes()) != s or p.stat().st_size != sz):
                 bad.append('rules/%s is not its INDEX line' % n)
+        # 1.0.3: verify every pack's ours.txt matches the exact added classes of every .jnp rule in that pack
+        packs_f = PKG_N / 'rules' / 'PACKS'
+        if packs_f.is_file():
+            import importlib.util
+            sp = importlib.util.spec_from_file_location('_hud_bld', str(BUILDER))
+            bm = importlib.util.module_from_spec(sp)
+            sp.loader.exec_module(bm)
+            dex_lookup = lambda sha16: (PKG_N / 'rules' / 'dex' / (sha16 + '.dex')).read_bytes() if (PKG_N / 'rules' / 'dex' / (sha16 + '.dex')).is_file() else None
+            for l in packs_f.read_text().splitlines():
+                w = l.split()
+                if not w:
+                    continue
+                pk = w[0]
+                ours_p = PKG_N / 'rules' / pk / 'ours.txt'
+                if not ours_p.is_file():
+                    bad.append('rules/%s/ours.txt is missing' % pk)
+                    continue
+                ours_set = bm._class_list_entries(ours_p.read_bytes())
+                for jp in sorted((PKG_N / 'rules' / pk).glob('*.jnp')):
+                    try:
+                        rpk, added = bm.jnp_added_classes(jp.read_bytes(), dex_lookup, 'rules/%s/%s' % (pk, jp.name))
+                        if rpk != pk:
+                            bad.append('rules/%s/%s declares pack %r != %r' % (pk, jp.name, rpk, pk))
+                        elif added != ours_set:
+                            bad.append('rules/%s/ours.txt mismatch vs %s (missing=%s extra=%s)' % (pk, jp.name, sorted(added - ours_set)[:6], sorted(ours_set - added)[:6]))
+                    except SystemExit as e:
+                        bad.append(str(e))
+                unv_p = PKG_N / 'rules' / pk / 'unverified.txt'
+                if unv_p.is_file():
+                    unv_bad = sorted(bm._class_list_entries(unv_p.read_bytes()) - ours_set)
+                    if unv_bad:
+                        bad.append('rules/%s/unverified.txt has classes not in ours.txt: %s' % (pk, unv_bad[:6]))
     for x in bad:
         print('FAIL  ' + x)
     print('nport package: %s' % ('ok' if not bad else '%d finding(s)' % len(bad)))

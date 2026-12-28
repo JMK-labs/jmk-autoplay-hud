@@ -62,6 +62,7 @@ Lcom/jmk/hud/DipoConn$3;
 Lcom/jmk/hud/DipoConn$Env;
 Lcom/jmk/hud/DipoConn$FallbackOps;
 Lcom/jmk/hud/DipoConn;
+Lcom/jmk/hud/EffectCheck;
 Lcom/jmk/hud/EndLog;
 Lcom/jmk/hud/Evt;
 Lcom/jmk/hud/EvtLine;
