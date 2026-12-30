@@ -125,10 +125,13 @@ public final class CpShadow {
         final int ev, sd, bd, kmh, cpN, cpBlue;
         /** the app's usable lanes, -1: not told */
         final int cpUse;
+        /** 1.0.4: optional CarPlay lane-level distance (metres, from 0x5204 param 3 when present); -1 when absent */
+        final int cpLaneM;
         final long[] next; // {nev, nsd, gapM} or null
 
-        CpState(String app, int ev, int sd, int bd, int kmh, int cpN, int cpBlue, int cpUse, long[] next) {
+        CpState(String app, int ev, int sd, int bd, int kmh, int cpN, int cpBlue, int cpUse, int cpLaneM, long[] next) {
             this.cpUse = cpUse;
+            this.cpLaneM = cpLaneM;
             this.app = app; this.ev = ev; this.sd = sd; this.bd = bd; this.kmh = kmh; this.cpN = cpN; this.cpBlue = cpBlue; this.next = next;
         }
     }
@@ -353,6 +356,11 @@ public final class CpShadow {
      * runs Path A shadow (same geometry, blue stripped) and publishes throttled IPC props for Path B (Navi).
      */
     public static void onCarPlayFrame(byte[] frame, String app, int curType, int bd, int nextType, int nextGap, int kmh) {
+        onCarPlayFrame(frame, app, curType, bd, nextType, nextGap, kmh, -1);
+    }
+
+    /** 1.0.4: overload carrying optional CarPlay lane-level distance {@code cpLaneM} (metres, -1 when absent). */
+    public static void onCarPlayFrame(byte[] frame, String app, int curType, int bd, int nextType, int nextGap, int kmh, int cpLaneM) {
         try {
             if (!refresh()) return;
             if (!isTargetApp(app) || frame == null || frame.length < StockLanes.FRAME_MIN) return;
@@ -366,9 +374,10 @@ public final class CpShadow {
             int[] nxAa = nextType >= 0 ? cpTypeToAa(nextType) : null;
             long[] next = nxAa != null && nextGap >= 0 ? new long[] { nxAa[0], nxAa[1], (long) bd + nextGap } : null;
             int gap = nxAa != null && nextGap >= 0 ? nextGap : -1;
+            int lm = (cpLaneM >= 0 && cpLaneM <= 50000) ? cpLaneM : -1;
 
             long now = env.nowMs();
-            publishIpc(now, app, cur[0], cur[1], bd, kmh, n, cpBlue, use, nxAa, gap);
+            publishIpc(now, app, cur[0], cur[1], bd, kmh, n, cpBlue, use, lm, nxAa, gap);
 
             int b = bucket(bd);
             if (!DEDUP_A.take(cur[0], cur[1], bd, b)) return;
@@ -380,20 +389,27 @@ public final class CpShadow {
             String v1Res = classify(n, n, cpBlue, r1.pick);
             String v2Res = classify(n, n, cpBlue, o2.rec.pick);
 
-            emit("A", app, b, n, n, white, cur, bd, nxAa, gap, kmh, -1, cpBlue, use, r1, o2, v1Res, v2Res);
+            emit("A", app, b, n, n, white, cur, bd, nxAa, gap, kmh, -1, cpBlue, use, lm, null, null, null, r1, o2, v1Res, v2Res);
         } catch (Throwable ignored) {
         }
     }
 
-    private static synchronized void publishIpc(long now, String app, int ev, int sd, int bd, int kmh, int cpN, int cpBlue, int cpUse, int[] nxAa, int gap) {
+    private static synchronized void publishIpc(long now, String app, int ev, int sd, int bd, int kmh, int cpN, int cpBlue, int cpUse, int cpLaneM, int[] nxAa, int gap) {
         if (now <= 0) return;
         if (lastWriteAt != Long.MIN_VALUE && now >= lastWriteAt && now - lastWriteAt < MIN_WRITE_MS) return;
-        String curBody = app + ";" + ev + ";" + sd + ";" + bd + ";" + kmh + ";" + cpN + ";" + cpBlue + ";" + cpUse;
+        String baseBody = app + ";" + ev + ";" + sd + ";" + bd + ";" + kmh + ";" + cpN + ";" + cpBlue + ";" + cpUse;
+        String curBody = baseBody;
+        if (cpLaneM >= 0) {
+            String withLm = baseBody + ";" + cpLaneM;
+            if (("1;" + now + ";" + withLm).length() <= 91) curBody = withLm;
+        }
         String nextBody = nxAa != null && gap >= 0 ? (nxAa[0] + ";" + nxAa[1] + ";" + gap) : "";
         if (curBody.equals(lastCurBody) && nextBody.equals(lastNextBody) && lastWriteAt != Long.MIN_VALUE && now - lastWriteAt < 3000L) {
             return;
         }
-        env.setProp(KEY_CPCUR, "1;" + now + ";" + curBody);
+        String curFull = "1;" + now + ";" + curBody;
+        if (curFull.length() > 91) return;
+        env.setProp(KEY_CPCUR, curFull);
         env.setProp(KEY_CPNEXT, nextBody.length() > 0 ? ("1;" + now + ";" + nextBody) : "");
         lastCurBody = curBody;
         lastNextBody = nextBody;
@@ -420,6 +436,11 @@ public final class CpShadow {
             int cpN = Integer.parseInt(a[7]);
             int cpBlue = Integer.parseInt(a[8]);
             int cpUse = a.length > 9 ? Integer.parseInt(a[9]) : -1;
+            int cpLaneM = -1;
+            if (a.length > 10 && a[10].length() > 0) {
+                int v = Integer.parseInt(a[10]);
+                if (v >= 0 && v <= 50000) cpLaneM = v;
+            }
             long[] next = null;
             String nraw = env.getProp(KEY_CPNEXT);
             if (nraw != null && nraw.length() > 0 && nraw.length() <= 91) {
@@ -435,10 +456,20 @@ public final class CpShadow {
                     }
                 }
             }
-            return new CpState(app, ev, sd, bd, kmh, cpN, cpBlue, cpUse, next);
+            return new CpState(app, ev, sd, bd, kmh, cpN, cpBlue, cpUse, cpLaneM, next);
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    /** 1.0.4: Error bucket comparing stock lane-section distance {@code dm} against CarPlay reference distance {@code refM}. */
+    public static String distErrBucket(int dm, int refM) {
+        if (dm < 0 || refM < 0) return "nodm";
+        int d = Math.abs(dm - refM);
+        if (d <= 20) return "d20";
+        if (d <= 50) return "d50";
+        if (d <= 100) return "d100";
+        return "dfar";
     }
 
     /**
@@ -476,27 +507,38 @@ public final class CpShadow {
             String v1Res = classify(cp.cpN, n, cp.cpBlue, r1.pick);
             String v2Res = classify(cp.cpN, n, cp.cpBlue, o2.rec.pick);
 
+            // 1.0.4: Shadow distance comparison prep (uses CarPlay lane-level distance if available, else CarPlay turn distance bd)
+            int refM = cp.cpLaneM >= 0 ? cp.cpLaneM : cp.bd;
+            String dSrc = cp.cpLaneM >= 0 ? "lane" : "turn";
+            int sameLim = dSameM + ((refM >= StockLanes.KM || dm >= StockLanes.KM) ? dKmM : 0);
+            boolean sameJ = dm >= 0 && refM >= 0 && Math.abs(refM - dm) <= sameLim;
+            String dMode = dm < 0 ? "off" : sameJ ? "phone" : "stock";
+            String dErr = distErrBucket(dm, refM);
+
             int[] nxArr = cp.next != null ? new int[] { (int) cp.next[0], (int) cp.next[1] } : null;
-            emit("B", cp.app, b, n, cp.cpN, white, cur, cp.bd, nxArr, gap, cp.kmh, dm, cp.cpBlue, cp.cpUse, r1, o2, v1Res, v2Res);
+            emit("B", cp.app, b, n, cp.cpN, white, cur, cp.bd, nxArr, gap, cp.kmh, dm, cp.cpBlue, cp.cpUse, cp.cpLaneM, dSrc, dMode, dErr, r1, o2, v1Res, v2Res);
+            env.log("SLSHD: app=" + cp.app + " b=" + b + " src=" + dSrc + " m=" + dMode + " err=" + dErr);
         } catch (Throwable ignored) {
         }
     }
 
     private static void emit(String path, String app, int b, int n, int cpN, byte[] white, int[] cur, int bd,
-                             int[] nx, int gap, int kmh, int dm, int cpBlue, int cpUse, StockLanes.Rec r1, LaneEngineV2.Out o2,
+                             int[] nx, int gap, int kmh, int dm, int cpBlue, int cpUse, int cpLaneM,
+                             String dSrc, String dMode, String dErr, StockLanes.Rec r1, LaneEngineV2.Out o2,
                              String v1Res, String v2Res) {
         StockLanes.Rec r2 = o2.rec;
         boolean same = n == cpN && cpUse >= 0;   // the same lanes: they can be counted one by one (v1 makes no lane grey)
         env.log("SLSH: path=" + path + " eng=v1 app=" + app + " b=" + b + " r=" + v1Res + (same ? " u=" + score(n, cpUse, r1.pick, 0) : "") + " br=" + branch(r1.why));
         env.log("SLSH: path=" + path + " eng=v2 app=" + app + " b=" + b + " r=" + v2Res + (same ? " u=" + score(n, cpUse, r2.pick, o2.elimMask) : "") + " br=" + branch(r2.why));
         if (detailLog) {
+            String extra = (cpLaneM >= 0 ? " lm=" + cpLaneM : "") + (dSrc != null ? " d=" + dSrc + "/" + dMode + "/" + dErr : "");
             env.log("EVT sl-sh path=" + path + " app=" + app + " b=" + b
                     + " n=" + n + " cpn=" + cpN + " arrows=" + compactArrows(white, n)
                     + " cur=" + cur[0] + "/" + cur[1] + "/" + bd
                     + " next=" + (nx == null ? "none" : nx[0] + "/" + nx[1] + "/" + gap)
                     + " kmh=" + kmh + " dm=" + dm + " cp=" + cpBlue + "/" + cpUse
                     + " v1=" + r1.pick + "/" + r1.why + " v2=" + r2.pick + "/" + r2.why
-                    + " r1=" + v1Res + " r2=" + v2Res + " g=" + o2.elimMask);
+                    + " r1=" + v1Res + " r2=" + v2Res + " g=" + o2.elimMask + extra);
         }
     }
 

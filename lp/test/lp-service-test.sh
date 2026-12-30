@@ -296,15 +296,21 @@ mkdir -p "$WORK/syncbin2"; printf '#!/bin/sh\necho sync >> "$SYNC_EV"\n' > "$WOR
 check "preuninstall: sync ran once and the exit code is the script's own (0)" test "$RCS" = 0 -a "$(grep -c '^sync$' "$WORK/sync2.ev")" = 1
 check "preuninstall: sync is the last command before exit 0 (last two lines of the shipped script)" test "$(tail -n 2 "$P/scripts/preuninstall.sh" | tr '\n' ' ')" = "sync exit 0 "
 check "preuninstall: the one exit is the last line (no other way out skips the sync)" test "$(grep -c '^ *exit' "$P/scripts/preuninstall.sh")" = 1
-# 0.3.9: the maneuver word switch (menu key turn_word -> persist.gen5w.hud.word.on): 1 is on, anything else off (the default), cleared at uninstall
+# 1.0.4 (161042): turn_word is always ON (persist.gen5w.hud.word.on=1) regardless of saved config (absent / 0 / 1 / invalid); server kill-switch hud_turn_word (flag_is_off, default ON) turns it off (=0) on explicit =0 or damaged flags; cleared at uninstall
 car w; post; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'turn_word=1\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
 echo boot-W > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
-check "word config: turn_word=1 is written" grep -q "persist.gen5w.hud.word.on=1" "$T/setprop.log"
-car x; post; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'turn_word=abc\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
+check "word config: turn_word=1 -> word.on=1" test "$(grep '^persist\.gen5w\.hud\.word\.on=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
+car x; post; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'turn_word=0\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
 echo boot-X > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
-check "word config: a wrong value is the default (off)" grep -q "persist.gen5w.hud.word.on=0" "$T/props"
+check "word config: saved turn_word=0 still writes word.on=1 (always on)" test "$(grep '^persist\.gen5w\.hud\.word\.on=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
 car y; post; echo boot-Y > "$T/proc/sys/kernel/random/boot_id"; : > "$T/setprop.log"; svc
-check "word config: no config line is off, written once" grep -q "persist.gen5w.hud.word.on=0" "$T/props"
+check "word config: no config line still writes word.on=1 (always on)" test "$(grep '^persist\.gen5w\.hud\.word\.on=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
+mkdir -p "$T/data/nemesis/jmk-updates"; printf '# jmk flags seq=1\nhud_turn_word=0\n' > "$T/data/nemesis/jmk-updates/flags"
+echo boot-Y2 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "word config: server hud_turn_word=0 -> word.on=0" test "$(grep '^persist\.gen5w\.hud\.word\.on=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "0"
+printf 'GARBAGE_CORRUPT\n' > "$T/data/nemesis/jmk-updates/flags"
+echo boot-Y3 > "$T/proc/sys/kernel/random/boot_id"; svc
+check "word config: damaged flags -> word.on=0 (flag_is_off D-11)" test "$(grep '^persist\.gen5w\.hud\.word\.on=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "0"
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "preuninstall: the word switch cleared too" bash -c "grep -q 'persist.gen5w.hud.word.on=\$' '$T/props'"
 # 0.6.5: the server flags for Leafia's primary step (hud_aastep, hud_aastep36 from the menu's flags file; a test car's own file first) -> two properties
@@ -571,6 +577,7 @@ hud_lfrpl=0
 hud_side=1
 hud_kkblue=0
 hud_slhold=0
+hud_slhold_turn=0
 hud_aapair=0
 hud_aaarr=0
 hud_cplanes=0
@@ -591,6 +598,7 @@ hud_slfar500=1
 hud_slfar200=1
 hud_slfarx700=1
 hud_sldist=0
+hud_lane_dist=0
 hud_sldsame50=1
 hud_sldsame20=1
 hud_sldpass50=1
@@ -623,7 +631,7 @@ check "0.8.1 6y.4 flags: slnear / slnearx are not read as slfar / slfarx (300 an
 check "0.8.1 6y.4 dist flags: hud_sldist=0 -> sldist.off=1" bash -c "grep -qx 'persist.gen5w.hud.sldist.off=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.sldist.off' ]"
 check "0.8.1 6y.4 dist flags: several on take the most careful: hud_sldsame20 + 50 -> sldsame=20 (the smallest); hud_sldpass50 + 80 -> sldpass=80 (the largest); hud_sldkm100 + 200 -> sldkm=200 (the largest)" bash -c "grep -qx 'persist.gen5w.hud.sldsame=20' '$T/props' && grep -qx 'persist.gen5w.hud.sldpass=80' '$T/props' && grep -qx 'persist.gen5w.hud.sldkm=200' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.sldkm' ]"
 check "0.7.1 flags: hud_side=1 -> side.on=1" bash -c "grep -qx 'persist.gen5w.hud.side.on=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.side.on' ]"
-check "next batch flags: hud_kkblue=0 -> kkblue.off=1; hud_slhold=0 -> slhold=0;0" bash -c "grep -qx 'persist.gen5w.hud.kkblue.off=1' '$T/props' && grep -qx 'persist.gen5w.hud.slhold=0;0' '$T/props'"
+check "next batch flags: hud_kkblue=0 -> kkblue.off=1; hud_slhold=0 -> slhold=0;0; hud_slhold_turn=0 -> slhturn.off=1; hud_lane_dist=0 -> ldist.off=1" bash -c "grep -qx 'persist.gen5w.hud.kkblue.off=1' '$T/props' && grep -qx 'persist.gen5w.hud.slhold=0;0' '$T/props' && grep -qx 'persist.gen5w.hud.slhturn.off=1' '$T/props' && grep -qx 'persist.gen5w.hud.ldist.off=1' '$T/props'"
 check "porter 4.9 flag: hud_effcheck=0 -> effchk.off=1" bash -c "grep -qx 'persist.gen5w.hud.effchk.off=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.effchk.off' ]"
 check "0.7.1 flags: hud_toll=0 -> toll.off=1" bash -c "grep -qx 'persist.gen5w.hud.toll.off=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.toll.off' ]"
 check "0.7.1 flags: hud_rarea=1 -> rarea.on=1 (hud_restore=1 is not read as hud_rarea)" bash -c "grep -qx 'persist.gen5w.hud.rarea.on=1' '$T/props' && [ -f '$T/data/property/persist.gen5w.hud.rarea.on' ] && ! grep -qx 'persist.gen5w.hud.restore.off=1' '$T/props'"
@@ -633,6 +641,8 @@ hud_side=0
 hud_kkblue=1
 hud_effcheck=1
 hud_slhold=1
+hud_slhold_turn=1
+hud_lane_dist=1
 hud_slnear1000=1
 hud_slnearx2000=1
 hud_sldist=1
@@ -644,7 +654,7 @@ check "0.8.1 6y.4 dist flags: the test car's own hud_sldist=1 beats the menu's 0
 check "0.7.1 flags: flags-override hud_grade=1 beats FLAGS hud_grade=0 (cleared); cpring.off stays" bash -c "grep -qx 'persist.gen5w.hud.grade.off=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.grade.off' ] && grep -qx 'persist.gen5w.hud.cpring.off=1' '$T/props'"
 check "0.7.1 flags: the test car's own hud_ring8=1 beats the menu's ring8b -> ring8.on=1" bash -c "[ \"\$(grep '^persist.gen5w.hud.ring8.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.ring8.on=1' ]"
 check "0.7.1 flags: the test car's own hud_side=0 beats the menu's hud_side=1 -> side.on cleared" bash -c "[ \"\$(grep '^persist.gen5w.hud.side.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.side.on=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.side.on' ]"
-check "next batch flags: the test car's own =1 beats the menu's =0 -> kkblue.off and slhold cleared (on)" bash -c "[ \"\$(grep '^persist.gen5w.hud.kkblue.off=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.kkblue.off=' ] && [ \"\$(grep '^persist.gen5w.hud.slhold=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slhold=' ]"
+check "next batch flags: the test car's own =1 beats the menu's =0 -> kkblue.off, slhold, slhturn.off and ldist.off cleared (on)" bash -c "[ \"\$(grep '^persist.gen5w.hud.kkblue.off=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.kkblue.off=' ] && [ \"\$(grep '^persist.gen5w.hud.slhold=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slhold=' ] && [ \"\$(grep '^persist.gen5w.hud.slhturn.off=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slhturn.off=' ] && [ \"\$(grep '^persist.gen5w.hud.ldist.off=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.ldist.off=' ]"
 check "porter 4.9 flag: override hud_effcheck=1 clears effchk.off" bash -c "[ \"\$(grep '^persist.gen5w.hud.effchk.off=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.effchk.off=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.effchk.off' ]"
 printf 'hud_grade=1
 hud_ring8=1
@@ -652,7 +662,7 @@ hud_ring8=1
 echo boot-T071-3 > "$T/proc/sys/kernel/random/boot_id"; svc
 check "0.7.1 flags: the override line gone -> the menu's hud_side=1 sets side.on=1 again" bash -c "[ \"\$(grep '^persist.gen5w.hud.side.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.side.on=1' ]"
 check "next batch flags: the override gone -> the menu's =0 turns both off again" bash -c "[ \"\$(grep '^persist.gen5w.hud.kkblue.off=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.kkblue.off=1' ] && [ \"\$(grep '^persist.gen5w.hud.slhold=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slhold=0;0' ]"
-check "0.8.5 / 1.0.1 flags: the seven display switches at 0 -> each .off=1" bash -c "for k in aapair.off aaarr.off cplanes.off cpwait.off ringdir.off slpaint.off slagain.off; do grep -qx \"persist.gen5w.hud.\$k=1\" '$T/props' || exit 1; done"
+check "0.8.5 / 1.0.1 flags: the seven display switches at 0 -> each .off=1" bash -c "for k in aapair.off aaarr.off cplanes.off cpwait.off ringdir.off slpaint.off slagain.off ldist.off; do grep -qx \"persist.gen5w.hud.\$k=1\" '$T/props' || exit 1; done"
 (cd "$P" && env_run sh ./scripts/preuninstall.sh) > "$WORK/out" 2>&1
 check "0.7.1 flags: preuninstall clears cpring.off and removes its /data/property file" bash -c "grep -qx 'persist.gen5w.hud.cpring.off=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.cpring.off' ]"
 check "0.7.1 flags: preuninstall clears v040facts.on" bash -c "grep -qx 'persist.gen5w.hud.v040facts.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.v040facts.on' ]"
@@ -662,8 +672,8 @@ check "0.7.1 flags: preuninstall clears aape14.on" bash -c "grep -qx 'persist.ge
 check "6y.4 flags: preuninstall clears slnear and slnearx" bash -c "[ \"\$(grep '^persist.gen5w.hud.slnear=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slnear=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.slnear' ] && [ \"\$(grep '^persist.gen5w.hud.slnearx=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.slnearx=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.slnearx' ]"
 check "0.8.1 6y.4 dist flags: preuninstall clears sldsame, sldpass and sldkm" bash -c "for k in sldsame sldpass sldkm; do [ \"\$(grep \"^persist.gen5w.hud.\$k=\" '$T/props' | tail -n 1)\" = \"persist.gen5w.hud.\$k=\" ] || exit 1; [ -e \"$T/data/property/persist.gen5w.hud.\$k\" ] && exit 1; done; exit 0"
 check "0.7.1 flags: preuninstall clears side.on" bash -c "[ \"\$(grep '^persist.gen5w.hud.side.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.side.on=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.side.on' ]"
-check "0.8.5 / 1.0.1 flags: preuninstall clears the seven display switches" bash -c "for k in aapair.off aaarr.off cplanes.off cpwait.off ringdir.off slpaint.off slagain.off; do [ \"\$(grep \"^persist.gen5w.hud.\$k=\" '$T/props' | tail -n 1)\" = \"persist.gen5w.hud.\$k=\" ] && [ ! -e \"$T/data/property/persist.gen5w.hud.\$k\" ] || exit 1; done"
-check "next batch flags: preuninstall clears kkblue.off and slhold" bash -c "for k in kkblue.off slhold; do [ \"\$(grep \"^persist.gen5w.hud.\$k=\" '$T/props' | tail -n 1)\" = \"persist.gen5w.hud.\$k=\" ] && [ ! -e \"$T/data/property/persist.gen5w.hud.\$k\" ] || exit 1; done"
+check "0.8.5 / 1.0.1 flags: preuninstall clears the seven display switches" bash -c "for k in aapair.off aaarr.off cplanes.off cpwait.off ringdir.off slpaint.off slagain.off ldist.off; do [ \"\$(grep \"^persist.gen5w.hud.\$k=\" '$T/props' | tail -n 1)\" = \"persist.gen5w.hud.\$k=\" ] && [ ! -e \"$T/data/property/persist.gen5w.hud.\$k\" ] || exit 1; done"
+check "next batch flags: preuninstall clears kkblue.off, slhold, slhturn.off and ldist.off" bash -c "for k in kkblue.off slhold slhturn.off ldist.off; do [ \"\$(grep \"^persist.gen5w.hud.\$k=\" '$T/props' | tail -n 1)\" = \"persist.gen5w.hud.\$k=\" ] && [ ! -e \"$T/data/property/persist.gen5w.hud.\$k\" ] || exit 1; done"
 check "0.7.1 flags: preuninstall clears ring8.on" bash -c "[ \"\$(grep '^persist.gen5w.hud.ring8.on=' '$T/props' | tail -n 1)\" = 'persist.gen5w.hud.ring8.on=' ] && [ ! -e '$T/data/property/persist.gen5w.hud.ring8.on' ]"
 check "0.7.1 flags: preuninstall clears toll.off, rarea.on and short.on" bash -c "grep -qx 'persist.gen5w.hud.short.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.short.on' ] && grep -qx 'persist.gen5w.hud.toll.off=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.toll.off' ] && grep -qx 'persist.gen5w.hud.rarea.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.rarea.on' ]"
 check "0.7.1 late flags: preuninstall clears cpd0.on" bash -c "grep -qx 'persist.gen5w.hud.cpd0.on=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.cpd0.on' ]"
@@ -676,6 +686,12 @@ check "0.7.1 late flags: preuninstall clears relhud.on" bash -c "grep -qx 'persi
 check "0.7.1 late flags: preuninstall clears rgtrace.off" bash -c "grep -qx 'persist.gen5w.hud.rgtrace.off=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.rgtrace.off' ]"
 check "0.7.1 late flags: preuninstall clears lfrpl.off" bash -c "grep -qx 'persist.gen5w.hud.lfrpl.off=' '$T/props' && [ ! -e '$T/data/property/persist.gen5w.hud.lfrpl.off' ]"
 rm -f "$T/data/nemesis/jmk-updates/flags" "$T/data/nemesis/jmk-autoplay-hud/flags-override"
+# next batch (6y.9): hud_lane_dist stays ON even when flags file is damaged/unreadable (owner 12-28)
+car ldist_dmg; post
+mkdir -p "$T/data/nemesis/jmk-updates"
+printf 'corrupt-flags-no-header\0\0\n' > "$T/data/nemesis/jmk-updates/flags"
+echo boot-LDIST-DMG > "$T/proc/sys/kernel/random/boot_id"; svc
+check "6y.9 flags: damaged flags file keeps hud_lane_dist ON (ldist.off empty)" bash -c "[ \"\$(grep '^persist.gen5w.hud.ldist.off=' '$T/props' | tail -n 1)\" != 'persist.gen5w.hud.ldist.off=1' ] && [ ! -e '$T/data/property/persist.gen5w.hud.ldist.off' ]"
 # leftovers of older versions: removed once by the postinstall; current state, the menu's config, the stock copies and the lane logs stay
 car lo; S=$T/data/nemesis/jmk-autoplay-hud; mkdir -p "$S/auto/built" "$S/build" "$T/data/nemesis/backups/jmk-autoplay-hud" "$T/data/nemesis/backups/jmk-autoplay-hud.stock" \
     "$T/data/local/tmp/jmk-hud-step.123/ad" "$T/data/local/tmp/jmk-autoplay-hud.restore.77" "$T/data/dalvik-cache" "$T/system/app" "$T/data/data/com.mnsoft.navi/files"
@@ -1305,7 +1321,9 @@ sh_t "70;3" "the test car's own value (no header there) beats the menu's" "${SHH
 sh_t "60;4" "the test car's file names others" "${SHH}hud_slhold=60;4\n" "hud_ar_dist=1\n"
 sh_t "0;0"  "the test car's file is damaged" "${SHH}hud_slhold=60;4\n" "hud_slh"
 sh_t "0;0"  "the flag hud_slhold=0 beats a value" "${SHH}hud_slhold=60;4\n" "" "# jmk flags seq=2026122303\nhud_slhold=0\n"
-sh_t "60;4" "the flag =1: the value" "${SHH}hud_slhold=60;4\n" "" "# jmk flags seq=2026122303\nhud_slhold=1\n"
+sh_t "60;4" "the flag =1: the value" "${SHH}hud_slhold=60;4\n" "" "# jmk flags seq=2026122303\nhud_slhold=1
+hud_slhold_turn=1
+hud_lane_dist=1\n"
 sh_t "0;0"  "a damaged flags file" "${SHH}hud_slhold=60;4\n" "" EMPTY
 sh_t ""     "a params file older than the flags says nothing" "# jmk params seq=5\nhud_slhold=60;4\n" "" "# jmk flags seq=9\n"
 # the running service: apply_config without force follows a params file that breaks and heals
@@ -1724,5 +1742,85 @@ for w in 2 3; do ncar "h4-$w"; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; down HKMC
     check "H4: safe mode of this boot (safeboot $w): state=safe, nothing reported or repaired" test "$(st state) $(boxes boot-failed) $(nrp)" = "safe 0 0"; done
 bt h4n; svc; check "  the word of another boot says nothing" test "$(st state)" = failed
 echo "boot-h4n 1" > "$T/data/nemesis/livepatch/safeboot"; svc; check "  nor a word NEMESIS does not write" test "$(st state)" = failed
+
+# CpSplitW (6z.9 + audit B9): hud_cp_split_w default ON via flag_is_off; damaged flags or explicit hud_cp_split_w=0 sets persist.gen5w.hud.cpsw.off=1
+ncar cpsw_def; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; svc
+check "CpSplitW: absent flags file -> default ON (cpsw.off empty)" test -z "$(grep '^persist\.gen5w\.hud\.cpsw\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)"
+ncar cpsw_dmg; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/nemesis/jmk-updates"; printf 'GARBAGE_CORRUPT_NO_SEQ\n' > "$T/data/nemesis/jmk-updates/flags"; svc
+check "CpSplitW: damaged flags file -> fail-safe OFF (flag_is_off B9)" test "$(grep '^persist\.gen5w\.hud\.cpsw\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
+ncar cpsw_off; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/nemesis/jmk-updates"; printf '# jmk flags seq=1\nhud_cp_split_w=0\n' > "$T/data/nemesis/jmk-updates/flags"; svc
+check "CpSplitW: explicit hud_cp_split_w=0 -> persist.gen5w.hud.cpsw.off=1" test "$(grep '^persist\.gen5w\.hud\.cpsw\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
+
+# GpmBtRereg (Issue #61 4b, 6z.11 + audit B9): hud_gpm_bt_rereg default ON via flag_is_off; damaged flags or explicit hud_gpm_bt_rereg=0 sets persist.gen5w.hud.gbtr.off=1
+ncar gbtr_def; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; svc
+check "GpmBtRereg: absent flags -> default ON (gbtr.off empty)" test -z "$(grep '^persist\.gen5w\.hud\.gbtr\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)"
+ncar gbtr_dmg; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/nemesis/jmk-updates"; printf 'GARBAGE_CORRUPT_NO_SEQ\n' > "$T/data/nemesis/jmk-updates/flags"; svc
+check "GpmBtRereg: damaged flags -> fail-safe OFF (flag_is_off B9)" test "$(grep '^persist\.gen5w\.hud\.gbtr\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
+ncar gbtr_off; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/nemesis/jmk-updates"; printf '# jmk flags seq=1\nhud_gpm_bt_rereg=0\n' > "$T/data/nemesis/jmk-updates/flags"; svc
+check "GpmBtRereg: explicit hud_gpm_bt_rereg=0 -> persist.gen5w.hud.gbtr.off=1" test "$(grep '^persist\.gen5w\.hud\.gbtr\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
+
+# CpScale (6z.11 + audit B4/B9/B10): hud_cp_scale default ON via flag_is_off; cp_scale & cp_scale_gen sync into props and run/cp-scale; active probe keeps 100; boot n==1 clears stale cp-scale-hit
+ncar cpscl_def; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud/run"; printf 'cp_scale=80\ncp_scale_gen=2\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"; svc
+check "CpScale: absent flags -> default ON (cpscl.off empty)" test -z "$(grep '^persist\.gen5w\.hud\.cpscl\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)"
+check "CpScale: cp_scale=80 -> persist.gen5w.hud.cp.scale=80" test "$(grep '^persist\.gen5w\.hud\.cp\.scale=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "80"
+check "CpScale: cp_scale_gen=2 -> persist.gen5w.hud.cpscl.gen=2" test "$(grep '^persist\.gen5w\.hud\.cpscl\.gen=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "2"
+check "CpScale: run/cp-scale synced to 80 0" test "$(cat "$T/data/local/tmp/jmk-autoplay-hud/run/cp-scale" 2>/dev/null)" = "80 0"
+ncar cpscl_dmg; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/local/tmp/jmk-autoplay-hud/run"; printf 'GARBAGE_CORRUPT_NO_SEQ\n' > "$T/data/nemesis/jmk-updates/flags"; printf 'cp_scale=80\ncp_scale_gen=2\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"; svc
+check "CpScale: damaged flags -> fail-safe OFF (flag_is_off B9)" test "$(grep '^persist\.gen5w\.hud\.cpscl\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
+check "CpScale: damaged flags forces run/cp-scale to 100 0" test "$(cat "$T/data/local/tmp/jmk-autoplay-hud/run/cp-scale" 2>/dev/null)" = "100 0"
+ncar cpscl_off; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/local/tmp/jmk-autoplay-hud/run"; printf '# jmk flags seq=1\nhud_cp_scale=0\n' > "$T/data/nemesis/jmk-updates/flags"; printf 'cp_scale=80\ncp_scale_gen=2\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"; svc
+check "CpScale: explicit hud_cp_scale=0 -> persist.gen5w.hud.cpscl.off=1" test "$(grep '^persist\.gen5w\.hud\.cpscl\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
+check "CpScale: hud_cp_scale=0 forces run/cp-scale to 100 0" test "$(cat "$T/data/local/tmp/jmk-autoplay-hud/run/cp-scale" 2>/dev/null)" = "100 0"
+ncar cpscl_prb; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud/run"
+printf 'cp_scale=80\ncp_scale_gen=2\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"
+printf '100 0\n' > "$T/data/local/tmp/jmk-autoplay-hud/run/cp-scale"
+printf 'probe_pct=80\nprobe_gen=2\n' > "$T/data/local/tmp/jmk-autoplay-hud/run/cp-scale-state"
+printf 'pct=80\ngen=2\nboot=old-boot\n' > "$T/data/local/tmp/jmk-autoplay-hud/run/cp-scale-hit"
+svc
+check "CpScale (B4): active probe_pct/probe_gen keeps run/cp-scale at 100 0" test "$(cat "$T/data/local/tmp/jmk-autoplay-hud/run/cp-scale" 2>/dev/null)" = "100 0"
+check "CpScale (B10): first service start of boot (n==1) clears stale cp-scale-hit" test ! -e "$T/data/local/tmp/jmk-autoplay-hud/run/cp-scale-hit"
+
+# FirstPlay (2026-12-29, 154412 D-11): hud_first_play default ON via flag_is_off; damaged flags or explicit hud_first_play=0 -> fplay.off=1 & ap.fplay.off cleared
+ncar fplay_def; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/local/tmp/jmk-autoplay-hud"; printf 'first_play_off=1\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"; svc
+check "FirstPlay: absent flags -> default ON (hud.fplay.off empty)" test -z "$(grep '^persist\.gen5w\.hud\.fplay\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)"
+check "FirstPlay: first_play_off=1 -> persist.gen5w.ap.fplay.off=1" test "$(grep '^persist\.gen5w\.ap\.fplay\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
+ncar fplay_dmg; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/local/tmp/jmk-autoplay-hud"; printf 'GARBAGE_CORRUPT_NO_SEQ\n' > "$T/data/nemesis/jmk-updates/flags"; printf 'first_play_off=1\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"; svc
+check "FirstPlay: damaged flags -> fail-safe OFF (flag_is_off D-11)" test "$(grep '^persist\.gen5w\.hud\.fplay\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
+check "FirstPlay: damaged flags clears persist.gen5w.ap.fplay.off" test -z "$(grep '^persist\.gen5w\.ap\.fplay\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)"
+ncar fplay_off; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/nemesis/jmk-updates" "$T/data/local/tmp/jmk-autoplay-hud"; printf '# jmk flags seq=1\nhud_first_play=0\n' > "$T/data/nemesis/jmk-updates/flags"; printf 'first_play_off=1\n' > "$T/data/local/tmp/jmk-autoplay-hud/config"; svc
+check "FirstPlay: explicit hud_first_play=0 -> persist.gen5w.hud.fplay.off=1" test "$(grep '^persist\.gen5w\.hud\.fplay\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
+check "FirstPlay: hud_first_play=0 clears persist.gen5w.ap.fplay.off" test -z "$(grep '^persist\.gen5w\.ap\.fplay\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)"
+
+# StarPopup (Issue #82, 6z.14): hud_star_popup default ON via flag_is_off (D-11); damaged flags or explicit hud_star_popup=0 sets persist.gen5w.hud.starp.off=1
+ncar starp_def; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; svc
+check "StarPopup: absent flags -> default ON (starp.off empty)" test -z "$(grep '^persist\.gen5w\.hud\.starp\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)"
+ncar starp_dmg; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/nemesis/jmk-updates"; printf 'GARBAGE_CORRUPT_NO_SEQ\n' > "$T/data/nemesis/jmk-updates/flags"; svc
+check "StarPopup: damaged flags -> fail-safe OFF (flag_is_off D-11)" test "$(grep '^persist\.gen5w\.hud\.starp\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
+ncar starp_off; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/nemesis/jmk-updates"; printf '# jmk flags seq=1\nhud_star_popup=0\n' > "$T/data/nemesis/jmk-updates/flags"; svc
+check "StarPopup: explicit hud_star_popup=0 -> persist.gen5w.hud.starp.off=1" test "$(grep '^persist\.gen5w\.hud\.starp\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "1"
+ncar starp_on; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/nemesis/jmk-updates"; printf '# jmk flags seq=1\nhud_star_popup=1\n' > "$T/data/nemesis/jmk-updates/flags"; svc
+check "StarPopup: valid header + hud_star_popup=1 -> ON (starp.off empty)" test -z "$(grep '^persist\.gen5w\.hud\.starp\.off=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)"
+
+# StockLaneDist hud_ldist_cfg + StockHold hud_slhturn_cfg (151146 + 154121 #2 + 160246): params -> props, AND live params change updates props in apply_config without force/reboot
+ncar ldist_cfg; nw; shape new HKMC_GPM HKMC_DiPO $ILIB; mkdir -p "$T/data/nemesis/jmk-updates"
+printf '# jmk flags seq=10\n' > "$T/data/nemesis/jmk-updates/flags"
+printf '# jmk params seq=10\nhud_ldist_cfg=15;80;120;40000;20000;8000\nhud_slhturn_cfg=40;4;8\n' > "$T/data/nemesis/jmk-updates/params"
+svc
+check "hud_ldist_cfg: valid server param sets persist.gen5w.hud.ldist.cfg" test "$(grep '^persist\.gen5w\.hud\.ldist\.cfg=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "15;80;120;40000;20000;8000"
+check "hud_slhturn_cfg: valid server param sets persist.gen5w.hud.slht.cfg" test "$(grep '^persist\.gen5w\.hud\.slht\.cfg=' "$T/props" 2>/dev/null | tail -1 | cut -d= -f2-)" = "40;4;8"
+check "hud_ldist_cfg + hud_slhturn_cfg: apply_config signature updates both props live when params change while running" sh -c '
+    OPATH="$PATH"; export JMK_HUD_TEST_ROOT="'"$T"'"; PKG="'"$P"'"; ID=jmk-autoplay-hud
+    . "$PKG/scripts/lp-common.sh"; PATH="$OPATH:$PATH"
+    getprop() { grep "^$1=" "'"$T"'/props" 2>/dev/null | tail -1 | cut -d= -f2-; }
+    setprop() { echo "$1=$2" >> "'"$T"'/props"; }
+    log() { :; }
+    . "$PKG/scripts/lp-settings.sh"
+    apply_config "" force
+    v1="$(getprop persist.gen5w.hud.ldist.cfg)|$(getprop persist.gen5w.hud.slht.cfg)"
+    printf "# jmk params seq=10\nhud_ldist_cfg=20;90;150;45000;25000;9000\nhud_slhturn_cfg=50;5;10\n" > "'"$T"'/data/nemesis/jmk-updates/params"
+    apply_config ""
+    v2="$(getprop persist.gen5w.hud.ldist.cfg)|$(getprop persist.gen5w.hud.slht.cfg)"
+    [ "$v1" = "15;80;120;40000;20000;8000|40;4;8" ] && [ "$v2" = "20;90;150;45000;25000;9000|50;5;10" ]
+'
 
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

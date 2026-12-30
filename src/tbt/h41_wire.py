@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 HUD = ROOT / 'apps/jmk-autoplay-hud'
-PACKS = HUD / 'lp/package/tools/porter/packs'
+PACKS = Path(os.environ['NPORT_PACKS']) if os.environ.get('NPORT_PACKS') else (HUD / 'lp/package/tools/porter/packs')
 MAIN_ROOT = Path(os.environ.get('JMK_MAIN_TREE', '.'))
 SDK = Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or os.path.expanduser('~/Library/Android/sdk'))
 PLATFORM = SDK / 'platforms/android-19/android.jar'
@@ -258,6 +258,68 @@ def wire_phone_gate_gpm(smali_dir):
         bf.write_text(bs[:i] + body + bs[e:], encoding='utf-8')
     # G8 the remaining-distance label
     pg_label_guide(smali_dir, 'GPM LeafiaGuide.label PhoneGate')
+    # G9 single-owner AA updateRemainDis (Issue #83 / PROCESS-FLOWS 6y.9):
+    # while StockLaneDist (HKMC_Navi_ExSL) owns AA lane distance (slanes.on=1 AND ldist.off!=1),
+    # GPM LeafiaGuide.flushLabel suppresses remain=off ONLY when AA is live with NO phone lanes
+    # (AA.live==1 && !AA.shown && !AA.richBlocked && !p0.pendingSet). Phone's own lanes, claim(),
+    # richClaim(), end0(), slanes OFF, and CarPlay ("cp") are untouched.
+    # Also in LeafiaGuide.sent(): when AA phone lanes take over (!wasShown -> shown) with no phone
+    # lane distance (laneMeters < 0), set pendingClear=true so any prior StockLaneDist distance is cleared.
+    gf = Path(smali_dir) / 'com/leafia/kr/LeafiaGuide.smali'
+    gs = gf.read_text(encoding='utf-8')
+    if 'Lcom/jmk/hud/Out;->aaRemainOwnedByNavi()Z' not in gs:
+        gs = pg_head(gs, '.method static flushLabel(Lcom/leafia/kr/LeafiaGuide$Label;Ljava/lang/Object;Ljava/lang/String;)V',
+                     '    const-string v0, "aa"\n\n'
+                     '    invoke-virtual {v0, p2}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z\n\n'
+                     '    move-result v0\n\n'
+                     '    if-eqz v0, :cond_jmk_ldist_gpm\n\n'
+                     '    invoke-static {}, Lcom/jmk/hud/Out;->aaRemainOwnedByNavi()Z\n\n'
+                     '    move-result v0\n\n'
+                     '    if-eqz v0, :cond_jmk_ldist_gpm\n\n'
+                     '    iget-boolean v0, p0, Lcom/leafia/kr/LeafiaGuide$Label;->on:Z\n\n'
+                     '    if-nez v0, :cond_jmk_ldist_gpm\n\n'
+                     '    iget-boolean v0, p0, Lcom/leafia/kr/LeafiaGuide$Label;->pendingSet:Z\n\n'
+                     '    if-nez v0, :cond_jmk_ldist_gpm\n\n'
+                     '    sget-object v0, Lcom/leafia/kr/LeafiaGuide;->AA:Lcom/leafia/kr/LeafiaGuide$Pub;\n\n'
+                     '    iget v1, v0, Lcom/leafia/kr/LeafiaGuide$Pub;->live:I\n\n'
+                     '    const/4 v2, 0x1\n\n'
+                     '    if-ne v1, v2, :cond_jmk_ldist_gpm\n\n'
+                     '    iget-boolean v1, v0, Lcom/leafia/kr/LeafiaGuide$Pub;->shown:Z\n\n'
+                     '    if-nez v1, :cond_jmk_ldist_gpm\n\n'
+                     '    iget-boolean v1, v0, Lcom/leafia/kr/LeafiaGuide$Pub;->richBlocked:Z\n\n'
+                     '    if-nez v1, :cond_jmk_ldist_gpm\n\n'
+                     '    const/4 v0, 0x0\n\n'
+                     '    iput-boolean v0, p0, Lcom/leafia/kr/LeafiaGuide$Label;->pendingClear:Z\n\n'
+                     '    iput-boolean v0, p0, Lcom/leafia/kr/LeafiaGuide$Label;->on:Z\n\n'
+                     '    return-void\n\n'
+                     '    :cond_jmk_ldist_gpm\n', 'GPM LeafiaGuide.flushLabel StockLaneDist single-owner')
+        # G9b in LeafiaGuide.sent(): force clear of prior StockLaneDist distance when AA phone lanes take over without a distance
+        si, se = pg_body(gs, '.method static sent(Lcom/leafia/kr/LeafiaGuide$Pub;Ljava/lang/Object;I)V')
+        sbody = gs[si:se]
+        sbody = pg_sub(sbody,
+                       r'(    iget-object p2, p0, Lcom/leafia/kr/LeafiaGuide\$Pub;->label:Lcom/leafia/kr/LeafiaGuide\$Label;\n\n'
+                       r'    invoke-static \{p0\}, Lcom/leafia/kr/LeafiaGuide;->laneMeters\(Lcom/leafia/kr/LeafiaGuide\$Pub;\)I\n\n'
+                       r'    move-result v5\n\n'
+                       r'    iget-object v6, p0, Lcom/leafia/kr/LeafiaGuide\$Pub;->role:Ljava/lang/String;\n\n'
+                       r'    invoke-static \{p2, p1, v5, v6\}, Lcom/leafia/kr/LeafiaGuide;->label\(Lcom/leafia/kr/LeafiaGuide\$Label;Ljava/lang/Object;ILjava/lang/String;\)V\n)',
+                       lambda m: (
+                           '    iget-object p2, p0, Lcom/leafia/kr/LeafiaGuide$Pub;->label:Lcom/leafia/kr/LeafiaGuide$Label;\n\n'
+                           '    invoke-static {p0}, Lcom/leafia/kr/LeafiaGuide;->laneMeters(Lcom/leafia/kr/LeafiaGuide$Pub;)I\n\n'
+                           '    move-result v5\n\n'
+                           '    if-nez v1, :cond_jmk_ldist_take\n\n'
+                           '    if-gez v5, :cond_jmk_ldist_take\n\n'
+                           '    sget-object v6, Lcom/leafia/kr/LeafiaGuide;->AA:Lcom/leafia/kr/LeafiaGuide$Pub;\n\n'
+                           '    if-ne p0, v6, :cond_jmk_ldist_take\n\n'
+                           '    invoke-static {}, Lcom/jmk/hud/Out;->aaRemainOwnedByNavi()Z\n\n'
+                           '    move-result v6\n\n'
+                           '    if-eqz v6, :cond_jmk_ldist_take\n\n'
+                           '    iput-boolean v3, p2, Lcom/leafia/kr/LeafiaGuide$Label;->pendingClear:Z\n\n'
+                           '    :cond_jmk_ldist_take\n'
+                           '    iget-object v6, p0, Lcom/leafia/kr/LeafiaGuide$Pub;->role:Ljava/lang/String;\n\n'
+                           '    invoke-static {p2, p1, v5, v6}, Lcom/leafia/kr/LeafiaGuide;->label(Lcom/leafia/kr/LeafiaGuide$Label;Ljava/lang/Object;ILjava/lang/String;)V\n'
+                       ), 'GPM LeafiaGuide.sent AA phone takeover clear')
+        gs = gs[:si] + sbody + gs[se:]
+        gf.write_text(gs, encoding='utf-8')
 
 
 U = 'Lcom/daudio/app/dipo/e/u;'
@@ -331,6 +393,311 @@ def wire_aa_ready(smali_dir):
     f.write_text(s, encoding='utf-8')
 
 
+def wire_gpm_bt_rereg(smali_dir):
+    """Issue #61 4b (PROCESS-FLOWS 6z.11): idempotent BT HFP callback re-registration on BTCM_HFP_STATE_CHANGED CONNECTED.
+    Fails loud on every wiring step if an anchor is missing (never silently skips)."""
+    # 1) BroadcastReceiver logging "ACTION_BTCM_HFP_STATE_CHANGED :: CONNECTED" (sink/e/e.smali)
+    rx_files = [p for p in Path(smali_dir).rglob('*.smali')
+                if 'ACTION_BTCM_HFP_STATE_CHANGED :: CONNECTED' in p.read_text(encoding='utf-8', errors='ignore')]
+    if len(rx_files) != 1:
+        raise RuntimeError(f'GPM wire_gpm_bt_rereg: expected 1 BTCM_HFP receiver smali, found {len(rx_files)}')
+    rf = rx_files[0]
+    rs = rf.read_text(encoding='utf-8')
+    if 'Lcom/jmk/hud/GpmBtRereg;->onHfpConnected' not in rs:
+        m_cls = re.search(r'(?m)^\.class\b.*?(L[^;\s]+;)', rs)
+        m_fld = re.search(r'(?m)^\.field\b[^\n]*\s(\w+):(Lcom/google/android/projection/sink/[^;\s]+;)', rs)
+        if not m_cls or not m_fld:
+            raise RuntimeError(f'GPM wire_gpm_bt_rereg: cannot find outer BluetoothExplorer field in {rf}')
+        rx_cls, fld_name, fld_type = m_cls.group(1), m_fld.group(1), m_fld.group(2)
+        pat = (r'(    const-string (v\d+), "ACTION_BTCM_HFP_STATE_CHANGED :: CONNECTED"\n\n'
+               r'    invoke-static \{v\d+, \2\}, L[^;]+;->d\(Ljava/lang/String;Ljava/lang/String;\)V\n)')
+        hits = list(re.finditer(pat, rs))
+        if len(hits) != 1:
+            raise RuntimeError(f'GPM wire_gpm_bt_rereg: expected 1 CONNECTED log site in {rf}, found {len(hits)}')
+        m = hits[0]
+        reg = m.group(2)
+        inj = (f'\n    iget-object {reg}, p0, {rx_cls}->{fld_name}:{fld_type}\n\n'
+               f'    invoke-static {{{reg}, p1}}, Lcom/jmk/hud/GpmBtRereg;->onHfpConnected(Ljava/lang/Object;Landroid/content/Context;)V\n')
+        rs = rs[:m.end()] + inj + rs[m.end():]
+        rf.write_text(rs, encoding='utf-8')
+    # 2) Callback confirmation + idle trigger on call status (onMobisBTCallStatus) — fail loud if missing
+    cb_files = [p for p in Path(smali_dir).rglob('*.smali')
+                if re.search(r'(?m)^\.method [^\n]*\bonMobisBTCallStatus\(II\)V$', p.read_text(encoding='utf-8', errors='ignore'))]
+    if len(cb_files) != 1:
+        raise RuntimeError(f'GPM wire_gpm_bt_rereg: expected 1 onMobisBTCallStatus smali, found {len(cb_files)}')
+    cf = cb_files[0]
+    cs = cf.read_text(encoding='utf-8')
+    if 'Lcom/jmk/hud/GpmBtRereg;->onCallStatus(I)V' not in cs:
+        m_hdr = re.search(r'(?m)^(\.method [^\n]*\bonMobisBTCallStatus\(II\)V)$', cs)
+        if not m_hdr:
+            raise RuntimeError(f'GPM wire_gpm_bt_rereg: missing onMobisBTCallStatus header in {cf}')
+        i, e = pg_body(cs, m_hdr.group(1))
+        body, n = re.subn(
+            r'(?m)^    return-void$',
+            '    invoke-static {p1}, Lcom/jmk/hud/GpmBtRereg;->onCallStatus(I)V\n\n    return-void',
+            cs[i:e],
+        )
+        if n < 1:
+            raise RuntimeError(f'GPM wire_gpm_bt_rereg: missing return-void in onMobisBTCallStatus ({cf})')
+        cs = cs[:i] + body + cs[e:]
+        cf.write_text(cs, encoding='utf-8')
+    # 3a) Real AA session end (GalConnectionSession.finalizeGal after clearSession) — audit H2/M2, fail loud
+    sf = Path(smali_dir) / 'com/google/android/projection/service/GalConnectionSession.smali'
+    if not sf.is_file():
+        raise RuntimeError(f'GPM wire_gpm_bt_rereg: missing {sf}')
+    ss = sf.read_text(encoding='utf-8')
+    if 'Lcom/jmk/hud/GpmBtRereg;->onIdleCheck()V' not in ss:
+        i, e = pg_body(ss, '.method public final finalizeGal(Z)V')
+        body = replace_once(
+            ss[i:e],
+            '    invoke-direct {p0}, Lcom/google/android/projection/service/GalConnectionSession;->clearSession()V\n',
+            '    invoke-direct {p0}, Lcom/google/android/projection/service/GalConnectionSession;->clearSession()V\n\n'
+            '    invoke-static {}, Lcom/jmk/hud/GpmBtRereg;->onIdleCheck()V\n',
+            'GPM GalConnectionSession.finalizeGal GpmBtRereg.onIdleCheck',
+        )
+        ss = ss[:i] + body + ss[e:]
+        sf.write_text(ss, encoding='utf-8')
+    # 3b) Real GPM status exit from state 6 (GalReceiverService.setGpmStatus) — audit H2/M2, fail loud
+    grf = Path(smali_dir) / 'com/google/android/projection/service/GalReceiverService.smali'
+    if not grf.is_file():
+        raise RuntimeError(f'GPM wire_gpm_bt_rereg: missing {grf}')
+    grs = grf.read_text(encoding='utf-8')
+    if 'Lcom/jmk/hud/GpmBtRereg;->onGpmStatus(I)V' not in grs:
+        i, e = pg_body(grs, '.method public final setGpmStatus(I)V')
+        body, n = re.subn(
+            r'(?m)^    return-void$',
+            '    invoke-static {p1}, Lcom/jmk/hud/GpmBtRereg;->onGpmStatus(I)V\n\n    return-void',
+            grs[i:e],
+        )
+        if n < 1:
+            raise RuntimeError(f'GPM wire_gpm_bt_rereg: missing return-void in setGpmStatus ({grf})')
+        grs = grs[:i] + body + grs[e:]
+        grf.write_text(grs, encoding='utf-8')
+
+
+def _strip_first_play(smali_dir):
+    """Strip any FirstPlay hooks and FirstPlay*.smali so JMK_NO_FIRST_PLAY=1 is idempotent even on an already-wired pack."""
+    hud_dir = Path(smali_dir) / 'com/jmk/hud'
+    if hud_dir.is_dir():
+        for p in list(hud_dir.glob('FirstPlay*.smali')):
+            p.unlink()
+    pat_block = re.compile(
+        r'\n*    invoke-static \{[^}\n]*\}, Lcom/jmk/hud/FirstPlay;->cpBlock(?:Mode)?Play\([^)\n]*\)Z\n\n'
+        r'    move-result v0\n\n    if-eqz v0, :(\w+)\n\n    return-void\n\n    :\1\n')
+    pat_aaplay = re.compile(
+        r'\n*    invoke-static \{p2\}, Lcom/jmk/hud/FirstPlay;->aaPlay\(Z\)Z\n\n    move-result p2\n\n')
+    pat_void = re.compile(
+        r'\n*    invoke-static \{[^}\n]*\}, Lcom/jmk/hud/FirstPlay;->\w+\([^)\n]*\)V\n\n')
+    for f in Path(smali_dir).rglob('*.smali'):
+        s = f.read_text(encoding='utf-8', errors='ignore')
+        if 'Lcom/jmk/hud/FirstPlay;' not in s:
+            continue
+        s2 = pat_block.sub('\n', s)
+        s2 = pat_aaplay.sub('\n', s2)
+        s2 = pat_void.sub('\n', s2)
+        if 'Lcom/jmk/hud/FirstPlay;' in s2:
+            raise SystemExit(f'h41_wire: _strip_first_play left FirstPlay reference in {f}')
+        f.write_text(s2, encoding='utf-8')
+
+
+def _head_once_in_method(text, sig, inject, label):
+    """154412 [5]: check idempotency strictly INSIDE the target method body text[i:e], never file-wide."""
+    if text.count(sig + '\n') != 1:
+        raise SystemExit(f'h41_wire: {label}: expected {sig!r} once, got {text.count(sig + chr(10))}')
+    i = text.find(sig + '\n')
+    e = text.find('\n.end method', i)
+    if e < 0:
+        raise SystemExit(f'h41_wire: {label}: missing .end method')
+    if inject.strip() in text[i:e]:
+        return text
+    m = _REG.search(text, i)
+    if not m or m.start() > e:
+        raise SystemExit(f'h41_wire: {label}: no .registers line')
+    return text[:m.end()] + '\n' + inject + text[m.end():]
+
+
+def wire_first_play_gpm(smali_dir):
+    """1.0.4 (2026-12-29; 154412): Root-cause '처음 연결 시 음악 재생 끄기' hooks for HKMC_GPM (all head-inserts)."""
+    if os.environ.get('JMK_NO_FIRST_PLAY') == '1':
+        _strip_first_play(smali_dir)
+        return
+    grf = Path(smali_dir) / 'com/google/android/projection/service/GalReceiverService.smali'
+    if not grf.is_file():
+        raise SystemExit(f'h41_wire: wire_first_play_gpm missing {grf}')
+    s = grf.read_text(encoding='utf-8')
+    fp = 'Lcom/jmk/hud/FirstPlay;'
+
+    s = _head_once_in_method(s, '.method public final onConnected()V',
+                             f'    invoke-static {{}}, {fp}->aaSessionStart()V\n\n', 'GPM FirstPlay onConnected')
+    s = _head_once_in_method(s, '.method public final onDisconnected(Z)V',
+                             f'    invoke-static {{}}, {fp}->aaSessionEnd()V\n\n', 'GPM FirstPlay onDisconnected')
+    s = _head_once_in_method(s, '.method public final declared-synchronized startSessionDisconnected(I)V',
+                             f'    invoke-static {{}}, {fp}->aaSessionEnd()V\n\n', 'GPM FirstPlay startSessionDisconnected')
+    s = _head_once_in_method(s, '.method private receiveShortcutFromModeManager(Landroid/content/Intent;)V',
+                             f'    invoke-static {{p1}}, {fp}->aaShortcut(Landroid/content/Intent;)V\n\n', 'GPM FirstPlay receiveShortcut')
+    s = _head_once_in_method(s, '.method private onStartMusicCommand(ZZ)V',
+                             f'    invoke-static {{p2}}, {fp}->aaPlay(Z)Z\n\n    move-result p2\n\n', 'GPM FirstPlay onStartMusicCommand')
+    grf.write_text(s, encoding='utf-8')
+
+    # GalReceiverService$4.onModeChanged(I)V (anchored by string, not inner class number) -> disarm on leaving AA (0x74)
+    mc_files = [p for p in Path(smali_dir).rglob('*.smali')
+                if '"Not Gpm Mode, AA TOP OSD Cancel!"' in p.read_text(encoding='utf-8', errors='ignore')]
+    if len(mc_files) != 1:
+        raise SystemExit(f'h41_wire: wire_first_play_gpm: expected 1 onModeChanged smali, got {len(mc_files)}')
+    mcs = mc_files[0].read_text(encoding='utf-8')
+    mcs = _head_once_in_method(mcs, '.method public onModeChanged(I)V',
+                               f'    invoke-static {{p1}}, {fp}->aaModeChanged(I)V\n\n', 'GPM FirstPlay onModeChanged')
+    mc_files[0].write_text(mcs, encoding='utf-8')
+
+    # AudioFocusManager.onAudioFocusRequest(I)V -> disarm on phone GAIN(1)
+    afm = Path(smali_dir) / 'com/google/android/projection/sink/audio/AudioFocusManager.smali'
+    if not afm.is_file():
+        raise SystemExit(f'h41_wire: wire_first_play_gpm missing {afm}')
+    afs = afm.read_text(encoding='utf-8')
+    afs = _head_once_in_method(afs, '.method public declared-synchronized onAudioFocusRequest(I)V',
+                               f'    invoke-static {{p1}}, {fp}->aaPhoneFocus(I)V\n\n', 'GPM FirstPlay onAudioFocusRequest')
+    afm.write_text(afs, encoding='utf-8')
+
+    # RemoteCommandHandler.handleMessage(Message) (anchored by string, not inner class name) -> disarm on user media key
+    rc_files = [p for p in Path(smali_dir).rglob('*.smali')
+                if '"RemoteCommandHandler has msg is null"' in p.read_text(encoding='utf-8', errors='ignore')]
+    if len(rc_files) != 1:
+        raise SystemExit(f'h41_wire: wire_first_play_gpm: expected 1 RemoteCommandHandler smali, got {len(rc_files)}')
+    rcs = rc_files[0].read_text(encoding='utf-8')
+    rcs = _head_once_in_method(rcs, '.method public handleMessage(Landroid/os/Message;)V',
+                               f'    invoke-static {{}}, {fp}->aaUserMediaKey()V\n\n', 'GPM FirstPlay RemoteCommandHandler')
+    rc_files[0].write_text(rcs, encoding='utf-8')
+
+
+def wire_first_play_dipo(smali_dir):
+    """1.0.4 (2026-12-29; 154412): Root-cause '처음 연결 시 음악 재생 끄기' hooks for HKMC_DiPO (all head-inserts, anchor-matched)."""
+    if os.environ.get('JMK_NO_FIRST_PLAY') == '1':
+        _strip_first_play(smali_dir)
+        return
+    fp = 'Lcom/jmk/hud/FirstPlay;'
+
+    # 1. e/m.smali: session start/end lifecycle (method-scoped idempotency fixes skipped onSessionFinalized)
+    mf = Path(smali_dir) / 'com/daudio/app/dipo/e/m.smali'
+    if not mf.is_file():
+        raise SystemExit(f'h41_wire: wire_first_play_dipo missing {mf}')
+    ms = mf.read_text(encoding='utf-8')
+    ms = _head_once_in_method(ms, '.method public final onSessionCreated()V',
+                              f'    invoke-static {{}}, {fp}->cpSessionStart()V\n\n', 'DiPO FirstPlay onSessionCreated')
+    ms = _head_once_in_method(ms, '.method public final onSessionFailed()V',
+                              f'    invoke-static {{}}, {fp}->cpSessionEnd()V\n\n', 'DiPO FirstPlay onSessionFailed')
+    ms = _head_once_in_method(ms, '.method public final onSessionFinalized(Lcom/daudio/app/dipo/telechips/CarPlayTransportType;)V',
+                              f'    invoke-static {{}}, {fp}->cpSessionEnd()V\n\n', 'DiPO FirstPlay onSessionFinalized')
+    mf.write_text(ms, encoding='utf-8')
+
+    # 2. DipoService.smali:
+    #   (a) onStartCommand(Intent,int,int) -> cpStartCommand(p1) (shortcut/restore reason)
+    #   (b) onMode_changed methods ("onMode_changed() : changedMode = ", 2 hits: a/d, p1 is Intent) -> cpModeChangedIntent(p1)
+    #   (c) k(Z)V ("play() isImmediatelyPlay : ", .registers 5, v0 free) -> cpBlockPlay(p1) (replaces play()V hook!)
+    #   (d) onMediaReceivePlayStatus ("onMediaReceivePlayStatus() invalid sourceTYpe : ") -> cpPlayStatus(p1)
+    #   (e) user Play button (CarPlayConsumer;->Play + Thread;->sleep) -> cpUserPlay()
+    df = Path(smali_dir) / 'com/daudio/app/dipo/service/DipoService.smali'
+    if not df.is_file():
+        raise SystemExit(f'h41_wire: wire_first_play_dipo missing {df}')
+    ds = df.read_text(encoding='utf-8')
+    # Strip any legacy cpBlockModePlay hook from play()V if re-wiring an already-wired pack
+    if 'FirstPlay;->cpBlockModePlay' in ds:
+        ds = re.sub(
+            r'\n*    invoke-static \{\}, Lcom/jmk/hud/FirstPlay;->cpBlockModePlay\(\)Z\n\n'
+            r'    move-result v0\n\n    if-eqz v0, :(\w+)\n\n    return-void\n\n    :\1\n',
+            '\n', ds)
+    ds = _head_once_in_method(ds, '.method public onStartCommand(Landroid/content/Intent;II)I',
+                              f'    invoke-static {{p1}}, {fp}->cpStartCommand(Landroid/content/Intent;)V\n\n',
+                              'DiPO FirstPlay onStartCommand')
+    # (b) onMode_changed methods (both a(DipoService,Intent) and d(Intent) have Intent in p1)
+    mc_hits = [m for m in re.finditer(r'\.method [^\n]+\n.*?\n\.end method', ds, re.S)
+               if '"onMode_changed() : changedMode = "' in m.group(0)]
+    if not mc_hits:
+        raise SystemExit('h41_wire: DiPO FirstPlay onMode_changed: expected >=1 hit, got 0')
+    inj_mc = f'    invoke-static {{p1}}, {fp}->cpModeChangedIntent(Landroid/content/Intent;)V\n\n'
+    for mm in reversed(mc_hits):
+        body = mm.group(0)
+        if inj_mc.strip() in body:
+            continue
+        mr = _REG.search(body)
+        if not mr:
+            raise SystemExit('h41_wire: DiPO FirstPlay onMode_changed: no .registers')
+        body2 = body[:mr.end()] + '\n' + inj_mc + body[mr.end():]
+        ds = ds[:mm.start()] + body2 + ds[mm.end():]
+    # (c) k(Z)V ("play() isImmediatelyPlay : ") -> cpBlockPlay(p1)
+    k_hits = [m for m in re.finditer(r'\.method [^\n]+\(Z\)V\n.*?\n\.end method', ds, re.S)
+              if '"play() isImmediatelyPlay : "' in m.group(0)]
+    if len(k_hits) != 1:
+        raise SystemExit(f'h41_wire: DiPO FirstPlay k(Z)V: expected 1 hit, got {len(k_hits)}')
+    mm = k_hits[0]
+    body = mm.group(0)
+    inj_k = (f'    invoke-static {{p1}}, {fp}->cpBlockPlay(Z)Z\n\n'
+             '    move-result v0\n\n'
+             '    if-eqz v0, :cond_jmk_fp_play\n\n'
+             '    return-void\n\n'
+             '    :cond_jmk_fp_play\n')
+    if 'FirstPlay;->cpBlockPlay(Z)Z' not in body:
+        mr = _REG.search(body)
+        if not mr:
+            raise SystemExit('h41_wire: DiPO FirstPlay k(Z)V: no .registers')
+        body2 = body[:mr.end()] + '\n' + inj_k + body[mr.end():]
+        ds = ds[:mm.start()] + body2 + ds[mm.end():]
+    # (d) onMediaReceivePlayStatus
+    ps_hits = [m for m in re.finditer(r'\.method [^\n]+\n.*?\n\.end method', ds, re.S)
+               if '"onMediaReceivePlayStatus() invalid sourceTYpe : "' in m.group(0)]
+    if len(ps_hits) != 1:
+        raise SystemExit(f'h41_wire: DiPO FirstPlay onMediaReceivePlayStatus: expected 1 hit, got {len(ps_hits)}')
+    mm = ps_hits[0]
+    body = mm.group(0)
+    inj_ps = f'    invoke-static {{p1}}, {fp}->cpPlayStatus(I)V\n\n'
+    if inj_ps.strip() not in body:
+        mr = _REG.search(body)
+        if not mr:
+            raise SystemExit('h41_wire: DiPO FirstPlay onMediaReceivePlayStatus: no .registers')
+        body2 = body[:mr.end()] + '\n' + inj_ps + body[mr.end():]
+        ds = ds[:mm.start()] + body2 + ds[mm.end():]
+    # (e) user Play button
+    up_hits = [m for m in re.finditer(r'\.method [^\n]+\n.*?\n\.end method', ds, re.S)
+               if 'CarPlayConsumer;->Play' in m.group(0) and 'Ljava/lang/Thread;->sleep(J)V' in m.group(0)]
+    if not up_hits:
+        raise SystemExit('h41_wire: DiPO FirstPlay userPlay: expected >=1 hit, got 0')
+    inj_up = f'    invoke-static {{}}, {fp}->cpUserPlay()V\n\n'
+    for mm in reversed(up_hits):
+        body = mm.group(0)
+        if inj_up.strip() in body:
+            continue
+        mr = _REG.search(body)
+        if not mr:
+            raise SystemExit('h41_wire: DiPO FirstPlay userPlay: no .registers')
+        body2 = body[:mr.end()] + '\n' + inj_up + body[mr.end():]
+        ds = ds[:mm.start()] + body2 + ds[mm.end():]
+    # (f) CarPlay VR "play music" (190936 #5: live static synthetic runVRMediaCommand called by VR receiver w.smali -> cpUserPlay();
+    # skip the uncalled duplicate private dr()V whose body differs on older V034 builds)
+    vr_hits = [m for m in re.finditer(r'\.method static synthetic [^\n]+\n.*?\n\.end method', ds, re.S)
+               if '"runVRMediaCommand mDipoPlayer is null"' in m.group(0)]
+    if len(vr_hits) != 1:
+        raise SystemExit(f'h41_wire: DiPO FirstPlay runVRMediaCommand: expected 1 live static synthetic hit, got {len(vr_hits)}')
+    for mm in reversed(vr_hits):
+        body = mm.group(0)
+        if inj_up.strip() in body:
+            continue
+        mr = _REG.search(body)
+        if not mr:
+            raise SystemExit('h41_wire: DiPO FirstPlay runVRMediaCommand: no .registers')
+        body2 = body[:mr.end()] + '\n' + inj_up + body[mr.end():]
+        ds = ds[:mm.start()] + body2 + ds[mm.end():]
+    df.write_text(ds, encoding='utf-8')
+
+    # 3. bb.onModeChanged(I)V (anchored by "onModeChanged modeType is :") -> cpModeChanged(p1)
+    bb_files = [p for p in Path(smali_dir).rglob('*.smali')
+                if '"onModeChanged modeType is :"' in p.read_text(encoding='utf-8', errors='ignore')]
+    if len(bb_files) != 1:
+        raise SystemExit(f'h41_wire: DiPO FirstPlay bb.onModeChanged: expected 1 hit, got {len(bb_files)}')
+    bbs = bb_files[0].read_text(encoding='utf-8')
+    bbs = _head_once_in_method(bbs, '.method public final onModeChanged(I)V',
+                               f'    invoke-static {{p1}}, {fp}->cpModeChanged(I)V\n\n', 'DiPO FirstPlay bb.onModeChanged')
+    bb_files[0].write_text(bbs, encoding='utf-8')
+
+
 def wire_gpm(smali_dir, new_smali_dir):
     copied = copy_smali_classes(new_smali_dir, smali_dir, (
         'MainOwner', 'AaStopCleanup', 'HudF2Nul', 'Out', 'Turns', 'Near', 'CpDist', 'Release', 'AaProto',
@@ -341,15 +708,23 @@ def wire_gpm(smali_dir, new_smali_dir):
         'CpJunction',  # 0.7.1 (hud_aape14): TurnsOut.aaJunction uses the CarPlay PE14 rule on Android Auto
         'SlanesNext',  # 0.8.0 6y.4: the turn now and the next for StockLanes' recommended lane (GPM only)
         'AaReady',     # 6z.1: the reconnect guard (GPM only)
-        'AaNavLive',   # GitHub #74: opt-in mNavLive promotion for pre-started AA navigation (GPM only)
+        'AaNavLive',   # GitHub #74: opt-in mNavLive promotion for pre-started AA nav (GPM only)
+        'GpmBtRereg',  # Issue #61 4b: idempotent BT HFP callback re-registration on BTCM_HFP_STATE_CHANGED CONNECTED (GPM only)
         'Alive', 'Bar', 'BarOut',   # hud_ev (6z.6): the process of a record or a bar; Bar and BarOut came with the older sets
         'PhoneKey', 'Trig',   # 0.8.5 (audit D-09, D-08): both came with the older sets and no wire compiled them: an edit of theirs reached no car
         'TextLog',     # 0.8.5: the text compare's false diff lines; as Trig
         'TurnWait', 'FrameWait',   # 0.8.5 (6z.7): the owners of the two waits; Out and Near name them in both packs
         'EffectCheck',   # porter redesign 4.9: report-only guidance effect telemetry (hud_effcheck)
+        'FirstPlay',     # 1.0.4 (6z.13): 처음 연결 시 음악 재생 끄기
     ))
+    if os.environ.get('JMK_NO_FIRST_PLAY') == '1':
+        copied = [c for c in copied if not c.startswith('FirstPlay')]
+        for p in list((Path(smali_dir) / 'com/jmk/hud').glob('FirstPlay*.smali')):
+            p.unlink()
     print(f'  GPM copied smali: {copied}')
     wire_aa_ready(smali_dir)
+    wire_gpm_bt_rereg(smali_dir)
+    wire_first_play_gpm(smali_dir)
     f = Path(smali_dir) / 'com/google/android/projection/sink/navigation/GpmNaviTBTManager.smali'
     s = f.read_text(encoding='utf-8')
 
@@ -910,9 +1285,15 @@ def wire_dipo(smali_dir, new_smali_dir):
         'Alive', 'Bar', 'BarOut',   # hud_ev (6z.6): as wire_gpm
         'TextLog',    # 0.8.5: as wire_gpm
         'TurnWait', 'FrameWait',   # 0.8.5: as wire_gpm
-        'Lanes', 'StockLanes', 'StockHold', 'LaneEngineV2', 'CpShadow',  # 0.8.3: Path A CarPlay shadow + DiPO->Navi IPC; next batch: StockHold because StockLanes names it (never used here)
+        'Lanes', 'StockLanes', 'StockHold', 'StockLaneDist', 'LaneEngineV2', 'CpShadow',  # 0.8.3: Path A CarPlay shadow + DiPO->Navi IPC; next batch: StockHold/StockLaneDist because StockLanes names them (never used here)
         'EffectCheck',   # porter redesign 4.9: report-only guidance effect telemetry (hud_effcheck)
+        'CpSplitW', 'CpScale',   # 1.0.4 (6z.10, 6z.12): CarPlay split 1280 width fix + CarPlay smaller scaling
+        'FirstPlay',             # 1.0.4 (6z.13): 처음 연결 시 음악 재생 끄기
     ))
+    if os.environ.get('JMK_NO_FIRST_PLAY') == '1':
+        copied = [c for c in copied if not c.startswith('FirstPlay')]
+        for p in list((Path(smali_dir) / 'com/jmk/hud').glob('FirstPlay*.smali')):
+            p.unlink()
     print(f'  DiPO copied smali: {copied}')
     copy_link_classes(new_smali_dir, smali_dir)
 
@@ -1355,13 +1736,214 @@ def wire_dipo(smali_dir, new_smali_dir):
             bf.write_text(bs, encoding='utf-8')
 
     wire_phone_gate_dipo(smali_dir, tbt=False)   # 0.7.1: the HUD switch (6w)
+    wire_cp_split_w(smali_dir)                   # next batch (6z.9): wireless CarPlay split-screen 1280 width fix
+    wire_cp_scale(smali_dir)                     # 1.0.4 (6z.12): CarPlay smaller scaling lifecycle + live split sync
+    wire_first_play_dipo(smali_dir)              # 1.0.4 (2026-12-29): CarPlay initial-connect auto-play suppression
+
+
+def wire_cp_scale(smali_dir):
+    # 1. com/daudio/app/dipo/e/a/i.smali mU()/mV(): sync live split-screen boolean and DisplayMetrics w/h
+    #    into CpScale.syncSplit(ZII) without touching e/a/i.nb() (mX/mY/mZ/na stay 100% stock -> req #3).
+    imf = Path(smali_dir) / 'com/daudio/app/dipo/e/a/i.smali'
+    ims = imf.read_text(encoding='utf-8')
+    if 'CpScale;->syncSplit' not in ims:
+        hits = []
+        for mm in re.finditer(r'\.method public final (\w+)\(\)I\n.*?\n\.end method', ims, re.S):
+            mb = mm.group(0)
+            if 'isSupportWirelessCarPlay()Z' in mb and 'const/16 v2, 0x780' in mb and 'const/16 v0, 0x500' in mb:
+                hits.append(mm)
+        if len(hits) != 1:
+            raise SystemExit(f'{imf}: expected 1 CarPlay split-width method for CpScale, found {len(hits)}')
+        mm = hits[0]
+        body = mm.group(0)
+        # Resolve DipoService singleton & split-screen boolean getter dynamically (works across V036/V039/V040)
+        m_ss = re.search(
+            r'invoke-static \{\}, Lcom/daudio/app/dipo/service/DipoService;->(\w+)\(\)Lcom/daudio/app/dipo/service/DipoService;\n\n'
+            r'    move-result-object v0\n\n'
+            r'    invoke-virtual \{v0\}, Lcom/daudio/app/dipo/service/DipoService;->(\w+)\(\)Z',
+            body)
+        if not m_ss:
+            raise SystemExit(f'{imf}: missing DipoService split getter in {mm.group(1)}')
+        inst_m, split_m = m_ss.group(1), m_ss.group(2)
+        pat = (
+            '    invoke-virtual {v0}, Lcom/daudio/app/dipo/i/e;->isSupportWirelessCarPlay()Z\n\n'
+            '    move-result v0\n'
+        )
+        inject = (
+            f'    invoke-static {{}}, Lcom/daudio/app/dipo/service/DipoService;->{inst_m}()Lcom/daudio/app/dipo/service/DipoService;\n\n'
+            '    move-result-object v2\n\n'
+            '    const/4 v3, 0x0\n\n'
+            '    if-eqz v2, :jmk_cps_noss\n\n'
+            f'    invoke-virtual {{v2}}, Lcom/daudio/app/dipo/service/DipoService;->{split_m}()Z\n\n'
+            '    move-result v3\n\n'
+            '    :jmk_cps_noss\n'
+            '    iget v2, v1, Landroid/util/DisplayMetrics;->widthPixels:I\n\n'
+            '    iget v0, v1, Landroid/util/DisplayMetrics;->heightPixels:I\n\n'
+            '    invoke-static {v3, v2, v0}, Lcom/jmk/hud/CpScale;->syncSplit(ZII)V\n\n'
+            '    iget-object v0, p0, Lcom/daudio/app/dipo/e/a/i;->E:Lcom/daudio/app/dipo/i/e;\n\n'
+        )
+        # Note: inject right BEFORE isSupportWirelessCarPlay() using existing v0/v2/v3 (reloading v0 right after)
+        body2 = replace_once(
+            body, pat,
+            inject + pat,
+            f'DiPO e/a/i.{mm.group(1)} CpScale.syncSplit',
+        )
+        imf.write_text(ims[:mm.start()] + body2 + ims[mm.end():], encoding='utf-8')
+
+    # 2. com/daudio/app/dipo/e/m.smali: zero-register static hooks on CarPlay session lifecycle callbacks
+    mf = Path(smali_dir) / 'com/daudio/app/dipo/e/m.smali'
+    if mf.is_file():
+        ms = mf.read_text(encoding='utf-8')
+        hooks = [
+            ('.method public final onSessionCreated()V', 'onSessionBegin'),
+            ('.method public final onScreenStarted()V', 'onScreenStarted'),
+            ('.method public final onSessionFailed()V', 'onSessionFailed'),
+            ('.method public final onSessionFinalized(Lcom/daudio/app/dipo/telechips/CarPlayTransportType;)V', 'onSessionFinalized'),
+        ]
+        for sig, target_m in hooks:
+            call = f'    invoke-static {{}}, Lcom/jmk/hud/CpScale;->{target_m}()V'
+            if call in ms:
+                continue
+            idx = ms.find(sig)
+            if idx < 0:
+                raise SystemExit(f'{mf}: missing {sig} for CpScale')
+            end = ms.find('\n.end method', idx)
+            body = ms[idx:end]
+            m_reg = re.search(r'(\n    \.registers \d+\n)', body)
+            if not m_reg:
+                raise SystemExit(f'{mf}: missing .registers in {sig}')
+            pos = m_reg.end()
+            body2 = body[:pos] + '\n' + call + '\n' + body[pos:]
+            ms = ms[:idx] + body2 + ms[end:]
+        mf.write_text(ms, encoding='utf-8')
+
+
+def wire_cp_split_w(smali_dir):
+    # com/daudio/app/dipo/e/a/i.smali mU() (V036: mV()): let CarPlay on carplay_wireless-enabled units fall through
+    # to the stock fy() && 1920 -> 1280 check ONLY when split physical mm != full physical mm (mX() != mY()) and
+    # kill-switch persist.gen5w.hud.cpsw.off != 1 (CpSplitW.wirelessSkip). Fails loud if pattern is missing in pack build.
+    imf = Path(smali_dir) / 'com/daudio/app/dipo/e/a/i.smali'
+    ims = imf.read_text(encoding='utf-8')
+    if 'CpSplitW;->wirelessSkip' not in ims:
+        # Resolve exact active-mm (mX) and full-mm (mY) getters from stock nc() log anchors (works across V036/V039/V040)
+        m_full = re.search(
+            r'const-string v\d+, "getLCDPhysicalSize\(\) SS On : physical_width_ssoff : "\n.*?'
+            r'invoke-virtual \{p0\}, Lcom/daudio/app/dipo/e/a/i;->(\w+)\(\)I',
+            ims, re.S)
+        m_cur = re.search(
+            r'const-string v\d+, ", physical_width : "\n.*?'
+            r'invoke-virtual \{p0\}, Lcom/daudio/app/dipo/e/a/i;->(\w+)\(\)I',
+            ims, re.S)
+        if not m_full or not m_cur:
+            raise SystemExit(f'{imf}: missing physical_width getters (full={bool(m_full)}, cur={bool(m_cur)})')
+        full_m, cur_m = m_full.group(1), m_cur.group(1)
+        # Find the width method (mU in V039/V040, mV in V036) by stock body anchor rather than hardcoded name
+        hits = []
+        for mm in re.finditer(r'\.method public final (\w+)\(\)I\n.*?\n\.end method', ims, re.S):
+            mb = mm.group(0)
+            if 'isSupportWirelessCarPlay()Z' in mb and 'const/16 v2, 0x780' in mb and 'const/16 v0, 0x500' in mb:
+                hits.append(mm)
+        if len(hits) != 1:
+            raise SystemExit(f'{imf}: expected 1 CarPlay split-width method (mU/mV), found {len(hits)}')
+        mm = hits[0]
+        body = mm.group(0)
+        pat = (
+            '    invoke-virtual {v0}, Lcom/daudio/app/dipo/i/e;->isSupportWirelessCarPlay()Z\n\n'
+            '    move-result v0\n'
+        )
+        body2 = replace_once(
+            body, pat,
+            pat
+            + '\n'
+            + f'    invoke-virtual {{p0}}, Lcom/daudio/app/dipo/e/a/i;->{cur_m}()I\n\n'
+            + '    move-result v2\n\n'
+            + f'    invoke-virtual {{p0}}, Lcom/daudio/app/dipo/e/a/i;->{full_m}()I\n\n'
+            + '    move-result v3\n\n'
+            + '    invoke-static {v0, v2, v3}, Lcom/jmk/hud/CpSplitW;->wirelessSkip(ZII)Z\n\n'
+            + '    move-result v0\n',
+            f'DiPO e/a/i.{mm.group(1)} CpSplitW.wirelessSkip',
+        )
+        imf.write_text(ims[:mm.start()] + body2 + ims[mm.end():], encoding='utf-8')
+
+
+def wire_star_popup(smali_dir):
+    """1.0.4 (2026-12-29, Issue #82): skip PhoneProjection GLOBAL_POPUP on ★ key when AA or CarPlay is already active."""
+    pat_strip = re.compile(
+        r'\n*    iget-object v0, p0, Lcom/daudio/app/phoneprojection/wireless/service/\w+;->\w+:Lcom/daudio/app/phoneprojection/wireless/service/WirelessPhoneProjectionService;\n\n'
+        r'    invoke-static \{v0\}, Lcom/jmk/hud/StarPopup;->skip\(Landroid/content/Context;\)Z\n\n'
+        r'    move-result v0\n\n'
+        r'    if-nez v0, :(\w+)\n\n'
+    )
+    if os.environ.get('JMK_NO_STAR_POPUP') == '1':
+        hud_dir = Path(smali_dir) / 'com/jmk/hud'
+        if hud_dir.is_dir():
+            for p in list(hud_dir.glob('StarPopup*.smali')):
+                p.unlink()
+        for f in Path(smali_dir).rglob('*.smali'):
+            s = f.read_text(encoding='utf-8', errors='ignore')
+            if 'Lcom/jmk/hud/StarPopup;' not in s:
+                continue
+            s2 = pat_strip.sub('\n', s)
+            if 'Lcom/jmk/hud/StarPopup;' in s2:
+                raise SystemExit(f'h41_wire: wire_star_popup strip left reference in {f}')
+            f.write_text(s2, encoding='utf-8')
+        return
+    hits = [p for p in Path(smali_dir).rglob('*.smali')
+            if '"com.daudio.app.PhoneProjection.Wireless.GLOBAL_POPUP"' in (t := p.read_text(encoding='utf-8', errors='ignore'))
+            and '"onAllKeyForService() CUSTOM PTT Key mKeyLongCheck = "' in t]
+    if len(hits) != 1:
+        raise SystemExit(f'h41_wire: wire_star_popup: expected 1 GLOBAL_POPUP smali, got {len(hits)}')
+    jf = hits[0]
+    s = jf.read_text(encoding='utf-8')
+    if 'Lcom/jmk/hud/StarPopup;->skip(Landroid/content/Context;)Z' in s:
+        return
+    # Anchor right before `new-instance v0, Landroid/content/Intent;` + `const-string v3, "com.daudio.app.PhoneProjection.Wireless.GLOBAL_POPUP"`
+    pat_gp = (
+        r'(    if-ne p1, v1, (:cond_\w+)\n\n)'
+        r'(    new-instance v0, Landroid/content/Intent;\n\n'
+        r'    const-string v3, "com\.daudio\.app\.PhoneProjection\.Wireless\.GLOBAL_POPUP"\n\n'
+        r'.*?    iget-object v3, p0, (Lcom/daudio/app/phoneprojection/wireless/service/\w+;->\w+:Lcom/daudio/app/phoneprojection/wireless/service/WirelessPhoneProjectionService;))'
+    )
+    gp_hits = list(re.finditer(pat_gp, s, re.S))
+    if len(gp_hits) != 1:
+        raise SystemExit(f'h41_wire: wire_star_popup: expected 1 GLOBAL_POPUP send site in {jf}, got {len(gp_hits)}')
+    if s.count('"com.daudio.app.PhoneProjection.Wireless.GLOBAL_POPUP"') != 1:
+        raise SystemExit(f'h41_wire: wire_star_popup: expected 1 GLOBAL_POPUP string in {jf}, got {s.count(chr(34) + "com.daudio.app.PhoneProjection.Wireless.GLOBAL_POPUP" + chr(34))}')
+    m = gp_hits[0]
+    cond_lbl = m.group(2)
+    svc_field = m.group(4)
+    inject = (
+        f'    iget-object v0, p0, {svc_field}\n\n'
+        '    invoke-static {v0}, Lcom/jmk/hud/StarPopup;->skip(Landroid/content/Context;)Z\n\n'
+        '    move-result v0\n\n'
+        f'    if-nez v0, {cond_lbl}\n\n'
+    )
+    s2 = s[:m.start(3)] + inject + s[m.start(3):]
+    jf.write_text(s2, encoding='utf-8')
+
+
+def wire_pp(smali_dir, new_smali_dir):
+    copied = copy_smali_classes(new_smali_dir, smali_dir, ('StarPopup',))
+    if os.environ.get('JMK_NO_STAR_POPUP') == '1':
+        copied = [c for c in copied if not c.startswith('StarPopup')]
+        for p in list((Path(smali_dir) / 'com/jmk/hud').glob('StarPopup*.smali')):
+            p.unlink()
+    print(f'  PhoneProjection copied smali: {copied}')
+    wire_star_popup(smali_dir)
 
 
 def wire_dipo_tbt(smali_dir, new_smali_dir):
-    copied = copy_smali_classes(new_smali_dir, smali_dir, ('Evt', 'PhoneGate', 'TbtClear', 'TextLog', 'Alive'))   # 0.7.1: PhoneGate / TbtClear for the HUD switch (6w)
+    copied = copy_smali_classes(new_smali_dir, smali_dir, ('Evt', 'PhoneGate', 'TbtClear', 'TextLog', 'Alive', 'CpSplitW', 'CpScale', 'FirstPlay'))   # 0.7.1: PhoneGate / TbtClear for the HUD switch (6w); 1.0.4: CpSplitW (6z.10), CpScale (6z.12), FirstPlay (6z.13)
+    if os.environ.get('JMK_NO_FIRST_PLAY') == '1':
+        copied = [c for c in copied if not c.startswith('FirstPlay')]
+        for p in list((Path(smali_dir) / 'com/jmk/hud').glob('FirstPlay*.smali')):
+            p.unlink()
     print(f'  DiPO.tbt copied smali: {copied}')
     copy_link_classes(new_smali_dir, smali_dir)
     wire_phone_gate_dipo(smali_dir, tbt=True)
+    wire_cp_split_w(smali_dir)
+    wire_cp_scale(smali_dir)
+    wire_first_play_dipo(smali_dir)
 
 
 def repack_one(pack_name, app_name, wire_fn, new_smali_dir):
@@ -1501,6 +2083,7 @@ def main():
             HUD / 'src/tbt/bar/com/jmk/hud/AaProto.java',
             HUD / 'src/tbt/bar/com/jmk/hud/AaReady.java',
             HUD / 'src/tbt/bar/com/jmk/hud/AaNavLive.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/GpmBtRereg.java',
             HUD / 'src/tbt/bar/com/jmk/hud/Alive.java',
             HUD / 'src/tbt/bar/com/jmk/hud/Bar.java',
             HUD / 'src/tbt/bar/com/jmk/hud/BarOut.java',
@@ -1535,21 +2118,29 @@ def main():
             HUD / 'src/tbt/com/jmk/hud/TextLog.java',
             HUD / 'src/tbt/bar/com/jmk/hud/StockLanes.java',
             HUD / 'src/tbt/bar/com/jmk/hud/StockHold.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/StockLaneDist.java',
             HUD / 'src/tbt/bar/com/jmk/hud/LaneEngineV2.java',
             HUD / 'src/tbt/bar/com/jmk/hud/CpShadow.java',
             HUD / 'src/tbt/bar/com/jmk/hud/EffectCheck.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/CpSplitW.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/CpScale.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/FirstPlay.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/StarPopup.java',
         ]
         java_files += [HUD / 'src/callout/jmkhud/link' / (c + '.java') for c in LINK_CLASSES]
         compile_java_to_smali(java_files, ntd)
-        which = set(sys.argv[1:]) or {'HKMC_GPM', 'HKMC_DiPO.bridge', 'HKMC_DiPO.tbt'}
+        which = set(sys.argv[1:]) or {'HKMC_GPM', 'HKMC_DiPO.bridge', 'HKMC_DiPO.tbt', 'PhoneProjection.bridge'}
         if 'HKMC_GPM' in which:
             repack_one('HKMC_GPM', 'HKMC_GPM', wire_gpm, ntd)
         if 'HKMC_DiPO.bridge' in which:
             repack_one('HKMC_DiPO.bridge', 'HKMC_DiPO', wire_dipo, ntd)
         if 'HKMC_DiPO.tbt' in which:
             repack_one('HKMC_DiPO.tbt', 'HKMC_DiPO', wire_dipo_tbt, ntd)
+        if 'PhoneProjection.bridge' in which:
+            repack_one('PhoneProjection.bridge', 'PhoneProjection', wire_pp, ntd)
         update_index()
-        sync_hook_modules()
+        if not os.environ.get('JMK_NO_FIRST_PLAY') and not os.environ.get('JMK_NO_STAR_POPUP'):
+            sync_hook_modules()
 
 
 if __name__ == '__main__':

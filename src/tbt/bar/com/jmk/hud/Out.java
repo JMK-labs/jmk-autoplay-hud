@@ -139,7 +139,7 @@ public final class Out {
     private static boolean ask(int key, int meters) {
         curKey = key;
         if (limitNow && WAIT.waiting() == 0) limitVoid = true;   // the wait ended (a reset on another thread) while its limit was on the way here: nothing goes out for it
-        return WAIT.update(key, turnMsg ? aaPending == null ? "" : aaPending : null, meters, limitNow);
+        return WAIT.update(key, turnMsg ? (aaPendingId == null ? "" : aaPendingId) : null, meters, limitNow);
     }
 
     /** the limit follows the owner: one for the wait there is, none without one; false: the wait there is can have none */
@@ -473,7 +473,7 @@ public final class Out {
                 if (back) {
                     // the older series back after a provisional one (review: not counted late, nothing of it was dropped for the provisional one; the cluster gets back the
                     // road name it had before the provisional update, with this update, unless the update has a name of its own)
-                    if (bpName != null) { carry = bpName; carryRaw = bpRaw; carryText = bpText; carryKey = key; }
+                    if (bpName != null) { carry = bpName; carryId = bpId; carryRaw = bpRaw; carryText = bpText; carryKey = key; }
                     acc = best;
                     o.waitHits = 0;
                     nBack++;
@@ -504,7 +504,7 @@ public final class Out {
         boolean burstNear = t - a.t >= 0 && t - a.t < 200L && a.m > 15 && proj > 0 && !a.prov();
         if (!passOff() && !burstNear && (a.m <= cfgPassNear || proj <= 0 || a.prov())) {
             n.pass = true;
-            if (!a.prov()) { bpName = sentName; bpRaw = sentRaw; bpText = sentText; }   // the road name on the cluster before the provisional update (given back if the older series returns)
+            if (!a.prov()) { bpName = sentName; bpId = sentId; bpRaw = sentRaw; bpText = sentText; }   // the road name on the cluster before the provisional update (given back if the older series returns)
             acc = slot;
             n.waitHits = 0;
             nPass++;
@@ -535,20 +535,21 @@ public final class Out {
         }
     }
 
-    /** the turn told now has another road name than the one shown: another turn of the same kind (its name waits: it came with this update, or with the one that waited for the metres) */
+    /** the turn told now has another road name than the one shown: another turn of the same kind (171315 #1: compares pre-dedup identity so dedup never collapses distinct turns) */
     private static boolean otherName(int key) {
-        String n = aaPending != null ? aaPending : carry != null && carryKey == key ? carry : null;
-        return n != null && !n.equals(sentName);
+        String n = aaPendingId != null ? aaPendingId : carryId != null && carryKey == key ? carryId : null;
+        return n != null && !n.equals(sentId);
     }
 
     /** GpmNaviTBTManager.updateTBTInfo, after LeafiaTurn.standard: false = this update is dropped as a whole (no road name, no turn frame, no HUD list, no HUD distance) */
     public static boolean aaGo() {
-        String n, raw, text;
+        String n, nid, raw, text;
         int k;
         boolean keep;
         synchronized (Out.class) {
             keep = !pairOff();   // read here: the clear below ends the guidance, and the switch is read again with the next one
             n = aaPending != null ? aaPending : carryKey == curKey ? carry : null;
+            nid = aaPending != null ? aaPendingId : carryKey == curKey ? carryId : null;
             raw = aaPending != null ? pendRaw : carryRaw;
             text = aaPending != null ? pendText : carryText;
             k = curKey;
@@ -556,7 +557,7 @@ public final class Out {
         boolean phoneOff = PhoneGate.off();   // 0.7.1 the HUD switch (6w): read outside the Out lock (its one clear runs releaseGuidance, which takes Leafia's locks)
         boolean go = aaGo(phoneOff);
         synchronized (Out.class) {   // that clear forgets the road name of this very update: it waits with its maneuver as any dropped one's (0.8.5; the phone may not say it again)
-            if (phoneOff && keep && n != null && carry == null) { carry = n; carryRaw = raw; carryText = text; carryKey = k; }
+            if (phoneOff && keep && n != null && carry == null) { carry = n; carryId = nid; carryRaw = raw; carryText = text; carryKey = k; }
         }
         return go;
     }
@@ -568,8 +569,9 @@ public final class Out {
         if (v == 0 || phoneOff) {
             // 0.3.22: the road name of a dropped update does not go out with it, but it is not lost: the cluster must not keep the old road with the new picture. It waits with its maneuver
             // and goes out with the first accepted update of that maneuver (a distance update carries no name of its own)
-            if (aaPending != null) { carry = aaPending; carryRaw = pendRaw; carryText = pendText; carryKey = curKey; }
+            if (aaPending != null) { carry = aaPending; carryId = aaPendingId; carryRaw = pendRaw; carryText = pendText; carryKey = curKey; }
             aaPending = null;
+            aaPendingId = null;
             dropped = true;
             EffectCheck.aaDrop();
             return false;
@@ -601,9 +603,13 @@ public final class Out {
         cfgTolM = TOL_M; cfgTolPct = TOL_PCT; cfgAliveN = ALIVE_N; cfgPassNear = PASS_NEAR; cfgPassGapMs = PASS_GAP_MS;
         fclrKey = Integer.MIN_VALUE; fclrAt = -1L;
         aaPending = null;
+        aaPendingId = null;
         carry = null;
+        carryId = null;
         pendRaw = null;
-        sentName = null; sentRaw = null; sentText = null; bpName = null; bpRaw = null; bpText = null;
+        pendText = null;
+        pendId = null;
+        sentName = null; sentId = null; sentRaw = null; sentText = null; bpName = null; bpId = null; bpRaw = null; bpText = null;
     }
 
     private static long rejWindow;
@@ -637,18 +643,19 @@ public final class Out {
     }
 
     // ------------------------------------------------------------------------------------------------ the road name of Android Auto
-    private static String aaPending, pendRaw, pendText;
+    private static String aaPending, aaPendingId, pendRaw, pendText, pendId;
     /** a road name that waits for an accepted update of its maneuver (with the text the cluster gets for it) */
-    private static String carry, carryRaw, carryText;
+    private static String carry, carryId, carryRaw, carryText;
     private static int carryKey;
     /** the last {@link #aaGo} dropped its update (nothing goes out with it) */
     private static boolean dropped;
     /** next batch: the last road name sent to the cluster, and the one before a provisional series (rule C, the passed series) */
-    private static String sentName, sentRaw, sentText, bpName, bpRaw, bpText;
+    private static String sentName, sentId, sentRaw, sentText, bpName, bpId, bpRaw, bpText;
 
-    /** GpmNaviTBTManager.updateTPCrossroadName (its whole body now): the joined text waits for the update's decision */
+    /** GpmNaviTBTManager.updateTPCrossroadName (its whole body now): the joined text waits for the update's decision (171315 #1: identity stays pre-dedup) */
     public static synchronized void aaName(String text) {
         aaPending = text;
+        aaPendingId = (pendId != null && text != null && text.equals(pendText)) ? pendId : text;
         turnMsg = true;
     }
 
@@ -689,7 +696,7 @@ public final class Out {
         }
         String text = Word.aa(ev, sd, road);
         if (text == null || text.equals(sent)) return;   // the text the cluster has, word and all: the same road as the last turn's still loses that turn's word
-        synchronized (Out.class) { aaPending = text; }
+        synchronized (Out.class) { aaPending = text; aaPendingId = (pendId != null && text.equals(pendText)) ? pendId : text; }
     }
 
     /** GpmNaviTBTManager.updateTBTInfo, after an accepted decision: the waiting road name goes to the cluster first (the stock order: name, turn frame, HUD list, HUD distance) */
@@ -705,11 +712,13 @@ public final class Out {
             s = aaPending;
             if (dropped) return;
             off = noDist;
-            String raw = pendRaw, txt = pendText;
+            String sid = aaPendingId, raw = pendRaw, txt = pendText;
             aaPending = null;
-            if (s == null && carry != null && carryKey == curKey) { s = carry; raw = carryRaw; txt = carryText; }
+            aaPendingId = null;
+            if (s == null && carry != null && carryKey == curKey) { s = carry; sid = carryId; raw = carryRaw; txt = carryText; }
             carry = null;   // a name of its own replaces the waiting one; an update of another maneuver drops it
-            if (s != null) { clRaw = raw; clText = txt; sentName = s; sentRaw = raw; sentText = txt; }   // the HUD list frame of this update gets the text of the name that went out
+            carryId = null;
+            if (s != null) { clRaw = raw; clText = txt; sentName = s; sentId = sid; sentRaw = raw; sentText = txt; }   // the HUD list frame of this update gets the text of the name that went out
         }
         if (off && cluster instanceof NavigationCluster) {
             try {   // the HUD's own number: the manager sends none for a turn without metres, and the old one would stay: off, as the stock's clearHudExtras
@@ -734,8 +743,14 @@ public final class Out {
 
     /** Word.aa: the same for Android Auto; the text counts as "the cluster's" only when the name goes out with an accepted update ({@link #aaNameSend}) */
     static synchronized String clTextAa(String raw, String text) {
+        return clTextAa(raw, text, text);
+    }
+
+    /** Word.aa (171315 #1): records display text alongside pre-dedup identity text for TurnWait / Out.otherName. */
+    static synchronized String clTextAa(String raw, String text, String id) {
         pendRaw = raw;
         pendText = text;
+        pendId = id;
         return text;
     }
 
@@ -1511,6 +1526,18 @@ public final class Out {
         } catch (Throwable x) {
             return "";
         }
+    }
+
+    /**
+     * Single-owner guard for AA {@code updateRemainDis} (Issue #83 / PROCESS-FLOWS 6y.9):
+     * true ONLY when stock lanes are enabled ({@code persist.gen5w.hud.slanes.on=1}) AND
+     * {@code StockLaneDist} is ON (default; off when {@code persist.gen5w.hud.ldist.off=1}).
+     * When true, GPM's {@code LeafiaGuide.flushLabel} suppresses {@code remain=off} ONLY while
+     * AA is live with no phone lanes ({@code live==1 && !shown && !richBlocked && !pendingSet});
+     * phone's own lanes, {@code claim()}, {@code richClaim()}, {@code end0()}, and CarPlay are untouched.
+     */
+    public static boolean aaRemainOwnedByNavi() {
+        return "1".equals(prop("persist.gen5w.hud.slanes.on")) && !"1".equals(prop("persist.gen5w.hud.ldist.off"));
     }
 
     /** tests: forget everything */

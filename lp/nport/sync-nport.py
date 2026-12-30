@@ -186,13 +186,29 @@ def check():
                     bad.append('rules/%s/ours.txt is missing' % pk)
                     continue
                 ours_set = bm._class_list_entries(ours_p.read_bytes())
-                for jp in sorted((PKG_N / 'rules' / pk).glob('*.jnp')):
+                pk_jnps = sorted((PKG_N / 'rules' / pk).glob('*.jnp'))
+                has_c = any(jp.name.startswith('c-') for jp in pk_jnps)
+                ours_c_p = PKG_N / 'rules' / pk / 'ours-c.txt'
+                ours_c_set = None
+                if has_c:
+                    if not ours_c_p.is_file():
+                        bad.append('rules/%s/ours-c.txt is missing (required for c-*.jnp)' % pk)
+                    else:
+                        ours_c_set = bm._class_list_entries(ours_c_p.read_bytes())
+                        expected_c = ours_set - bm.OPT_CLASSES
+                        if ours_c_set != expected_c:
+                            bad.append('rules/%s/ours-c.txt != ours.txt - OPT_CLASSES (missing=%s extra=%s)' % (
+                                pk, sorted(expected_c - ours_c_set)[:6], sorted(ours_c_set - expected_c)[:6]))
+                for jp in pk_jnps:
                     try:
                         rpk, added = bm.jnp_added_classes(jp.read_bytes(), dex_lookup, 'rules/%s/%s' % (pk, jp.name))
+                        want_set = (ours_c_set if ours_c_set is not None else (ours_set - bm.OPT_CLASSES)) if jp.name.startswith('c-') else ours_set
                         if rpk != pk:
                             bad.append('rules/%s/%s declares pack %r != %r' % (pk, jp.name, rpk, pk))
-                        elif added != ours_set:
-                            bad.append('rules/%s/ours.txt mismatch vs %s (missing=%s extra=%s)' % (pk, jp.name, sorted(added - ours_set)[:6], sorted(ours_set - added)[:6]))
+                        elif added != want_set:
+                            bad.append('rules/%s/%s mismatch vs %s (missing=%s extra=%s)' % (
+                                pk, 'ours-c.txt' if jp.name.startswith('c-') else 'ours.txt', jp.name,
+                                sorted(added - want_set)[:6], sorted(want_set - added)[:6]))
                     except SystemExit as e:
                         bad.append(str(e))
                 unv_p = PKG_N / 'rules' / pk / 'unverified.txt'
@@ -266,8 +282,8 @@ def main():
     lines, tot = [], 0
     for n in packs:
         for p in sorted((rules / n).glob('*.jnp')) if (rules / n).is_dir() else []:
-            if not re.fullmatch(r'[ab]-[0-9a-f]{12}\.jnp', p.name):
-                raise SystemExit('rule file name %s is not [ab]-<12 hex>.jnp' % p)
+            if not re.fullmatch(r'[abc]-[0-9a-f]{12}\.jnp', p.name):
+                raise SystemExit('rule file name %s is not [abc]-<12 hex>.jnp' % p)
             d = PKG_N / 'rules' / n
             d.mkdir(parents=True, exist_ok=True)
             data = p.read_bytes()
@@ -276,6 +292,18 @@ def main():
             (d / p.name).write_bytes(data)
             lines.append('%s %d %s/%s' % (sha256(data), len(data), n, p.name))
             tot += len(data)
+        ours_p = PKG_N / 'rules' / n / 'ours.txt'
+        ours_c_p = PKG_N / 'rules' / n / 'ours-c.txt'
+        c_jnps = list((PKG_N / 'rules' / n).glob('c-*.jnp')) if (PKG_N / 'rules' / n).is_dir() else []
+        if c_jnps and ours_p.is_file():
+            import importlib.util
+            sp = importlib.util.spec_from_file_location('_hud_bld_s', str(BUILDER))
+            bm = importlib.util.module_from_spec(sp)
+            sp.loader.exec_module(bm)
+            ours_lines = [x.strip() for x in ours_p.read_text(encoding='utf-8').splitlines() if x.strip() and x.strip() not in bm.OPT_CLASSES]
+            ours_c_p.write_text('\n'.join(ours_lines) + '\n', encoding='utf-8')
+        elif ours_c_p.is_file() and not c_jnps:
+            ours_c_p.unlink()
     if (rules / 'dex').is_dir():
         dd = PKG_N / 'rules' / 'dex'
         dd.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,111 @@
+jmk-so-recipe 2
+# libCarPlayCore: CarPlay /info display scaling + viewAreas hook (jmk-autoplay-hud, AGPL-3.0, JMK clean-room; PROCESS-FLOWS 6z.11).
+# Source: apps/jmk-autoplay-hud/src/cpscale/cpscale.S. Hooks AirPlayCopyServerInfo at CFDictionarySetValue(infoDict, "displays", displays).
+# Reads /data/local/tmp/jmk-autoplay-hud/run/cp-scale ("<pct> <split>"); when missing, split != 0, or pct not in {80, 70, 50}, jumps directly
+# to stock CFDictionarySetValue with zero bytes modified in /info. Otherwise scales widthPhysical/heightPhysical by 100/pct and injects viewAreas.
+# Holds only hashes of stock windows and our own new bytes.
+id carplay-core-scale
+file libCarPlayCore.so
+soname libCarPlayCore.so
+sym info AirPlayCopyServerInfo func
+sym pctl AirPlayReceiverSessionPlatformControl func
+sym hid AirPlayInfoArrayAddHIDDevice func
+sym snm AirPlayReceiverSessionSetNightMode func
+win si_top in info
+alt si_top 84 2:2,6:2,16:4,24:4,28:4,38:4,44:4,52:4,56:4,60:4,68:4,74:4,80:4 81352714b03eab04dcbc14fcb0e07f1f175b28cebdb0b6737c025ee6a97c84d1
+ref si_top+0x10 blx import CFDictionaryCreateMutable
+ref si_top+0x2c blx import CFDictionaryGetValue
+ref si_top+0x4a blx import CFDictionarySetValue
+ref si_top+0x50 blx import CFRelease
+tgt fn_dict_create si_top+0x10 blx
+tgt fn_dict_get si_top+0x2c blx
+tgt fn_dict_set si_top+0x4a blx
+tgt fn_cf_release si_top+0x50 blx
+win si_disp in info
+alt si_disp 58 0:4,16:4,34:4,54:4 38856079b6cf30fb1460211c3844aaf91cba3c06662b0ee11b402c40a6169f9c 9b93bb0059b7840e0eebdb12df459681d35dc193ff8a10e7f39f66746738b598
+ref si_disp+0x0 blx import HardwareAddressToCString
+ref si_disp+0x10 blx import CFDictionarySetCString
+ref si_disp+0x22 bl sym AirPlayReceiverServerPlatformCopyProperty
+ref si_disp+0x36 blx import CFRelease
+jump si_disp+0x30 bw hook
+win si_type in info
+alt si_type 10 0:4,6:4 72757226edbdf6f344c5d220b0db596f26925e626abc658ce80226640e79ae4d
+ref si_type+0x0 blx import CFGetTypeID
+ref si_type+0x6 blx import CFArrayGetTypeID
+tgt fn_cf_typeid si_type+0x0 blx
+tgt fn_arr_typeid si_type+0x6 blx
+win si_arr in info
+alt si_arr 56 0:4,4:2,8:4,12:2,18:4,24:4,30:4,34:2,36:2,44:4,52:4 9697b0082f6898727cac3c2af794fd7386bdbb91b95a3c94d3b09286edff8e62
+ref si_arr+0x0 blx import CFDictionarySetInt64
+ref si_arr+0x2c blx import CFArrayCreateMutable
+ref si_arr+0x34 blx import CFArrayGetCount
+tgt fn_dict_set_i64 si_arr+0x0 blx
+tgt fn_arr_create si_arr+0x2c blx
+tgt fn_arr_count si_arr+0x34 blx
+win pc_get in pctl
+alt pc_get 32 0:4,12:4,22:4,28:4 7fb7c7b2330181f39fcb16373c2a0ce9819fde8a8273053cf53b1feef2d113cd
+ref pc_get+0x0 blx import CFDictionaryGetTypeID
+ref pc_get+0xc blx import CFArrayGetTypedValueAtIndex
+ref pc_get+0x1c blx import CFDictionaryGetInt64
+tgt fn_dict_typeid pc_get+0x0 blx
+tgt fn_arr_get_typed pc_get+0xc blx
+tgt fn_dict_get_i64 pc_get+0x1c blx
+win hid_str in hid
+alt hid_str 16 12:4 f98bd7eef4ffee1cd44a3b2d4b2e55f41ea005b3b7c72dbae85dce63b24bb1d7
+ref hid_str+0xc blx import CFStringCreateWithCString
+tgt fn_str_create hid_str+0xc blx
+win hid_app in hid
+alt hid_app 12 4:4 fc196987cb5699cc3bf7a698982a3eb1a53ef27f54ab67ad9d99f8d6849b4ffd
+ref hid_app+0x4 blx import CFArrayAppendValue
+tgt fn_arr_append hid_app+0x4 blx
+win snm_f in snm
+alt snm_f 12 4:2,6:2 9fa07e991f1348d11869ca2344ddc00ea394775e01ec995033b18711915337b3
+seg hook rx
+link hook+0x58c si_disp+0x34 rel hook+0x58c thumb
+link hook+0x590 fn_dict_set rel hook+0x58c
+link hook+0x594 fn_dict_get rel hook+0x58c
+link hook+0x598 fn_dict_create rel hook+0x58c
+link hook+0x59c fn_dict_set_i64 rel hook+0x58c
+link hook+0x5a0 fn_dict_get_i64 rel hook+0x58c
+link hook+0x5a4 fn_dict_typeid rel hook+0x58c
+link hook+0x5a8 fn_arr_create rel hook+0x58c
+link hook+0x5ac fn_arr_count rel hook+0x58c
+link hook+0x5b0 fn_arr_append rel hook+0x58c
+link hook+0x5b4 fn_arr_get_typed rel hook+0x58c
+link hook+0x5b8 fn_arr_typeid rel hook+0x58c
+link hook+0x5bc fn_cf_typeid rel hook+0x58c
+link hook+0x5c0 fn_cf_release rel hook+0x58c
+link hook+0x5c4 fn_str_create rel hook+0x58c
+link hook+0x5c8 si_top+0x0 rel hook+0x58c
+link hook+0x5cc si_top+0x4 rel hook+0x58c
+link hook+0x5d0 si_arr+0x24 rel hook+0x58c
+link hook+0x5d4 snm_f+0x6 rel hook+0x58c
+data hook 2de9ff5fa0b01446b0460ff2805a0ff2c85000210022052700df0028c0f2f7810546284600a91f22032700df06462846062700df042ec0f2ea8100a900208855
+data hook 0022002311f8010b20280bd03038092800f2dd810a2502fb05025b1c032b00f2d681efe7022bc0f2d2810878302840f0ce814878002806d00a2804d00d2802d0
+data hook 202840f0c481502a04d0462a02d0322a40f0bd811792002c00f0b9812046daf830c0d444e0470546daf82cc0d444e047854240f0ac812046daf820c0d444e047
+data hook 0128c0f2a481daf818c0d444e0470246002010902046002110abdaf828c0d444e047002800f093811099002940f08f81044618900ff2405000f09cf9002800f0
+data hook 8681054620462946daf808c0d444e04706462846daf834c0d444e047002e40f0768120460ff21a5100f090f9002800f06e81119020460ff2165100f087f90028
+data hook 00f06581129020460ff20f5100f07ef9002800f05c81139020460ff20d5100f075f9002800f0538114903c2000f0c5f9002800f04c811a90402000f0bef90028
+data hook 00f045811990442000f0b7f9002800f03e811b90482000f0b0f9002800f037810068002800f033811c9017994a086423139800fb032000f0b5f9002800f02781
+data hook 159017994a086423149800fb032000f0a9f9002800f01b81169000a8179900f0b8f9202100f8011b119900f0b2f9202100f8011b129900f0acf9202100f8011b
+data hook 139900f0a6f9202100f8011b149900f0a0f9202100f8011b159900f09af9202100f8011b169900f094f90a2100f8011b00a9461a0ff2ce3040f2412140f2a412
+data hook 052700df002808db0546284600a93246042700df2846062700df00201d901e901f9000200021199a1a9bdaf80cc0d444e047002800f0b2801d9000200021199a
+data hook 1a9bdaf80cc0d444e047002800f0a6801e90002000211b9adaf81cc0d444e047002800f09b801f90002000211b9adaf81cc0d444e047002800f0908081461d9d
+data hook 28460ff27e31119a00f0eaf828460ff27e31129a00f0e4f828460ff29c31002200f0def828460ff29e31002200f0d8f828460ff2a0311c9a00f0e9f81e9e3046
+data hook 0ff23e31119a00f0cbf830460ff23e31129a00f0c5f830460ff25c31002200f0bff830460ff25e31002200f0b9f830460ff276312a4600f0caf830460ff27331
+data hook 002200f0adf830460ff27d311c9a00f0bef830460ff28f31002200f0a1f830460ff29d311f9a00f0b2f848463146daf824c0d444e0472846daf834c0d444e047
+data hook 1f98daf834c0d444e0473046daf834c0d444e04720460ff2c321159a00f080f820460ff2c521169a00f07af820460ff288214a4600f08bf84846daf834c0d444
+data hook e04720460ff24b31002200f069f820460ff24f311c9a00f07af818e00ff226200a2700df1d98002803d0daf834c0d444e0471e98002803d0daf834c0d444e047
+data hook 1f98002803d0daf834c0d444e04720b0bde8ff5f2de900500ff2701cdcf8043063449847bde800500ff2601cdcf800306344184710b5014600204ff48072c0f6
+data hook 0002daf838c0d444e04710bd70b582b004460846fff7eeff00281ed00546002000902046294600aadaf814c0d444e04704460e462846daf834c0d444e0470098
+data hook 00280ad1002e08d1012c06db42f210718c4202dc204602b070bd002002b070bd70b5044616460846fff7c4ff00280dd005462046294632460023daf810c0d444
+data hook e0472846daf834c0d444e04770bd70b5044616460846fff7adff00280cd00546204629463246daf804c0d444e0472846daf834c0d444e04770bd5af800105144
+data hook 0a88d30a092b03d102f0ff02920002e04a886ff31f32091d21f003018b5858f803007047002912d000220123814205d211f0004f02d149005b00f7e7884201d3
+data hook 401a1a4349085b08f8d1104670470020704770b584b004460d46002628460a21fff7e0ff0a2200fb125130310df80610761c0546002df1d1761e1df8061004f8
+data hook 011b002ef8d1204604b070bd00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+data hook 0000000000000000000000000000000000000000000000002f646174612f6c6f63616c2f746d702f6a6d6b2d6175746f706c61792d6875642f72756e2f63702d
+data hook 7363616c65002f646174612f6c6f63616c2f746d702f6a6d6b2d6175746f706c61792d6875642f72756e2f63702d7363616c652d686974007669657741726561
+data hook 73007769647468506978656c7300686569676874506978656c73007769647468506879736963616c00686569676874506879736963616c006f726967696e5850
+data hook 6978656c73006f726967696e59506978656c73006472617755494f75747369646553616665417265610073616665417265610076696577417265615374617475
+data hook 7342617245646765007669657741726561537570706f727473466f6375735472616e736665720076696577417265615472616e736974696f6e436f6e74726f6c
+data hook 0061646a6163656e7456696577417265617300696e697469616c566965774172656100636f726e65724d61736b730000

@@ -735,9 +735,11 @@ portrec() {   # portrec <rc> [why]: AutoPlay's record of the port (its log line,
     local res=; [ "$rc" = 0 ] && [ -s "$OUT" ] && res=$OUT
     if ( refuse() { exit 1; }; unsure() { exit 1; }; ask portrec "$ASKSET" "$NAME" "$rc" $a --engine "$P_ENG" --odex "$IN" --mode "$MODEW $(prov)${NPORT_WORD:+ $NPORT_WORD}" ${why:+--why "$why"} ${res:+--result "$res"}; [ "$ASK_RC" = 0 ] ) >/dev/null 2>&1; then logq "portrec $NAME $rc: recorded by Wireless AutoPlay"; else logq "portrec $NAME $rc: no answer from Wireless AutoPlay: this package reports it"; port_report "$rc" "$COUT" "$why"; fi
 }
-# odex_check <pack dir>: hud-ask odexcheck of $OUT against the stock $IN (strict; our uses-library classes from $W/unverified.txt); ASK_RC and LASTLINE as ask leaves them
+# odex_check <pack dir> [ours file name]: hud-ask odexcheck of $OUT against the stock $IN (strict; our uses-library classes from $W/unverified.txt); ASK_RC and LASTLINE as ask leaves them
+# 1.0.4 (audit B3): when nport used a fallback c-*.jnp rule (without optional classes), pass ours-c.txt instead of ours.txt so OdexCheck accepts the valid fallback HUD build.
 odex_check() {
-    if [ -s "$W/unverified.txt" ]; then ask odexcheck "$IN" "$OUT" --ours "$1/ours.txt" --ours-unverified "$W/unverified.txt"; else ask odexcheck "$IN" "$OUT" --ours "$1/ours.txt"; fi
+    local of=$1/${2:-ours.txt}
+    if [ -s "$W/unverified.txt" ]; then ask odexcheck "$IN" "$OUT" --ours "$of" --ours-unverified "$W/unverified.txt"; else ask odexcheck "$IN" "$OUT" --ours "$of"; fi
     last_line
     while IFS= read -r l || [ -n "$l" ]; do logq "hud-ask: $l"; done < "$ASKOUT"
 }
@@ -774,27 +776,28 @@ keep_words() { echo "v$KEEP_V in=$(md5of "$IN") apk=$(md5of "$A_APK") pack=$A_PA
 keep_known() { [ "$P_KEY" != - ] && [ "${KENG:-$P_ENG}" != - ] && [ "$P_DEPS" != - ] && [ -n "$P_KEY${KENG:-$P_ENG}$P_DEPS" ]; }
 # keep_try <pack dir>: after portok said yes. 0 = $OUT is the kept result and odexcheck passed it now (COUT and MODEW from the key); 1 = port as before (a kept file that fails goes)
 keep_try() {
-    local d=$KEEP_DIR${KSLOT:+/$KSLOT} words kw kl x kodex= kcode= kmode= keng=
+    local d=$KEEP_DIR${KSLOT:+/$KSLOT} words kw kl x kodex= kcode= kmode= keng= kours=
     local k=$d/$NAME.key o=$d/$NAME.odex
     [ -f "$k" ] && [ -f "$o" ] || return 1
     keep_known || { say "keep$KTAG: a word of this port could not be read: $NAME is ported again"; return 1; }
     words=$(keep_words)
     { IFS= read -r kw; IFS= read -r kl; } < "$k" 2>/dev/null
     [ "$kw" = "$words" ] || { say "keep$KTAG: the kept $NAME was made from other inputs: ported again"; logq "keep$KTAG: kept [$kw] now [$words]"; return 1; }
-    for x in $kl; do case "$x" in odex=*) kodex=${x#odex=} ;; code=*) kcode=${x#code=} ;; mode=*) kmode=${x#mode=} ;; eng=*) keng=${x#eng=} ;; esac; done
+    for x in $kl; do case "$x" in odex=*) kodex=${x#odex=} ;; code=*) kcode=${x#code=} ;; mode=*) kmode=${x#mode=} ;; eng=*) keng=${x#eng=} ;; ours=*) kours=${x#ours=} ;; esac; done
     case "$kodex:$kcode" in *[!0-9a-f:]*|:*|*:) say "keep$KTAG: the key of the kept $NAME is not whole: ported again"; rm -f "$k" "$o"; return 1 ;; esac
     [ ${#kodex} = 32 ] && [ ${#kcode} = 32 ] && [ -n "$kmode" ] || { say "keep$KTAG: the key of the kept $NAME is not whole: ported again"; rm -f "$k" "$o"; return 1; }
     if [ -n "$KSLOT" ]; then   # nport's slot: the engine word of that run must be there and whole (it becomes P_ENG)
         case "$keng" in nport+?*) ;; *) keng= ;; esac
         case "$keng" in ''|*[!A-Za-z0-9._:+,\|-]*) say "keep$KTAG: the key of the kept $NAME is not whole: ported again"; rm -f "$k" "$o"; return 1 ;; esac
     fi
+    case "$kours" in ''|ours.txt|ours-c.txt) ;; *) kours=ours.txt ;; esac
     [ "$(md5of "$o")" = "$kodex" ] || { say "keep$KTAG: the kept $NAME.odex is not the file that was kept (md5): ported again"; rm -f "$k" "$o"; return 1; }
     if [ -n "$KSLOT" ] && [ -n "$A_WANT" ] && [ "$A_WANT" != none ] && [ "$kcode" != "$A_WANT" ]; then
         say "keep$KTAG: the kept $NAME code $kcode != planned want $A_WANT: ported again"; rm -f "$k" "$o"; return 1
     fi
     rm -f "$OUT"
     cat "$o" > "$OUT" 2>/dev/null && [ "$(md5of "$OUT")" = "$kodex" ] || { rm -f "$OUT"; say "keep$KTAG: the kept $NAME.odex could not be copied: ported again"; return 1; }
-    odex_check "$1"
+    odex_check "$1" "${kours:-ours.txt}"
     [ "$ASK_RC" = 0 ] || { rm -f "$OUT" "$k" "$o"; say "keep$KTAG: the kept $NAME.odex fails the on-car check now (${LASTLINE#odex=miss why=}): ported again"; return 1; }
     COUT=$kcode; MODEW=$kmode; [ -z "$KSLOT" ] || P_ENG=$keng
     say "keep$KTAG: $NAME uses its result kept from an earlier install (same stock, apk, pack, family, ctx, porter, deps; odex $kodex): $KRUN is not run"
@@ -808,7 +811,7 @@ keep_save() {
     mkdir -p "$d" 2>/dev/null; chmod 0700 "$KEEP_DIR" "$d" 2>/dev/null
     rm -f "$d/$NAME.key"
     if cat "$OUT" > "$d/.$NAME.odex.tmp" 2>/dev/null && mv "$d/.$NAME.odex.tmp" "$d/$NAME.odex" 2>/dev/null \
-       && { keep_words; echo "odex=$(md5of "$d/$NAME.odex") code=$COUT mode=$MODEW${KSLOT:+ eng=$P_ENG}"; } > "$d/.$NAME.key.tmp" 2>/dev/null && sync \
+       && { keep_words; echo "odex=$(md5of "$d/$NAME.odex") code=$COUT mode=$MODEW${KSLOT:+ eng=$P_ENG}${NPORT_OURS:+ ours=$NPORT_OURS}"; } > "$d/.$NAME.key.tmp" 2>/dev/null && sync \
        && mv "$d/.$NAME.key.tmp" "$d/$NAME.key" 2>/dev/null; then logq "keep$KTAG: $NAME kept for a later install"
     else rm -f "$d/.$NAME.odex.tmp" "$d/.$NAME.key.tmp" "$d/$NAME.key"; say "WARNING: keep$KTAG: $NAME could not be kept (a later install ports it again)"; fi
 }
@@ -927,7 +930,8 @@ nport_keep_save() {   # after nport's own port passed: kept in nport's slot only
 }
 sub_done() { local r; wait "$JPID"; r=$?; JPID=; return $r; }
 nport_try() {   # nport_try <pack dir>: 0 = $OUT is nport's port, made and checked (COUT, MODEW, P_ENG, BY set); 1 = not used: the porter path as before
-    local pk=$1 rd l t0 t1 r8= s8 why=
+    local pk=$1 rd l t0 t1 r8= s8 why= nrf= x=
+    NPORT_OURS=
     nport_ready || return 1
     rd=$NRD; s8=$NS8
     chmod 0755 "$NPORT" 2>/dev/null
@@ -937,7 +941,11 @@ nport_try() {   # nport_try <pack dir>: 0 = $OUT is nport's port, made and check
     nport_run port "$rd" "$W/n/$NAME.odex" "$R/system/framework" "$W/classes.dex" "$W/nport.json"
     t1=$(date +%s 2>/dev/null)
     NPORT_SECS=-; case "$t0$t1" in ''|*[!0-9]*) ;; *) NPORT_SECS=$((t1 - t0)) ;; esac   # the seconds of the line below, also when nport is dropped
-    while IFS= read -r l || [ -n "$l" ]; do logq "nport: $l"; done < "$W/nport.log"
+    while IFS= read -r l || [ -n "$l" ]; do
+        logq "nport: $l"
+        case "$l" in *" rules="*) x=${l#*" rules="}; nrf=${x%% *} ;; esac
+    done < "$W/nport.log"
+    case "$nrf" in c-*.jnp) [ -s "$pk/ours-c.txt" ] && NPORT_OURS=ours-c.txt ;; esac
     if [ -z "$NPORT_RC" ]; then why="it did not finish (${NPORT_WHY:-stopped})"
     elif [ "$NPORT_RC" != 0 ]; then why="exit $NPORT_RC"
     elif [ ! -s "$W/classes.dex" ] || [ ! -s "$W/nport.json" ]; then why="exit 0 without its dex or report"
@@ -957,7 +965,7 @@ nport_try() {   # nport_try <pack dir>: 0 = $OUT is nport's port, made and check
     # audit D-06: each in a shell of its own that we wait for (a signal is heard while waiting, not after the child) and that port_signal finds (JPID) with dexopt or the VM under it
     ( say() { logq "nport: $1"; }; ppass() { exit 1; }; make_odex porter ) & JPID=$!
     sub_done || { nport_drop "dexopt did not make a whole odex of it"; return 1; }
-    ( say() { logq "nport: $1"; }; refuse() { exit 2; }; unsure() { exit 2; }; odex_check "$pk"; [ "$ASK_RC" = 0 ] || { logq "nport: odexcheck: ${LASTLINE#odex=miss why=}"; exit 1; } ) & JPID=$!
+    ( say() { logq "nport: $1"; }; refuse() { exit 2; }; unsure() { exit 2; }; odex_check "$pk" "${NPORT_OURS:-ours.txt}"; [ "$ASK_RC" = 0 ] || { logq "nport: odexcheck: ${LASTLINE#odex=miss why=}"; exit 1; } ) & JPID=$!
     sub_done; case $? in 0) ;; 2) na_mark "no answer to the on-car check"; nport_drop "no answer to the on-car check"; return 1 ;; *) nport_drop "it fails the on-car check"; return 1 ;; esac
     # keep-pin-end
     ASK_RC=0; BY=nport
@@ -1051,6 +1059,80 @@ procs_of() {
         *) echo none ;;
     esac
 }
+# 1.0.4 (6z.12, Audit B #5/#9): optional CarPlay /info display scaling hook on libCarPlayCore.so (tools/cpscale/carplay-core-scale.r2).
+# Runs non-fatally right after libCarPlayCore.so is built (lpatch or so_port):
+#   1) Verifies carplay-core-scale.r2 against its pinned MD5 (Audit B #9).
+#   2) Applies via so-port-rs / so-port, then byte-verifies the resulting ELF (hook segment + jump + links + untouched input bytes)
+#      via `so-port verify` (with `check` status=APPLIED fallback on older AutoPlay) before replacing $OUT; any mismatch leaves $OUT untouched.
+#   3) On the library-port path (Audit B #5), atomically updates $PORTS_DIR/next/libCarPlayCore.so `out=<pre_md5>` -> `out=<post_md5>` so
+#      PortWatch.confirm() confirms the scaled library on boot and AutoPlay's canary watches com.daudio.app.dipo (compatible with AutoPlay 2.0.3 & 2.0.4).
+CPSCALE_R2_MD5=15e836edf3588b83a7520ab8afdc07a8
+cp_scale_update_cand() {
+    local pre=$1 post=$2 cand=$PORTS_DIR/next/$NAME tmp=$PORTS_DIR/next/$NAME.tmp l= matched=0
+    [ -n "$pre" ] && [ -n "$post" ] && [ "$pre" != "$post" ] && [ -f "$cand" ] || return 0
+    rm -f "$tmp"
+    while IFS= read -r l || [ -n "$l" ]; do
+        if [ "$l" = "out=$pre" ]; then
+            echo "out=$post"
+            matched=1
+        else
+            echo "$l"
+        fi
+    done < "$cand" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+    if [ "$matched" = 1 ] && [ -s "$tmp" ]; then
+        mv "$tmp" "$cand" 2>/dev/null && logq "cp-scale: updated candidate port record $pre -> $post" || rm -f "$tmp"
+    else
+        rm -f "$tmp"
+    fi
+}
+cp_scale_lib() {
+    [ "$NAME" = libCarPlayCore.so ] || return 0
+    local r2=$TOOLS/cpscale/carplay-core-scale.r2 apb=${HUDASK%/*} sp= use_sh=0 rc= vrc= pre_md5= post_md5= r2_md5=
+    [ -f "$r2" ] && [ -s "$OUT" ] || return 0
+    r2_md5=$(md5of "$r2")
+    if [ "$r2_md5" != "$CPSCALE_R2_MD5" ]; then
+        logq "cp-scale: skipped (r2 md5 mismatch: got=$r2_md5 want=$CPSCALE_R2_MD5)"
+        return 0
+    fi
+    if [ -x "$apb/so-port-rs" ]; then sp=$apb/so-port-rs
+    elif [ -f "$apb/so-port" ]; then sp=$apb/so-port; use_sh=1
+    else return 0; fi
+    pre_md5=$(md5of "$OUT")
+    rm -f "$W/cpscale.so" "$W/cpscale.ver"
+    if [ "$use_sh" = 1 ]; then
+        sh "$sp" apply "$r2" "$OUT" "$W/cpscale.so" --name libCarPlayCore.so > "$W/cpscale.out" 2>&1; rc=$?
+    else
+        "$sp" apply "$r2" "$OUT" "$W/cpscale.so" --name libCarPlayCore.so > "$W/cpscale.out" 2>&1; rc=$?
+    fi
+    if [ $rc -eq 0 ] && [ -s "$W/cpscale.so" ]; then
+        vrc=1
+        if [ -f "$apb/so-port" ]; then
+            sh "$apb/so-port" verify "$r2" "$OUT" "$W/cpscale.so" --name libCarPlayCore.so > "$W/cpscale.ver" 2>&1; vrc=$?
+            if [ $vrc -eq 64 ]; then
+                if [ "$use_sh" = 1 ]; then sh "$sp" check "$r2" "$W/cpscale.so" --name libCarPlayCore.so > "$W/cpscale.ver" 2>&1
+                else "$sp" check "$r2" "$W/cpscale.so" --name libCarPlayCore.so > "$W/cpscale.ver" 2>&1; fi
+                grep -q "status=APPLIED" "$W/cpscale.ver" && vrc=0 || vrc=1
+            fi
+        else
+            "$sp" check "$r2" "$W/cpscale.so" --name libCarPlayCore.so > "$W/cpscale.ver" 2>&1
+            grep -q "status=APPLIED" "$W/cpscale.ver" && vrc=0 || vrc=1
+        fi
+        if [ $vrc -eq 0 ]; then
+            mv "$W/cpscale.so" "$OUT" 2>/dev/null && {
+                post_md5=$(md5of "$OUT")
+                cp_scale_update_cand "$pre_md5" "$post_md5"
+                say "cp-scale: applied carplay-core-scale ($post_md5)"
+            }
+        else
+            rm -f "$W/cpscale.so"
+            logq "cp-scale: skipped (verify rc=$vrc: $(lastof "$W/cpscale.ver"))"
+        fi
+    else
+        rm -f "$W/cpscale.so"
+        logq "cp-scale: skipped (rc=$rc: $(lastof "$W/cpscale.out"))"
+    fi
+    return 0
+}
 # the library port (5k): hud-ask port writes <out> itself; this step ends with its answer
 so_port() {
     local lane=0
@@ -1065,6 +1147,7 @@ so_port() {
     last_line
     case "$rc" in
         0) [ -s "$OUT" ] || { [ $lane = 1 ] && pass "the lane part stays off (no output)"; unsure "hud-ask said written but $NAME has no output"; }
+           cp_scale_lib
            say "built $NAME by the library port ($(md5of "$OUT"))"; cleanup; exit 0 ;;
         10) rm -f "$OUT"; pass "${LASTLINE#do=pass why=}" ;;
         *) rm -f "$OUT"; [ $lane = 1 ] && pass "the lane part stays off (${LASTLINE#do=refuse why=})"; ! lasting "$LASTLINE" || refuse "${LASTLINE#do=refuse why=}"; unsure "${LASTLINE#do=refuse why=}" ;;
@@ -1144,6 +1227,7 @@ recipes)
     "$LPATCH" apply "$RECIPES/$id.recipe" "$IN" "$OUT" >/dev/null 2>&1 && [ -s "$OUT" ] && [ "$(lp_state "$id" "$OUT")" = APPLIED ] || { rm -f "$OUT"; bad "recipe $id did not apply to $NAME"; }
     got=$(md5of "$OUT")
     if [ -n "$A_WANT" ] && [ "$A_WANT" != none ] && [ "$got" != "$A_WANT" ]; then rm -f "$OUT"; bad "recipe $id gave $got, not the $A_WANT it must give"; fi
-    say "built $NAME with recipe $id ($got)"
+    cp_scale_lib
+    say "built $NAME with recipe $id ($(md5of "$OUT"))"
     exit 0 ;;
 esac

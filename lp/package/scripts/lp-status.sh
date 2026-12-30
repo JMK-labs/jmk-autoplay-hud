@@ -138,6 +138,10 @@ write_status() {   # write_status <state> <reason> [warn]
         if [ "$1" = active ] && [ "$NAVI_PRI" = ok ]; then echo "navi_pri=ok"; else echo "navi_pri=no"; fi   # 6y: MAP shows its navi priority row only on ok
         if [ "$1" = active ] && [ "$STOCKOFF" = ok ]; then echo "stockoff=ok"; else echo "stockoff=no"; fi
         if [ "$1" = active ] && [ "$SLANES" = ok ]; then echo "slanes=ok"; else echo "slanes=no"; fi   # 0.8.0 (6y.3): MAP shows "순정 내비게이션 차선 정보 띄우기" only on ok (and its flag hud_slanes)   # 6y.2: MAP shows "1순위 폰 · 2순위 없음" only on ok (and its flag hud_stockoff)
+        if [ "$1" = active ] && [ "$CPSCALE" = ok ]; then echo "cpscale=ok"; else echo "cpscale=no"; fi   # 1.0.4 (6z.12): MAP shows CarPlay scale selector only when libCarPlayCore + DiPO carry CpScale
+        if [ "$1" = active ] && [ "$FPLAY" = ok ]; then echo "fplay=ok"; else echo "fplay=no"; fi         # 1.0.4 (2026-12-29): MAP shows 처음 연결 시 음악 재생 끄기 only when GPM or DiPO carries FirstPlay
+        if [ "$1" = active ] && [ "$FPLAY_GPM" = ok ]; then echo "fplay_gpm=ok"; else echo "fplay_gpm=no"; fi
+        if [ "$1" = active ] && [ "$FPLAY_DIPO" = ok ]; then echo "fplay_dipo=ok"; else echo "fplay_dipo=no"; fi
         [ -z "$STOCK_APPS" ] || echo "stock_apps=$STOCK_APPS"   # audit D M5: apps whose port did not come about: LivePatch shows them as mounted (a copy of the stock file). patched= keeps them: the menu (3.0.1 on) takes a missing pp there for a car whose files it should ask for
         [ -z "$CHANGED" ] || echo "changed=$CHANGED"; [ -z "$UNSEEN" ] || echo "unseen=$UNSEEN"   # 6z: only when there is one (an older menu reads neither)
         if [ "$1" = active ] && [ "$TOGGLE" = ok ]; then echo "toggle=ok"; else echo "toggle=no"; fi   # 0.7.1 (6w): ok = active and the mounted phone apps carry the HUD switch's reader (a postinstall's reboot: no); MAP shows "HUD 길안내" only on ok (and its flag hud_toggle)
@@ -167,6 +171,35 @@ STOCKOFF=no
 SO_MARK=persist.gen5w.hud.stock.off
 SLANES=no
 SL_MARK=persist.gen5w.hud.slanes.on
+CPSCALE=no
+cpscale_cap() {   # cpscale_cap <apps a,b>: CPSCALE=ok iff libCarPlayCore.so & HKMC_DiPO.odex are mounted and carry CpScale hooks (6z.12)
+    CPSCALE=no
+    case ",$1," in *,HKMC_DiPO,*) ;; *) return 0 ;; esac
+    [ "$(target_state "/system/app/HKMC_DiPO.odex")" = mounted ] || return 0
+    [ "$(target_state "/system/lib/libCarPlayCore.so")" = mounted ] || return 0
+    grep -q 'Lcom/jmk/hud/CpScale;' "$R/system/app/HKMC_DiPO.odex" 2>/dev/null || return 0
+    grep -q '/data/local/tmp/jmk-autoplay-hud/run/cp-scale' "$R/system/lib/libCarPlayCore.so" 2>/dev/null || return 0
+    CPSCALE=ok
+}
+FPLAY=no
+FPLAY_GPM=no
+FPLAY_DIPO=no
+fplay_cap() {   # fplay_cap <apps a,b>: FPLAY=ok iff mounted HKMC_GPM.odex or HKMC_DiPO.odex carries com/jmk/hud/FirstPlay (optional per firmware)
+    FPLAY=no; FPLAY_GPM=no; FPLAY_DIPO=no
+    case ",$1," in
+        *,HKMC_GPM,*)
+            if [ "$(target_state "/system/app/HKMC_GPM.odex")" = mounted ] && grep -q 'Lcom/jmk/hud/FirstPlay;' "$R/system/app/HKMC_GPM.odex" 2>/dev/null; then
+                FPLAY_GPM=ok; FPLAY=ok
+            fi ;;
+    esac
+    case ",$1," in
+        *,HKMC_DiPO,*)
+            if [ "$(target_state "/system/app/HKMC_DiPO.odex")" = mounted ] && grep -q 'Lcom/jmk/hud/FirstPlay;' "$R/system/app/HKMC_DiPO.odex" 2>/dev/null; then
+                FPLAY_DIPO=ok; FPLAY=ok
+            fi ;;
+    esac
+    log "status: fplay=$FPLAY gpm=$FPLAY_GPM dipo=$FPLAY_DIPO"
+}
 NAVI_PRI_FILE=/data/data/com.mnsoft.navi/files/jmk-navi-pri
 phone_reader_ok() {   # phone_reader_ok <apps a,b>: 0 = gated (see above), 1 = not (its log line names why)
     local a f
@@ -1162,6 +1195,8 @@ decide() {
     [ $phr -eq 0 ] && TOGGLE=ok
     navi_pri_cap "$apps" $phr
     slanes_cap "$apps"
+    cpscale_cap "$apps"
+    fplay_cap "$apps"
     [ "$DECIDE_REPAIR" = 1 ] && [ $rc -eq 0 ] && [ -z "$naw" ] && [ -z "$LP_WAITS" ] && stale_fixed   # 0.6.7 (review): only a real "not stale" ends the count; no answer (1: hud-ask timed out, a signal) keeps it, and a change that waits for the restart (12-25)
     # audit D-05: the apps are up, a library of ours is not: a firmware update that changed only that library is one too (the add-on stays active; without this the new firmware became the good one)
     if [ -n "$LIB_DOWN" ] && ! first_boot_after_install; then

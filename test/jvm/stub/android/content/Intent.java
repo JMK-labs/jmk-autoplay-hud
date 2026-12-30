@@ -12,4 +12,5 @@ public class Intent {
     public Bundle getExtras() { return b; }
     public Intent putExtras(Bundle x) { for (java.util.Map.Entry<String, Object> e : x.all().entrySet()) b.put(e.getKey(), e.getValue()); return this; }
     public String getStringExtra(String k) { Object o = b.get(k); return o instanceof String ? (String) o : null; }
+    public int getIntExtra(String k, int def) { Object o = b.get(k); return o instanceof Integer ? ((Integer) o).intValue() : def; }
 }

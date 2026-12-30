@@ -83,11 +83,17 @@ TOP_FILES = ('LICENSE', 'NOTICE.md', 'src/jmkhud/CodeSum.java',   # README.md no
              'src/tbt/bar/com/jmk/hud/PhoneGate.java',   # 0.7.1: the HUD switch's gate (6w)
              'src/tbt/bar/com/jmk/hud/AaReady.java',     # next batch: the reconnect guard (6z.1)
              'src/tbt/bar/com/jmk/hud/AaNavLive.java',   # GitHub #74: opt-in mNavLive promotion on pre-started AA nav (default OFF)
+             'src/tbt/bar/com/jmk/hud/GpmBtRereg.java',  # Issue #61 4b: idempotent BT HFP callback re-registration (default ON)
              'src/tbt/bar/com/jmk/hud/TurnWait.java', 'src/tbt/bar/com/jmk/hud/FrameWait.java',   # 0.8.5: the turn that waits for its metres (Android Auto), the frame that does (CarPlay) (6z.7)
              'src/tbt/bar/com/jmk/hud/EffectCheck.java', # porter redesign 4.9: report-only guidance effect telemetry (hud_effcheck)
+             'src/tbt/bar/com/jmk/hud/CpSplitW.java',    # next batch (6z.9): CarPlay wireless split-screen 1280 width fix (hud_cp_split_w)
+             'src/tbt/bar/com/jmk/hud/CpScale.java',     # 1.0.4 (6z.12): CarPlay smaller scaling lifecycle & auto-revert (hud_cp_scale)
+             'src/tbt/bar/com/jmk/hud/FirstPlay.java',   # 1.0.4 (2026-12-29): AA/CarPlay initial-connect auto-play suppression (hud_first_play)
+             'src/tbt/bar/com/jmk/hud/StarPopup.java',   # 1.0.4 (2026-12-29, Issue #82): skip ★-key GLOBAL_POPUP when AA/CarPlay active (hud_star_popup)
+             'src/cpscale/cpscale.S',                    # 1.0.4 (6z.12): clean-room Thumb-2 /info viewAreas + mm scaling hook
              'src/tbt/bar/com/jmk/hud/Alive.java',       # hud_ev: does the process of a record still live (6z.6)
              # 0.7.1 (external audit 12-17): the sources of the 0.7.1 classes the packs carry, so the zip has every source of what it ships
-             'src/tbt/bar/com/jmk/hud/NaviPri.java', 'src/tbt/bar/com/jmk/hud/StockLanes.java', 'src/tbt/bar/com/jmk/hud/StockHold.java', 'src/tbt/bar/com/jmk/hud/SlanesNext.java', 'src/tbt/bar/com/jmk/hud/LaneEngineV2.java', 'src/tbt/bar/com/jmk/hud/CpShadow.java', 'src/tbt/bar/com/jmk/hud/NaviTbtTrace.java', 'src/tbt/turns/com/jmk/hud/CpFields.java', 'src/tbt/navi_wire.py',
+             'src/tbt/bar/com/jmk/hud/NaviPri.java', 'src/tbt/bar/com/jmk/hud/StockLanes.java', 'src/tbt/bar/com/jmk/hud/StockHold.java', 'src/tbt/bar/com/jmk/hud/StockLaneDist.java', 'src/tbt/bar/com/jmk/hud/SlanesNext.java', 'src/tbt/bar/com/jmk/hud/LaneEngineV2.java', 'src/tbt/bar/com/jmk/hud/CpShadow.java', 'src/tbt/bar/com/jmk/hud/NaviTbtTrace.java', 'src/tbt/turns/com/jmk/hud/CpFields.java', 'src/tbt/navi_wire.py',
              'src/porter/build-pcheck.sh', 'src/porter/pfix.py', 'src/porter/pfix.sh', 'src/porter/pfix-family.py',
              'src/porter/check/com/jmk/hud/porter/PortCheck.java',
              'src/porter/stock/dipo-bridge/com/jmk/hud/Stock.java',
@@ -138,7 +144,7 @@ FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '1.0.3'    # 1.0.3 (2026-12-28): hotfix — regenerate stale ours.txt for HKMC_GPM (+AaNavLive*, +EffectCheck) and HKMC_DiPO.bridge (+EffectCheck); harden nport_gate / sync-nport / 8g gate-fail.
+LP_VERSION = '1.0.4'    # 1.0.4 (2026-12-29, set h57): #61 GPM BT re-registration (GpmBtRereg), #83 stock lane distance cadence (StockLaneDist), CarPlay split-width + display scale (CpSplitW, CpScale, carplay-core-scale.r2).
 LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(\.\d+)?$')   # 0.3.20: a test build may carry a fourth number (0.3.19.1); a release has three
 
@@ -320,6 +326,9 @@ def _class_list_entries(raw):
     return {l.strip() for l in raw.decode('utf-8').splitlines() if l.strip() and not l.strip().startswith('#')}
 
 
+OPT_CLASSES = frozenset({'Lcom/jmk/hud/FirstPlay;', 'Lcom/jmk/hud/StarPopup;'})
+
+
 def nport_gate(entries):
     """0.8.3 (PROCESS-FLOWS 6t "2c. nport", audit #4): nport-only HUD MUST carry tools/nport/nport, its pins and source, rules/PACKS, rules/INDEX,
     at least one .jnp and ours.txt for every pack listed in rules/PACKS, indexed rules/dex/*.dex when any JNP2 rule is present,
@@ -389,14 +398,28 @@ def nport_gate(entries):
         if ours_key not in entries or not entries[ours_key].strip():
             raise SystemExit('%s is missing or empty (odexcheck requires it)' % ours_key)
         ours_set = _class_list_entries(entries[ours_key])
+        has_c = any(n.rsplit('/', 1)[-1].startswith('c-') for n in pk_jnps)
+        ours_c_key = 'tools/nport/rules/%s/ours-c.txt' % pk
+        ours_c_set = None
+        if has_c:
+            if ours_c_key not in entries or not entries[ours_c_key].strip():
+                raise SystemExit('%s is missing or empty (required for c-*.jnp fallback rules)' % ours_c_key)
+            ours_c_set = _class_list_entries(entries[ours_c_key])
+            expected_c = ours_set - OPT_CLASSES
+            if ours_c_set != expected_c:
+                raise SystemExit('%s does not equal ours.txt - OPT_CLASSES (missing=%s, extra=%s)' % (
+                    ours_c_key, sorted(expected_c - ours_c_set)[:8], sorted(ours_c_set - expected_c)[:8]))
         for n in pk_jnps:
             rpk, added = jnp_added_classes(entries[n], dex_lookup, n)
             if rpk != pk:
                 raise SystemExit('%s declares pack %r, expected %r' % (n, rpk, pk))
-            if added != ours_set:
-                miss = sorted(added - ours_set)
-                extra = sorted(ours_set - added)
-                raise SystemExit('%s does not match %s added classes (missing=%s, extra=%s)' % (ours_key, n, miss[:8], extra[:8]))
+            base_name = n.rsplit('/', 1)[-1]
+            want_set = ours_c_set if base_name.startswith('c-') else ours_set
+            if added != want_set:
+                miss = sorted(added - want_set)
+                extra = sorted(want_set - added)
+                raise SystemExit('%s does not match %s added classes (missing=%s, extra=%s)' % (
+                    ours_c_key if base_name.startswith('c-') else ours_key, n, miss[:8], extra[:8]))
         unv_key = 'tools/nport/rules/%s/unverified.txt' % pk
         if unv_key in entries:
             unv_set = _class_list_entries(entries[unv_key])

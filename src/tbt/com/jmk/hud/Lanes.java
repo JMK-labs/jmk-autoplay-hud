@@ -250,8 +250,9 @@ public final class Lanes {
                 if (ko instanceof Number) kmh = ((Number) ko).intValue();
             } catch (Throwable ignored) {
             }
-            sh.getDeclaredMethod("onCarPlayFrame", byte[].class, String.class, int.class, int.class, int.class, int.class, int.class)
-                    .invoke(null, frame, app, Integer.valueOf(snap[1]), Integer.valueOf(snap[2]), Integer.valueOf(snap[3]), Integer.valueOf(snap[4]), Integer.valueOf(kmh));
+            int cpLaneM = RawLanes.lastDescMetres();
+            sh.getDeclaredMethod("onCarPlayFrame", byte[].class, String.class, int.class, int.class, int.class, int.class, int.class, int.class)
+                    .invoke(null, frame, app, Integer.valueOf(snap[1]), Integer.valueOf(snap[2]), Integer.valueOf(snap[3]), Integer.valueOf(snap[4]), Integer.valueOf(kmh), Integer.valueOf(cpLaneM));
         } catch (Throwable ignored) {
         }
     }

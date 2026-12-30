@@ -107,7 +107,7 @@ check "  files untouched" is_ours
 check "  reported as leftover-failed" rep leftover-failed
 
 # the shipped scripts keep to the car's tool shell (no printf, sed, awk, ...): the generic check of lp-gates-test covers the package; here the new function only
-bad=$(grep -nE '(^|[ |;(`$])(printf|sed|awk|head|tail|cut|tr|find|basename|busybox)( |$)' "$here/../package/scripts/lp-common.sh" | grep -vE '^[0-9]+:[[:space:]]*#' | head -3)
+bad=$(awk '{ sub(/#.*$/, ""); if ($0 ~ /(^|[ |;(`$])(printf|sed|awk|head|tail|cut|tr|find|basename|busybox)( |$)/) print NR ":" $0 }' "$here/../package/scripts/lp-common.sh" | head -3)
 check "lp-common.sh leftover_restore uses no command the head unit's tool shell lacks" test -z "$bad"; [ -z "$bad" ] || echo "$bad"
 cp "$WORK/hud-step.real" "$PK/tools/hud-step"
 echo "---- $PASS passed, $FAILN failed"

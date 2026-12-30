@@ -202,7 +202,14 @@ public final class Word {
         if (w == null) return null;
         int code = -1;
         for (int i = 0; i < w.cpType.length; i++) if (w.cpType[i] == type) { code = w.cpCode[i]; break; }
-        if (code < 0) return null;
+        if (code < 0) {
+            // 1.0.4: CarPlay sided exit (22/23) & highway change (52/53) -> direction word; keeps slot w unchanged & compatible with HUD 1.0.3
+            if (junction == 0 && w.words != null && w.words.length >= 2) {
+                if (type == 22 || type == 52) return w.words[0];
+                if (type == 23 || type == 53) return w.words[1];
+            }
+            return null;
+        }
         if (code < w.words.length) return w.words[code];
         if (junction != 0) return null;     // a roundabout is named by its own types
         boolean left = code == w.words.length;
@@ -214,8 +221,8 @@ public final class Word {
         return left ? w.words[2] : w.words[3];
     }
 
-    /** Android Auto: the word for NavigationNextTurnEvent event and side (1 left, 2 right); null: none (a turn with no side is none: nothing is guessed) */
-    static String aaWord(Vals.W w, int event, int side) {
+    /** Android Auto table-only lookup (preserves pre-230401 TurnWait identity in joinRaw). */
+    private static String aaWordTable(Vals.W w, int event, int side) {
         if (w == null) return null;
         boolean l = side == 1, r = side == 2;
         if (!l && !r) return null;
@@ -225,12 +232,300 @@ public final class Word {
         return w.words[(code == 0 ? 0 : 2) + (l ? 0 : 1)];
     }
 
-    /** the word and the name in one line; the name alone when it would not fit the slot's longest line */
-    static String join(Vals.W w, String word, String name) {
+    /** Android Auto: the word for NavigationNextTurnEvent event and side (1 left, 2 right); null: none (a turn with no side is none: nothing is guessed) */
+    static String aaWord(Vals.W w, int event, int side) {
+        String s = aaWordTable(w, event, side);
+        if (s != null || w == null) return s;
+        boolean l = side == 1, r = side == 2;
+        if (!l && !r) return null;
+        // 1.0.4: sided ramp/fork (ON_RAMP=7, OFF_RAMP=8, FORK=9) -> direction word; keeps slot w unchanged & compatible with HUD 1.0.3
+        if ((event == Turns.AA_ON_RAMP || event == Turns.AA_OFF_RAMP || event == Turns.AA_FORK) && w.words != null && w.words.length >= 2) {
+            return w.words[l ? 0 : 1];
+        }
+        return null;
+    }
+
+    private static final String[] LEFT_PHRASES = {
+        "좌회전", "좌측 방향", "왼쪽 방향", "좌측으로", "왼쪽으로", "왼쪽", "좌측"
+    };
+    private static final String[] RIGHT_PHRASES = {
+        "우회전", "우측 방향", "오른쪽 방향", "우측으로", "오른쪽으로", "오른쪽", "우측"
+    };
+    private static final String[] UNDER_PHRASES = { "지하차도 진입", "지하차도로 진입", "지하도로 진입" };
+    private static final String[] OVER_PHRASES = { "고가차도 진입", "고가차도로 진입", "고가도로 진입", "고가 진입" };
+
+    private static boolean isWordChar(char c) {
+        return (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3130 && c <= 0x318F)
+                || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    }
+
+    /**
+     * Right boundary check for Korean navigation phrasing:
+     *  - end of string or non-word char (space / punctuation)
+     *  - polite verb/copula suffixes: 하세요 / 하십시오 / 합니다 / 하여 / 해서 / 입니다
+     *  - standalone trailing particles/postpositions followed by end or non-word char: 후 / 시
+     * Compound place names ("좌회전삼거리", "우회전교차로", "진입로", "우측교") return false.
+     */
+    private static boolean isRightBoundary(String name, int pos) {
+        int nLen = name.length();
+        if (pos >= nLen || !isWordChar(name.charAt(pos))) return true;
+        if (name.startsWith("하세요", pos) || name.startsWith("하십시오", pos) || name.startsWith("합니다", pos)
+                || name.startsWith("하여", pos) || name.startsWith("해서", pos) || name.startsWith("입니다", pos)) {
+            return true;
+        }
+        char c = name.charAt(pos);
+        if ((c == '후' || c == '시') && (pos + 1 >= nLen || !isWordChar(name.charAt(pos + 1)))) return true;
+        return false;
+    }
+
+    /** Match {@code phrase} starting at exact index {@code start} in {@code name} (spaces match 0+ whitespace), ending at {@link #isRightBoundary}. */
+    private static boolean matchAt(String name, int start, String phrase) {
+        int nLen = name.length(), pLen = phrase.length();
+        int ni = start, pi = 0;
+        while (pi < pLen) {
+            char pc = phrase.charAt(pi);
+            if (pc == ' ') {
+                while (ni < nLen && Character.isWhitespace(name.charAt(ni))) ni++;
+                pi++;
+            } else {
+                if (ni >= nLen || name.charAt(ni) != pc) return false;
+                ni++;
+                pi++;
+            }
+        }
+        return isRightBoundary(name, ni);
+    }
+
+    /** True iff {@code name} (after any leading whitespace) begins with {@code phrase} at a valid right boundary. */
+    private static boolean startsWithPhrase(String name, String phrase) {
+        if (name == null || phrase == null || phrase.length() == 0) return false;
+        int i = 0, nLen = name.length();
+        while (i < nLen && Character.isWhitespace(name.charAt(i))) i++;
+        return i < nLen && name.charAt(i) == phrase.charAt(0) && matchAt(name, i, phrase);
+    }
+
+    private static boolean startsWithAnyPhrase(String name, String[] phrases) {
+        for (int i = 0; i < phrases.length; i++) {
+            if (startsWithPhrase(name, phrases[i])) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Word-boundary phrase matcher (no regex, zero allocations): spaces in {@code phrase} match 0 or more
+     * whitespace characters in {@code name} (so "우측 방향" matches both "우측 방향" and "우측방향").
+     * When {@code allowLeftAttached} is false, left edge must be a non-word boundary and right edge must pass
+     * {@link #isRightBoundary}, so place names ("좌회전삼거리", "우측교", "신좌측로", "진입로") never falsely match,
+     * while Korean phrasing ("우회전하세요", "우회전입니다", "우회전후 강남", "침산지하차도 진입하세요") does.
+     */
+    private static boolean hasPhrase(String name, String phrase, boolean allowLeftAttached) {
+        if (name == null || phrase == null || phrase.length() == 0) return false;
+        int nLen = name.length();
+        char first = phrase.charAt(0);
+        for (int i = 0; i < nLen; i++) {
+            if (name.charAt(i) != first) continue;
+            if (!allowLeftAttached && i > 0 && isWordChar(name.charAt(i - 1))) continue;
+            if (matchAt(name, i, phrase)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasAnyPhrase(String name, String[] phrases, boolean allowLeftAttached) {
+        for (int i = 0; i < phrases.length; i++) {
+            if (hasPhrase(name, phrases[i], allowLeftAttached)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 1.0.4 (154847 #2 + 160234 + 171315): true iff {@code name} already expresses the same direction/entry as {@code word}:
+     *  - If {@code name} STARTS with a same-side direction word (e.g. "우회전 후 좌회전", "우회전하세요", "우회전입니다", "우회전후 강남"),
+     *    it is ALWAYS treated as duplicate even if an opposite-side word follows later.
+     *  - Otherwise (same-side phrase appears later in {@code name}), opposite-side words suppress dedup so we never drop an immediate turn word.
+     *  - Compound place names ("좌회전삼거리", "우측교", "진입로") are never treated as duplicate.
+     * Pure display-string helper used ONLY for final display text; NEVER touches facility/turn icons or turn identity.
+     */
+    static boolean dupWord(Vals.W w, String word, String name) {
+        if (word == null || name == null || name.length() == 0) return false;
+        if (UNDER_ENTRY.equals(word)) return hasAnyPhrase(name, UNDER_PHRASES, true);
+        if (OVER_ENTRY.equals(word)) return hasAnyPhrase(name, OVER_PHRASES, true);
+        int side = 0;   // -1 left, +1 right
+        if (w != null && w.words != null && w.words.length >= 4) {
+            if (word.equals(w.words[0]) || word.equals(w.words[2])) side = -1;
+            else if (word.equals(w.words[1]) || word.equals(w.words[3])) side = 1;
+        }
+        if (side == 0) {
+            if (hasAnyPhrase(word, LEFT_PHRASES, false)) side = -1;
+            else if (hasAnyPhrase(word, RIGHT_PHRASES, false)) side = 1;
+        }
+        if (side < 0) {
+            if (startsWithPhrase(name, word)
+                    || (w != null && w.words != null && w.words.length >= 4
+                        && (startsWithPhrase(name, w.words[0]) || startsWithPhrase(name, w.words[2])))
+                    || startsWithAnyPhrase(name, LEFT_PHRASES)) {
+                return true;
+            }
+            boolean opp = hasAnyPhrase(name, RIGHT_PHRASES, false)
+                    || (w != null && w.words != null && w.words.length >= 4
+                        && (hasPhrase(name, w.words[1], false) || hasPhrase(name, w.words[3], false)));
+            if (opp) return false;
+            return hasPhrase(name, word, false)
+                    || (w != null && w.words != null && w.words.length >= 4
+                        && (hasPhrase(name, w.words[0], false) || hasPhrase(name, w.words[2], false)))
+                    || hasAnyPhrase(name, LEFT_PHRASES, false);
+        }
+        if (side > 0) {
+            if (startsWithPhrase(name, word)
+                    || (w != null && w.words != null && w.words.length >= 4
+                        && (startsWithPhrase(name, w.words[1]) || startsWithPhrase(name, w.words[3])))
+                    || startsWithAnyPhrase(name, RIGHT_PHRASES)) {
+                return true;
+            }
+            boolean opp = hasAnyPhrase(name, LEFT_PHRASES, false)
+                    || (w != null && w.words != null && w.words.length >= 4
+                        && (hasPhrase(name, w.words[0], false) || hasPhrase(name, w.words[2], false)));
+            if (opp) return false;
+            return hasPhrase(name, word, false)
+                    || (w != null && w.words != null && w.words.length >= 4
+                        && (hasPhrase(name, w.words[1], false) || hasPhrase(name, w.words[3], false)))
+                    || hasAnyPhrase(name, RIGHT_PHRASES, false);
+        }
+        return hasPhrase(name, word, false);
+    }
+
+    /** Pre-dedup join (171315 #1): exact same identity string as before dedup so TurnWait / Out.otherName never merge distinct turns. */
+    static String joinRaw(Vals.W w, String word, String name) {
         if (word == null || w == null) return name;
         if (name == null || name.length() == 0) return word;
         String s = word + " " + name;
-        return s.length() <= Math.min(w.max, Out.HUD_CHARS) ? s : name;   // 0.3.21: one rule for the cluster and the HUD (the HUD list frame's own limit)
+        return s.length() <= Math.min(w.max, Out.HUD_CHARS) ? s : name;
+    }
+
+    /**
+     * 1.0.4: true when appending trailing " 방향" after {@code name}
+     * would be redundant or awkward (name already contains 방향/방면, or ends with 진입/진출/출구/옆길/측도/합류).
+     */
+    private static boolean suppressDirSuffix(String name) {
+        if (name.indexOf("방향") >= 0 || name.indexOf("방면") >= 0) return true;
+        String t = name.trim();
+        return t.endsWith("진입") || t.endsWith("진출") || t.endsWith("출구")
+                || t.endsWith("옆길") || t.endsWith("측도") || t.endsWith("합류");
+    }
+
+    /**
+     * the word and the name in one line; the name alone when it already expresses the same direction/entry or would not fit the slot's longest line.
+     * 1.0.4: for direction words ending in " 방향" (w.words[0]/w.words[1]), formats as "<side> <name> 방향"
+     * (e.g. "우측 강남대로 방향"), keeping "<side> <name>" when name already has 방향/방면 or ends with 진입/진출/출구/옆길/측도/합류,
+     * keeping "<word> <name>" when name contains an opposite-side word, and dropping trailing " 방향" before falling back to name on length overflow.
+     * Display text ONLY; never touches joinRaw identity or Vals.W slot values.
+     */
+    static String join(Vals.W w, String word, String name) {
+        if (word == null || w == null) return name;
+        if (name == null || name.length() == 0) return word;
+        if (dupWord(w, word, name)) return name;
+        int lim = Math.min(w.max, Out.HUD_CHARS);
+        if (w.words != null && w.words.length >= 4
+                && (word.equals(w.words[0]) || word.equals(w.words[1]))
+                && word.endsWith(" 방향")) {
+            boolean isLeftDir = word.equals(w.words[0]);
+            boolean opp = isLeftDir
+                    ? (hasAnyPhrase(name, RIGHT_PHRASES, false) || hasPhrase(name, w.words[1], false) || hasPhrase(name, w.words[3], false))
+                    : (hasAnyPhrase(name, LEFT_PHRASES, false) || hasPhrase(name, w.words[0], false) || hasPhrase(name, w.words[2], false));
+            if (opp) {
+                String s = word + " " + name;
+                return s.length() <= lim ? s : name;
+            }
+            String side = word.substring(0, word.length() - 3);
+            if (suppressDirSuffix(name)) {
+                String s = side + " " + name;
+                return s.length() <= lim ? s : name;
+            }
+            String withDir = side + " " + name + " 방향";
+            if (withDir.length() <= lim) return withDir;
+            String noDir = side + " " + name;
+            return noDir.length() <= lim ? noDir : name;
+        }
+        String s = word + " " + name;
+        return s.length() <= lim ? s : name;
+    }
+
+    /**
+     * 1.0.4: true direction for facility entry wording ONLY (NEVER derived from Facility.icon, which defaults unknown to 88/91).
+     * CarPlay: type 1/13/49 or angle<0 -> left(-1); type 2/14/50 or angle>0 -> right(+1); else unknown(0).
+     */
+    static int cpFacilityDir(int type, int exit, boolean known) {
+        boolean l = type == 1 || type == 13 || type == 49 || (known && exit < 0);
+        boolean r = type == 2 || type == 14 || type == 50 || (known && exit > 0);
+        return l == r ? 0 : (l ? -1 : 1);
+    }
+
+    /** Android Auto: side 1 -> left(-1), side 2 -> right(+1), else unknown(0). */
+    static int aaFacilityDir(int side) {
+        return side == Turns.LEFT ? -1 : side == Turns.RIGHT ? 1 : 0;
+    }
+
+    private static boolean hasAnyDirWord(Vals.W w, String name) {
+        if (name == null || name.length() == 0) return false;
+        if (hasAnyPhrase(name, LEFT_PHRASES, false) || hasAnyPhrase(name, RIGHT_PHRASES, false)) return true;
+        if (w != null && w.words != null && w.words.length >= 4) {
+            for (int i = 0; i < 4; i++) {
+                if (hasPhrase(name, w.words[i], false)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean endsWithFacilityWord(String name, int kind) {
+        if (name == null) return false;
+        String t = name.trim();
+        if (kind == 1) return t.endsWith("지하차도") || t.endsWith("지하도로");
+        if (kind == 2) return t.endsWith("고가차도") || t.endsWith("고가도로");
+        return false;
+    }
+
+    private static boolean hasFacilityWord(String name, int kind) {
+        if (name == null) return false;
+        if (kind == 1) return name.indexOf("지하차도") >= 0 || name.indexOf("지하도로") >= 0;
+        if (kind == 2) return name.indexOf("고가차도") >= 0 || name.indexOf("고가도로") >= 0;
+        return false;
+    }
+
+    /**
+     * 1.0.4: display-only formatting for overpass/underpass entry (Facility form == 1):
+     * - name empty -> "[좌측/우측 ]고가차도 진입"
+     * - already has entry phrase (e.g. "○○고가차도 진입") -> "[좌측/우측 ]<name>" (skipped if name already has same/opposite dir word)
+     * - name ends with facility word (e.g. "○○고가차도") -> "[좌측/우측 ]<name> 진입"
+     * - name already contains that kind's facility word mid-string (e.g. "○○고가차도, 북대구IC", "○○고가도로 방면", "고가차도 진입로") -> "[좌측/우측 ]<name>" (no duplicate facility prefix)
+     * - otherwise (no facility word in name, e.g. "침산교") -> "[좌측/우측 ]고가차도 진입 <name>"
+     * Length limit: drop direction word first, then fall back to raw name; never truncate name.
+     * NEVER affects Facility icons, joinRaw turn identity, lanes, or counters.
+     */
+    static String joinFacilityEntry(Vals.W w, int kind, int dir, String name) {
+        if (w == null || (kind != 1 && kind != 2)) return name;
+        String entry = kind == 1 ? UNDER_ENTRY : OVER_ENTRY;
+        int max = Math.min(w.max, Out.HUD_CHARS);
+        String dirWord = dir < 0 ? "좌측" : dir > 0 ? "우측" : "";
+        String t = name == null ? "" : name.trim();
+        if (t.length() == 0) {
+            String withDir = dirWord.length() > 0 ? (dirWord + " " + entry) : entry;
+            if (withDir.length() <= max) return withDir;
+            return entry.length() <= max ? entry : (name == null ? "" : name);
+        }
+        if (dirWord.length() > 0 && hasAnyDirWord(w, name)) dirWord = "";
+        String noDir;
+        if (dupWord(w, entry, name)) {
+            noDir = name;
+        } else if (endsWithFacilityWord(name, kind)) {
+            noDir = t + " 진입";
+        } else if (hasFacilityWord(name, kind)) {
+            noDir = name;
+        } else {
+            noDir = entry + " " + name;
+        }
+        String withDir = dirWord.length() > 0 ? (dirWord + " " + noDir) : noDir;
+        if (withDir.length() <= max) return withDir;
+        if (noDir.length() <= max) return noDir;
+        return name;
     }
 
     private static String slug(Vals.W w, String s) {
@@ -282,9 +577,18 @@ public final class Word {
             }
             Vals.W wv = Vals.w();
             if (wv == null) return name;      // no tables from the local JMK service: no word (the facility picture above is not tied to it)
-            String w = fi != 0 && info[1] == 1 ? (info[0] == 1 ? UNDER_ENTRY : OVER_ENTRY) : cpWord(wv, f[0], f[2], f[3], f[4] != 0);
-            String out = join(wv, w, name);
-            String line = "Word: proj=cp type=" + f[0] + " angle=" + (f[4] != 0 ? String.valueOf(f[3]) : "none") + " word=" + slug(wv, w) + (fi != 0 ? " fac=" + fi : "") + (out == name && w != null ? " fit=no" : "");
+            boolean facEntry = fi != 0 && info[1] == 1;
+            String w = facEntry ? (info[0] == 1 ? UNDER_ENTRY : OVER_ENTRY) : cpWord(wv, f[0], f[2], f[3], f[4] != 0);
+            boolean dup;
+            String out;
+            if (facEntry) {
+                out = joinFacilityEntry(wv, info[0], cpFacilityDir(f[0], f[3], f[4] != 0), name);
+                dup = out.equals(name) && dupWord(wv, w, name);
+            } else {
+                dup = w != null && dupWord(wv, w, name);
+                out = dup ? name : join(wv, w, name);
+            }
+            String line = "Word: proj=cp type=" + f[0] + " angle=" + (f[4] != 0 ? String.valueOf(f[3]) : "none") + " word=" + slug(wv, w) + (fi != 0 ? " fac=" + fi : "") + (dup ? " dup=yes" : (out == name && w != null ? " fit=no" : ""));
             if (!line.equals(lastLine)) {
                 lastLine = line;
                 log(line);
@@ -299,28 +603,40 @@ public final class Word {
     /** HKMC_GPM build: the road name of the cluster interface, with the manager's own event and side of this step. */
     public static String aa(int event, int side, String name) {
         aaRaw = name;   // 0.7.1 (hud_aafac): the raw name of this step, read by aaFacilityIcon when the far picture of the same message is chosen (no effect with the switch off)
-        return Out.clTextAa(name, aa0(event, side, name, shortName(name, "aa")));   // 0.3.21: as cp; 0.7.1: shortName
+        String[] pair = aa0(event, side, name, shortName(name, "aa"));
+        return Out.clTextAa(name, pair[0], pair[1]);   // 0.3.21: as cp; 0.7.1: shortName; 1.0.4 (171315 #1): pair[0]=display(dedup), pair[1]=pre-dedup identity
     }
 
-    /** raw = the name as the phone sent it (the facility rule reads it, as on CarPlay), name = the text to show */
-    private static String aa0(int event, int side, String raw, String name) {
+    /** raw = the name as the phone sent it (the facility rule reads it, as on CarPlay), name = the text to show. Returns {displayText, preDedupIdentity}. */
+    private static String[] aa0(int event, int side, String raw, String name) {
         try {
-            if (!on()) return name;
+            if (!on()) return new String[]{name, name};
             Vals.W wv = Vals.w();
-            if (wv == null) return name;
+            if (wv == null) return new String[]{name, name};
             int[] info = new int[2];
             int fi = aafacOn() ? aaFacility(event, side, raw, info) : 0;   // 0.7.1: off (the default) -> 0, the words as before
-            String w = fi != 0 && info[1] == 1 ? (info[0] == 1 ? UNDER_ENTRY : OVER_ENTRY) : aaWord(wv, event, side);
-            String out = join(wv, w, name);
-            String line = "Word: proj=aa event=" + event + " side=" + side + " word=" + slug(wv, w) + (fi != 0 ? " fac=" + fi : "") + (out == name && w != null ? " fit=no" : "");
+            boolean facEntry = fi != 0 && info[1] == 1;
+            String baseW = facEntry ? (info[0] == 1 ? UNDER_ENTRY : OVER_ENTRY) : aaWordTable(wv, event, side);
+            String w = facEntry ? (info[0] == 1 ? UNDER_ENTRY : OVER_ENTRY) : aaWord(wv, event, side);
+            String idOut = joinRaw(wv, baseW, name);
+            boolean dup;
+            String out;
+            if (facEntry) {
+                out = joinFacilityEntry(wv, info[0], aaFacilityDir(side), name);
+                dup = out.equals(name) && dupWord(wv, w, name);
+            } else {
+                dup = w != null && dupWord(wv, w, name);
+                out = dup ? name : join(wv, w, name);
+            }
+            String line = "Word: proj=aa event=" + event + " side=" + side + " word=" + slug(wv, w) + (fi != 0 ? " fac=" + fi : "") + (dup ? " dup=yes" : (out == name && w != null ? " fit=no" : ""));
             if (!line.equals(lastLine)) {
                 lastLine = line;
                 log(line);
             }
-            return out;
+            return new String[]{out, idOut};
         } catch (Throwable t) {
             Trig.err("word-aa", t);
-            return name;
+            return new String[]{name, name};
         }
     }
 

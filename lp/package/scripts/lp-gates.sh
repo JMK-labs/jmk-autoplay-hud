@@ -41,8 +41,8 @@ gate_autoplay_present() {
 }
 
 # Another phone-projection package: EXACT ids only, the same list as Wireless AutoPlay's LivePatch line (LP_CONFLICTS; no refusal by the look of a name).
-# NEMESIS's own projection.carplay-aa / projection.turn-by-turn / projection.wifi-recovery (the split of enhanced.projection 3.x) are not named: a second owner of a file is NEMESIS's refusal.
-CONFLICT_IDS=" danpung enhanced.projection wireless.carplay.aa wireless.projection korea.projection hmgapi.wireless-carplay-aa wireless.cp.aa.neev.kor "
+# Includes official projection.carplay-aa / projection.turn-by-turn.
+CONFLICT_IDS=" danpung enhanced.projection wireless.carplay.aa wireless.projection korea.projection hmgapi.wireless-carplay-aa wireless.cp.aa.neev.kor projection.carplay-aa projection.turn-by-turn "
 gate_other_projection() {
     local d id
     for d in "$R"/data/nemesis/apps/* "$R"/data/nemesis/packages/*; do

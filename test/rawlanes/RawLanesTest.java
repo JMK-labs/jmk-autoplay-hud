@@ -59,7 +59,7 @@ public final class RawLanesTest {
 
     static boolean arr(int[] a, int... e) { return java.util.Arrays.equals(a, e); }
 
-    public static void main(String[] x) {
+    public static void main(String[] x) throws Exception {
         RawLanes.ownPropTest = "1";   // hud_cplanes: the older tests are what 0 (0.8.4) must still do; CpLaneLifeTest has the shipped state
         // one lane: straight, good, highlight on straight (the spec's fields in order)
         int n = run(msg(0, 0xb, tlv(0, 0, 7), 1, 0xb, tlv(1, 0, 1), 2, 0xb, lane(0, 1, new int[] { 0 }, 0), 3, 0xb, "Use the left lane".getBytes()));
@@ -146,6 +146,22 @@ public final class RawLanesTest {
         Iap2NotiMsg.boom = false;
         check("an accessor that throws: -1 with the exception class, no exception out, counted as bad / exc", rb == -1 && log.contains("error java.lang.IllegalStateException") && log.contains("why=exc"));
         check("out of range accessors are safe", RawLanes.status(-1) == -1 && RawLanes.angles(99) == null && RawLanes.hl(8) == null);
+        // 1.0.4: 0x5204 param 3 (Description) numeric distance parser (never logs description text)
+        check("parseDescMetres: 200 m", RawLanes.parseDescMetres("200 m\0".getBytes("UTF-8")) == 200);
+        check("parseDescMetres: 300m", RawLanes.parseDescMetres("강남역 방면 300m".getBytes("UTF-8")) == 300);
+        check("parseDescMetres: 350미터", RawLanes.parseDescMetres("앞 350미터".getBytes("UTF-8")) == 350);
+        check("parseDescMetres: 0.5 km", RawLanes.parseDescMetres("0.5 km".getBytes("UTF-8")) == 500);
+        check("parseDescMetres: 1.25킬로미터", RawLanes.parseDescMetres("1.25 킬로미터".getBytes("UTF-8")) == 1250);
+        check("parseDescMetres: reject negative / attached letter / mph / no dist",
+                RawLanes.parseDescMetres("-200m".getBytes("UTF-8")) == -1
+                        && RawLanes.parseDescMetres("A200m".getBytes("UTF-8")) == -1
+                        && RawLanes.parseDescMetres("200mph".getBytes("UTF-8")) == -1
+                        && RawLanes.parseDescMetres("좌회전 차로".getBytes("UTF-8")) == -1
+                        && RawLanes.parseDescMetres(null) == -1);
+        n = run(msg(2, 0xb, ok, 3, 0xa, "우회전 250 m\0".getBytes("UTF-8")));
+        check("decode param 3 sets lastDescMetres without logging text", n == 1 && RawLanes.lastDescMetres() == 250 && !log.contains("우회전"));
+        n = run(msg(2, 0xb, ok));
+        check("decode without param 3 resets lastDescMetres to -1", n == 1 && RawLanes.lastDescMetres() == -1);
         System.out.println(fails == 0 ? "rawlanes: passed" : "rawlanes: FAILED");
         System.exit(fails == 0 ? 0 : 1);
     }

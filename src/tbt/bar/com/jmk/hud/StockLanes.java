@@ -278,6 +278,7 @@ public final class StockLanes {
                 on = "1".equals(env.getProp(PROP_ON));
                 if (on) {
                     LaneEngineV2.switches(env.getProp(PROP_PAINT_OFF), env.getProp(PROP_AGAIN_OFF), env.getProp(LaneEngineV2.PROP_AGAIN_CFG));
+                    LaneEngineV2.rslip(env.getProp(LaneEngineV2.PROP_RSLIP_OFF), env.getProp(LaneEngineV2.PROP_RSLIP_M));
                     LaneEngineV2.ext(env.getProp(LaneEngineV2.PROP_EXT));
                     rec = "1".equals(env.getProp(PROP_REC));
                     nearM = near(env.getProp(PROP_NEAR), NEAR_DEFAULT);
@@ -290,6 +291,10 @@ public final class StockLanes {
                     dKmM = near(env.getProp(PROP_DKM), DKM_DEFAULT);
                     StockHold.config(env.getProp(StockHold.PROP));
                     StockHold.configExt(env.getProp(StockHold.PROP_CFG));
+                    StockHold.configTurn(env.getProp(StockHold.PROP_TURN_OFF));
+                    StockHold.configTurnCfg(env.getProp(StockHold.PROP_TURN_CFG));
+                    StockLaneDist.config(env.getProp(StockLaneDist.PROP_OFF));
+                    StockLaneDist.configCfg(env.getProp(StockLaneDist.PROP_CFG));
                     v2On = "1".equals(env.getProp(LaneEngineV2.PROP_ON));
                     v2Grey = v2On && "1".equals(env.getProp(LaneEngineV2.PROP_GREY));
                     v2Cfg = v2On ? LaneEngineV2.Config.parse(env.getProp(LaneEngineV2.PROP_CFG)) : LaneEngineV2.Config.DEFAULT;
@@ -318,9 +323,13 @@ public final class StockLanes {
     public static void remain(int type, int[] v) {
         if (type != T_REMAIN) return;
         try {
-            boolean active = (on() && rec && !distOff) || CpShadow.isOn();
-            if (!active) return;
-            remainAt(v, env.nowMs());
+            long now = env.nowMs();
+            if ((on() && rec && !distOff) || CpShadow.isOn()) {
+                remainAt(v, now);
+            }
+            if (on() && StockLaneDist.on()) {
+                StockLaneDist.onStockRemain(StockHold.lastClusterObj(), stockMetres(v), now, StockHold.currentSlot());
+            }
         } catch (Throwable t) {
             // nothing
         }
@@ -408,6 +417,7 @@ public final class StockLanes {
         try {
             byte[] f = KEPT.get();
             KEPT.set(null);
+            if (env.role() == MainOwner.ROLE_CP) StockLaneDist.onTheirs();
             if (busy || (StockHold.enabled() && (on || shown) && env.role() != MainOwner.ROLE_CP)) {   // 6y.7, hud_slhold 0;0 = never
                 try {
                     return StockHold.gate(cluster, gated, proj, on, f);
@@ -415,7 +425,20 @@ public final class StockLanes {
                     StockHold.fail(t);
                 }
             }
-            return answer(on, sh, gated, proj, f);
+            byte[] r = answer(on, sh, gated, proj, f);
+            if (on && !sh && gated == null && proj && f != null && isLaneFrame(f) && StockLaneDist.on()) {
+                if (r != null && (r[1] & 0xff) > 0) {
+                    Hint h = env.phone();
+                    long nowMs = env.nowMs();
+                    int dm = rec && !distOff ? distAt(nowMs, new StringBuilder()) : StockLaneDist.latestStockM(nowMs);
+                    long dAtMs = rec && !distOff ? sectionSaid() : StockLaneDist.latestStockAt();
+                    boolean early = lastEarly();
+                    StockLaneDist.onPicture(cluster, f, h != null ? h.bd : -1, dm, dAtMs, isSameJunction(h, dm, early), early, nowMs);
+                } else if (r != null && (r[1] & 0xff) == 0) {
+                    StockLaneDist.onClear(cluster, StockHold.OURS);
+                }
+            }
+            return r;
         } catch (Throwable t) {
             return gated;
         }
@@ -517,7 +540,7 @@ public final class StockLanes {
                 r = new Rec(0, 0, 0, rec ? "again-dist-gap" : "off");
                 paint(w, n, r);
             } else if (v2On) {
-                int kmh = env instanceof AndroidEnv ? ((AndroidEnv) env).curKmh() : parseKmh(env.getProp(KEY_CUR));
+                int kmh = curKmh();
                 LaneEngineV2.Out o2 = V2_LIVE.eval(w, n, cm, nf, gap, h.bd, kmh, dm, env.nowMs(), v2Cfg, cameM < 0 ? h.bd : cameM);
                 r = o2.rec;
                 LaneEngineV2.paintV2(w, n, r, o2.elimMask, v2Grey);
@@ -526,6 +549,7 @@ public final class StockLanes {
                 paint(w, n, r);
             }
             EARLY.set(isEarly(r.why));
+            SLIP.set(isRslip(r.why));
             RANK.set(rank(r));
             markShown();
             lastBlock = null;
@@ -946,13 +970,27 @@ public final class StockLanes {
 
     /** the picture last made was coloured (or left white) as one of a junction before the phone's turn: StockHold never keeps such advice up at the turn */
     private static final ThreadLocal<Boolean> EARLY = new ThreadLocal<Boolean>();   // per thread: the two hunks may be in here at once
+    private static final ThreadLocal<Boolean> SLIP = new ThreadLocal<Boolean>();   // 1.0.4 (182223): right-turn slip lane matched behind phone turn
 
     static boolean isEarly(String why) {
         for (String w : new String[] { "far-straight", "dist-straight", "dist-gap", "ttc-far", "ttc-before", "ttc-gap" }) if (why.contains(w)) return true;
         return false;
     }
 
+    static boolean isRslip(String why) { return why != null && why.contains("/rslip"); }
+
     static boolean lastEarly() { return Boolean.TRUE.equals(EARLY.get()); }
+    static boolean lastSlip() { return Boolean.TRUE.equals(SLIP.get()); }
+
+    /** True when the phone's current maneuver requires a left or U-turn side (opposite of a right-turn slip lane; 212327 #2). */
+    static boolean isOppositeLeft(Hint h) {
+        if (h == null) return false;
+        int[] cu = matched(env.cur(), h.bt);
+        if (cu == null) return false;
+        int ev = cu[0], sd = cu[1];
+        if (ev == EV_UTURN) return true;
+        return sd == LEFT && (ev == EV_SLIGHT || ev == EV_TURN || ev == EV_SHARP || ev == EV_OFF_RAMP || ev == EV_FORK);
+    }
 
     /** What an answer says, in the one order a picture that is up may go through: the straight lane on the way to the turn, nothing, the turn's own lanes. Never back: at most two changes a picture. */
     static final int R_BEFORE = 0, R_WHITE = 1, R_TURN = 2;
@@ -973,6 +1011,11 @@ public final class StockLanes {
     /** StockHold: a picture of ours that is up is judged again on the way to the turn (hud_slagain) */
     static boolean looksAgain() { return paintsAgain() && LaneEngineV2.nearer; }
 
+    /** StockHold / V2: current vehicle speed in km/h (-1 if unknown). */
+    static int curKmh() {
+        return env instanceof AndroidEnv ? ((AndroidEnv) env).curKmh() : parseKmh(env.getProp(KEY_CUR));
+    }
+
     /** StockHold: the rank {@link #frame} would give this stock frame now; nothing is painted, kept or logged */
     static int rankNow(byte[] f, Hint h, int section, int cameM) {
         int n = f[1] & 0xff;
@@ -981,9 +1024,21 @@ public final class StockLanes {
         long[] nf = fresh(env.next());
         int gap = gap(cu, nf, h.bd);
         byte[] w = white(f);
-        if (!v2On) return rank(rule(w, n, cm, nf, gap, h.bd, nearM, nearXM, farM, farXM, section, dSameM, dPassM, dKmM));
-        int kmh = env instanceof AndroidEnv ? ((AndroidEnv) env).curKmh() : parseKmh(env.getProp(KEY_CUR));
-        return rank(LaneEngineV2.evalOnce(w, n, cm, nf, gap, h.bd, kmh, section, v2Cfg, cameM).rec);
+        if (!v2On) {
+            SLIP.set(Boolean.FALSE);
+            return rank(rule(w, n, cm, nf, gap, h.bd, nearM, nearXM, farM, farXM, section, dSameM, dPassM, dKmM));
+        }
+        int kmh = curKmh();
+        LaneEngineV2.Out o2 = LaneEngineV2.evalOnce(w, n, cm, nf, gap, h.bd, kmh, section, v2Cfg, cameM);
+        SLIP.set(isRslip(o2.rec.why));
+        return rank(o2.rec);
+    }
+
+    /** StockLaneDist: whether this lane picture is at the same junction as the phone's turn (Case 2a). Requires stock 0x17e6 (dm >= 0): never fabricates a distance when 0x17e6 is unknown. */
+    static boolean isSameJunction(Hint h, int dm, boolean early) {
+        if (h == null || h.bd < 0 || dm < 0) return false;
+        int sameLim = dSameM + ((h.bd >= KM || dm >= KM) ? dKmM : 0);
+        return Math.abs(h.bd - dm) <= sameLim;
     }
 
     /** StockHold: the stock's own metres to its lane section now, -1 unknown (no recommendation, sldist off, none within 2 s, a rise) */
@@ -1043,8 +1098,12 @@ public final class StockLanes {
         v2Grey = false;
         v2Cfg = LaneEngineV2.Config.DEFAULT;
         LaneEngineV2.switches("", "", "");
+        LaneEngineV2.rslip("", "");
         LaneEngineV2.ext("");
+        SLIP.set(null);
         StockHold.configExt("");
+        StockHold.configTurnCfg("");
+        StockLaneDist.configCfg("");
         V2_LIVE.reset();
         nearM = NEAR_DEFAULT;
         nearXM = NEARX_DEFAULT;
@@ -1067,6 +1126,7 @@ public final class StockLanes {
         logWindow = Long.MIN_VALUE;
         passed = 0;
         StockHold.reset(null);
+        StockLaneDist.reset(null);
         KEPT.set(null);
     }
 }

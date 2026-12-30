@@ -23,7 +23,7 @@ check "every patch file of tools/p is named by 12 hex of its own sha256" bash -c
 check "tools/legacy-table is the frozen one (53 lines, pinned sha256, no V040 line)" bash -c "[ \$(grep -vc '^#' '$U/tools/legacy-table') = 53 ] && [ \$(shasum -a 256 '$U/tools/legacy-table' | cut -d' ' -f1) = e34306c8d97d879d6d597f6d1f9f13bc6c129caf29b05e0cc162b528e020aa7e ]"
 NEM=$U/NEMESIS.data
 check "os is Korean only" grep -q '^os="\*.KOR.\*"' "$NEM"
-check "depends has the LivePatch version, AutoPlay 2.0.3 or newer, no MAP menu 3.9.2 or older (0.8.4, owner 12-22) and the three refusals" grep -q '^depends="jmk-autoplay@>=2.0.3,usb-handler@>=1.17.1,!jmk-map-menu@<=3.9.2,!danpung,!enhanced.projection,!wireless.carplay.aa"' "$NEM"
+check "depends has the LivePatch version, AutoPlay 2.0.4 or newer, no MAP menu 3.9.2 or older (0.8.4, owner 12-22) and the six refusals" grep -q '^depends="jmk-autoplay@>=2.0.4,usb-handler@>=1.17.1,!jmk-map-menu@<=3.9.2,!danpung,!enhanced.projection,!wireless.carplay.aa,!wireless.projection,!projection.carplay-aa,!projection.turn-by-turn"' "$NEM"
 check "the settings service runs with mode=background (no restart, 5 quick deaths would disable it past the boot)" bash -c "grep -A6 '^\[service.0\]' '$NEM' | grep -qx 'mode=background'"
 check "9 patch sections (5 odex, infobank, core, audio, the lane lib)" test "$(grep -c '^\[patch\.' "$NEM")" = 9
 check "every patch section is an exec step of tools/hud-step and optional" bash -c "[ \$(grep -c '^tool=tools/hud-step' '$NEM') = 9 ] && [ \$(grep -c '^optional=1' '$NEM') = 9 ] && [ \$(grep -c '^engine=exec' '$NEM') = 9 ]"
@@ -40,7 +40,7 @@ sys.exit(0 if len(s)<=64 and len(d)<=256 else 1)"
 PAT="dipo-""chain|chain-""step|step""2|private"" step|second"" step|private""/|screen-?re""sync|re""sync|persist\\.jmk|jmk\\.wi""fi|BUD""GET|brea""ker|skip=[01]|des""ign/"
 # tools/porter/packs (6t): fp/ holds stock names and body hashes (the stock-name exemption is scoped to packs/*/fp); delta/ is our own code as porter's smali text (the classes src/ holds, which the sweep
 # leaves out too) and ours.txt its class names: their identifiers (a class / field named after a time budget) match this case-blind sweep, not hud-gate's
-check "word sweep" bash -c "! grep -rIiE '$PAT' '$U' --exclude=LICENSE --exclude-dir=LICENSES --exclude-dir=src --exclude-dir=fp --exclude='*.delta' --exclude=ours.txt --exclude=README.md | grep -q ."
+check "word sweep" bash -c "! grep -rIiE '$PAT' '$U' --exclude=LICENSE --exclude-dir=LICENSES --exclude-dir=src --exclude-dir=fp --exclude='*.delta' --exclude=ours.txt --exclude=ours-c.txt --exclude=README.md | grep -q ."
 # 0.8.3 nport-only: tools/porter is removed; tools/nport carries the pinned ARMv7 binary, rules/PACKS, rules/INDEX, rules/<pack>/*.jnp + ours.txt, rules/dex/*.dex, and AGPL source in src/nport
 check "nport-only: tools/porter is removed (no porter.jar, no pcheck.jar, no porter/packs)" test ! -e "$U/tools/porter"
 check "recipes2: the v2 recipes of lp/recipes2/order, byte for byte" bash -c "for r in \$(grep -v '^#' '$here/../recipes2/order'); do cmp -s '$here/../recipes2/'\$r.r2 '$U/tools/recipes2/'\$r.r2 || exit 1; done; [ \$(ls '$U/tools/recipes2' | wc -l) = \$(grep -vc '^#' '$here/../recipes2/order') ]"

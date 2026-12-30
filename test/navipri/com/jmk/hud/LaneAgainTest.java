@@ -124,7 +124,7 @@ public final class LaneAgainTest {
                 t[x[1].equals("B") ? 0 : 1][q == 0 ? 1 : (q & ~cp) != 0 ? 0 : q == cp ? 2 : 3]++;
             }
             for (int p = 0; p < 2; p++) System.out.println((on ? "now   " : "1.0.0 ") + (p == 0 ? "stock pictures (B)" : "CarPlay lanes (A) ") + " wrong " + t[p][0] + ", none " + t[p][1] + ", exact " + t[p][2] + ", narrower " + t[p][3]);
-            eq((on ? "now" : "1.0.0") + ": lanes the app does not recommend, stock pictures, at most 6", true, t[0][0] <= 6 && t[0][0] + t[0][1] + t[0][2] + t[0][3] == 52);
+            eq((on ? "now" : "1.0.0") + ": lanes the app does not recommend, stock pictures, at most " + (on ? 1 : 6), true, t[0][0] <= (on ? 1 : 6) && t[0][0] + t[0][1] + t[0][2] + t[0][3] == 52);
             eq((on ? "now" : "1.0.0") + ": the same, CarPlay lanes, at most 13", true, t[1][0] <= 13 && t[1][0] + t[1][1] + t[1][2] + t[1][3] == 261);
         }
         LaneEngineV2.nearer = true;
@@ -172,6 +172,7 @@ public final class LaneAgainTest {
         Runnable between;
         public boolean canSend(Object c) { Runnable r = between; between = null; if (r != null) r.run(); return true; }
         public void send(Object c, byte[] f) { sends++; show(f); }
+        public int speedKmh() { return kmh; }
         void show(byte[] f) {
             screen = f;
             String b = blue(f);
@@ -471,6 +472,187 @@ public final class LaneAgainTest {
         return blue(w.screen);
     }
 
+    /** 1.0.4 (182223, owner 2026-12-29): right-turn slip lane tolerance & distance-based hold without timer. */
+    static void rightSlip() {
+        eq("PROP_RSLIP_OFF fits KitKat", true, LaneEngineV2.PROP_RSLIP_OFF.length() <= 31);
+        eq("PROP_RSLIP_M fits KitKat", true, LaneEngineV2.PROP_RSLIP_M.length() <= 31);
+        byte[] rt8 = pic("75,7,1,1,1,1,,4"); rt8[2] = 0x31;
+        // 1. Rt.java gaps 0, 15, 30, 60, 90, 116, 150 -> rightmost blue .......B from start to end; gap 170 unchanged
+        for (int gap : new int[] { 0, 15, 30, 60, 90, 116, 150 }) {
+            Drive d = new Drive(true, true);
+            d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(rt8, 174 + gap);
+            while (d.m > 5) d.step(1.6);
+            int w = d.seen.length();
+            d.ev = 9; d.sd = 2; d.bt = 66; d.turn = 8; d.m = 1100;
+            for (int i = 0; i < Math.max(1, gap * 10 / 16); i++) d.step(1.6);
+            eq("rslip gap " + gap + "m: .......B to end", " .......B|", d.seen.substring(0, w) + "|" + d.seen.substring(w));
+        }
+        // gap 170 (> 150) stays unchanged (white before turn, then repaints after phone moves on)
+        {
+            Drive d = new Drive(true, true);
+            d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(rt8, 174 + 170);
+            while (d.m > 5) d.step(1.6);
+            String before = d.seen;
+            d.ev = 9; d.sd = 2; d.bt = 66; d.turn = 8; d.m = 1100;
+            for (int i = 0; i < 106; i++) d.step(1.6);
+            eq("rslip gap 170m (>150): unchanged white -> straight", " ........| .....B..", before + "|" + d.seen.substring(before.length()));
+        }
+        // 2. Param hud_slrslip_m=100: gap 90 -> blue, gap 116 -> white
+        {
+            Drive d = new Drive(true, true);
+            d.p.put(LaneEngineV2.PROP_RSLIP_M, "100");
+            d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(rt8, 174 + 90);
+            eq("rslip param 100, gap 90 -> blue", ".......B", blue(d.screen));
+            d = new Drive(true, true);
+            d.p.put(LaneEngineV2.PROP_RSLIP_M, "100");
+            d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(rt8, 174 + 116);
+            eq("rslip param 100, gap 116 -> white", "........", blue(d.screen));
+        }
+        // 3. No right-turn arrow on rightmost drawn lane -> white; left turn / exit / fork -> unchanged
+        {
+            byte[] noRt = pic("75,7,1,1,1,1,1,1");
+            Drive d = new Drive(true, true);
+            d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(noRt, 174 + 116);
+            eq("rslip: no right arrow on rightmost -> white", "........", blue(d.screen));
+            byte[] rightNotEnd = pic("1,1,1,4,1");
+            d = new Drive(true, true);
+            d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(rightNotEnd, 174 + 116);
+            eq("rslip: right arrow not on rightmost drawn lane -> white", ".....", blue(d.screen));
+            byte[] leftPic = pic("7,1,1,1,4");
+            d = new Drive(true, true);
+            d.ev = 4; d.sd = 1; d.bt = 70; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(leftPic, 174 + 116);
+            eq("rslip: left turn unchanged -> white", ".....", blue(d.screen));
+            d = new Drive(true, true);
+            d.ev = 8; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(rt8, 174 + 116);
+            eq("rslip: exit (ev=8) unchanged -> white", "........", blue(d.screen));
+            d = new Drive(true, true);
+            d.ev = 9; d.sd = 2; d.bt = 66; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(rt8, 174 + 116);
+            eq("rslip: fork (ev=9) unchanged -> white", "........", blue(d.screen));
+        }
+        // 4. Two right-turn lanes & bus/empty lane in between
+        {
+            byte[] twoRt = pic("1,1,1,4,4");
+            Drive d = new Drive(true, true);
+            d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(twoRt, 174 + 116);
+            String before = blue(d.screen);
+            while (d.m > 5) d.step(1.6);
+            d.ev = 9; d.sd = 2; d.bt = 66; d.turn = 8; d.m = 1100;
+            for (int i = 0; i < 40; i++) d.step(1.6);
+            eq("rslip: two right-turn lanes blue & held", "...BB|...BB", before + "|" + blue(d.screen));
+        }
+        // 5. Phone jumps after approaching turn, stopped (no timer), holdingUnpassedTurn, then passes stock distance -> releases
+        {
+            Drive d = new Drive(true, true);
+            d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(rt8, 290);
+            while (d.m > 5) d.step(1.6);
+            // Phone switches to next maneuver after car reaches the right turn while 116 m remain to stock junction
+            d.ev = 9; d.sd = 2; d.bt = 66; d.turn = 8; d.m = 1100;
+            d.step(1.6);
+            eq("rslip: holdingUnpassedTurn true while slipHeld", true, StockHold.holdingUnpassedTurn());
+            // Stop for 5 minutes (3000 steps of 100 ms at 0 km/h): NO timer release!
+            d.kmh = 0;
+            for (int i = 0; i < 3000; i++) d.step(0);
+            eq("rslip: 5 min stopped stays .......B (no timer)", ".......B", blue(d.screen));
+            // Next-junction 0x17e6 jump ignored while slipHeld
+            StockHold.onStockNextJunction(400);
+            d.step(0);
+            eq("rslip: next-junc ignored while slipHeld", ".......B", blue(d.screen));
+            // Now drive 180 m past remaining 116 m + passOverM 30 m -> releases & repaints for next turn!
+            d.kmh = 58;
+            for (int i = 0; i < 120; i++) d.step(1.6);
+            eq("rslip: driving past stock distance releases", ".....B..", blue(d.screen));
+        }
+        // 6. Stock clear & stock new picture & guidance end release immediately
+        {
+            Drive d = new Drive(true, true);
+            d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(rt8, 290);
+            d.stock(StockLanes.clearFrame(), -1);
+            eq("rslip: stock clear ends hold immediately", false, StockHold.pictureUp());
+            d = new Drive(true, true);
+            d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(rt8, 290);
+            d.ev = 9; d.sd = 2; d.bt = 66; d.turn = 8; d.m = 500;
+            byte[] nextPic = pic("1,1,1,1");
+            d.stock(nextPic, 500);
+            eq("rslip: stock new picture replaces immediately", 4, d.screen[1] & 0xff);
+            d = new Drive(true, true);
+            d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(rt8, 290);
+            d.turn = 0; d.kmh = 0;
+            for (int i = 0; i < 5; i++) d.step(0);
+            eq("rslip: guidance end releases holdingUnpassedTurn", false, StockHold.holdingUnpassedTurn());
+        }
+        // 7. Kill-switch OFF (hud_rslip=0) -> byte-identical to pre-182223 behavior
+        {
+            for (int gap : new int[] { 0, 15, 30, 60, 90, 116, 150, 170 }) {
+                Drive dOff = new Drive(true, true);
+                dOff.p.put(LaneEngineV2.PROP_RSLIP_OFF, "1");
+                dOff.ev = 4; dOff.sd = 2; dOff.bt = 67; dOff.kmh = 58; dOff.m = 174; dOff.turn = 7;
+                dOff.stock(rt8, 174 + gap);
+                String expected = gap <= 30 ? ".......B" : "........";
+                eq("rslip OFF gap " + gap + "m matches pre-182223", expected, blue(dOff.screen));
+            }
+        }
+        // 8. 212327 #1: late-arriving picture (cameM <= 70 m) or next maneuver claiming stock section -> NOT rslip
+        {
+            LaneEngineV2.Out late = LaneEngineV2.evalOnce(rt8, 8, new int[] { 4, 2 }, null, -1, 56, 12, 110, null, 56);
+            eq("rslip: late arrival cameM=56 stays white", 0, late.rec.pick);
+            LaneEngineV2.Out nextClaim = LaneEngineV2.evalOnce(rt8, 8, new int[] { 4, 2 }, new long[] { 4, 1, 120 }, 120, 100, 40, 200, null, 100);
+            eq("rslip: next turn claiming stock section stays white", 0, nextClaim.rec.pick);
+        }
+        // 9. 212327 #2: reroute BEFORE right turn releases immediately; passed right turn -> immediate LEFT in remaining section repaints LEFT
+        {
+            for (int gap : new int[] { 30, 90, 150 }) {
+                Drive d = new Drive(true, true);
+                d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+                d.stock(rt8, 174 + gap);
+                while (d.m > 120) d.step(1.6);
+                d.ev = 4; d.sd = 1; d.bt = 65; d.turn = 8; d.m = 420;
+                for (int i = 0; i < 40; i++) d.step(1.6);
+                eq("rslip reroute LEFT 120m before gap=" + gap, "..B.....", blue(d.screen));
+
+                d = new Drive(true, true);
+                d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+                d.stock(rt8, 174 + gap);
+                while (d.m > 120) d.step(1.6);
+                d.ev = 4; d.sd = 1; d.bt = 65; d.turn = 8; d.m = 130;
+                for (int i = 0; i < 40; i++) d.step(1.6);
+                eq("rslip reroute LEFT same junc never stays right-blue gap=" + gap, false, ".......B".equals(blue(d.screen)));
+
+                d = new Drive(true, true);
+                d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+                d.stock(rt8, 174 + gap);
+                while (d.m > 5) d.step(1.6);
+                d.ev = 4; d.sd = 1; d.bt = 65; d.turn = 8; d.m = gap + 20;
+                for (int i = 0; i < 60; i++) d.step(1.6);
+                eq("rslip turned + immediate LEFT repaints left gap=" + gap, "BB......", blue(d.screen));
+            }
+        }
+        // 10. 212327 #3: watch() exiting on slot != OURS clears slipHeld so holdingUnpassedTurn becomes false
+        {
+            Drive d = new Drive(true, true);
+            d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
+            d.stock(rt8, 290);
+            eq("rslip: holdingUnpassedTurn true before slot loss", true, StockHold.holdingUnpassedTurn());
+            d.p.put(StockLanes.PROP_ON, "0"); // slot becomes NOBODY (!= OURS) after 1s prop cache expires
+            for (int i = 0; i < 20; i++) d.step(0);
+            d.turn = 8; // nowTurn != shownTurn: only a stale slipHeld would still return true!
+            eq("rslip: slot != OURS clears slipHeld -> holdingUnpassedTurn false", false, StockHold.holdingUnpassedTurn());
+        }
+    }
+
     public static void main(String[] a) throws Exception {
         audit();
         shadowSwitch();
@@ -484,6 +666,7 @@ public final class LaneAgainTest {
         strange();
         recorded();
         drives();
+        rightSlip();
         StockHold.reset(null);
         System.out.println("LaneAgainTest: " + ok + " ok, " + bad + " bad");
     }

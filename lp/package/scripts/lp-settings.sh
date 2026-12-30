@@ -13,7 +13,7 @@ knob_props() {
         ar_low_m) echo persist.gen5w.hud.ar.low.m ;;
         ar_high_kmh) echo persist.gen5w.hud.ar.high.kmh ;;
         ar_high_m) echo persist.gen5w.hud.ar.high.m ;;
-        turn_word) echo persist.gen5w.hud.word.on ;;                   # 0.3.9: the maneuver word before the cluster road name (Word), 1 = on, default off
+        turn_word) echo persist.gen5w.hud.word.on ;;                   # 1.0.4 (161042): always ON unless server kill-switch hud_turn_word is off (flag_is_off)
         *) return 1 ;;
     esac
 }
@@ -34,7 +34,7 @@ knob_value() {   # knob_value <key> <config value>: the switch value; anything b
         ar_low_m) knob_digits "$2" | grep . || param_range hud_ar_low_m 30 1000 || true ;;
         ar_high_kmh) knob_digits "$2" | grep . || param_range hud_ar_high_kmh 20 180 || true ;;
         ar_high_m) knob_digits "$2" | grep . || param_range hud_ar_high_m 50 1500 || true ;;
-        turn_word) case "$2" in 1) echo 1 ;; *) echo 0 ;; esac ;;
+        turn_word) if flag_is_off hud_turn_word; then echo 0; else echo 1; fi ;;
         *) return 1 ;;
     esac
 }
@@ -226,7 +226,7 @@ H41_FLAG_PROPS="persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off pers
 # hud_side (opt-in, default OFF: the CarPlay near frame's side-street bits from the junction element angles, TurnsOut.sideOut; the bit layout is a hypothesis, no photo).
 # hud_sstrace (default ON kill switch: hud_sstrace=0 turns off the read-only trace of the stock navigation's own cluster turn frame, NaviTbtTrace; log lines only).
 # hud_aape14 (opt-in, default OFF: the CarPlay PE14 junction picture rule on Android Auto from the lane frames GPM sends, TurnsOut.aaJunction; no AA drive has sent lanes yet).
-T071_FLAG_PROPS="persist.gen5w.hud.ev.off persist.gen5w.hud.aapair.off persist.gen5w.hud.aaarr.off persist.gen5w.hud.cplanes.off persist.gen5w.hud.cpwait.off persist.gen5w.hud.ringdir.off persist.gen5w.hud.slpaint.off persist.gen5w.hud.slagain.off persist.gen5w.hud.slagain.cfg persist.gen5w.hud.effchk.off persist.gen5w.hud.grade.off persist.gen5w.hud.cpring.off persist.gen5w.hud.toll.off persist.gen5w.hud.rarea.on persist.gen5w.hud.short.on persist.gen5w.hud.cpd0.on persist.gen5w.hud.reclr.on persist.gen5w.hud.kpdist.on persist.gen5w.hud.aafac.on persist.gen5w.hud.ring8.on persist.gen5w.hud.f2ka.on persist.gen5w.hud.slot3.on persist.gen5w.hud.dist2.on persist.gen5w.hud.relhud.on persist.gen5w.hud.rgtrace.off persist.gen5w.hud.lfrpl.off persist.gen5w.hud.side.on persist.gen5w.hud.sstrace.off persist.gen5w.hud.aape14.on persist.gen5w.hud.v040facts.on persist.gen5w.hud.slnear persist.gen5w.hud.slnearx persist.gen5w.hud.slfar persist.gen5w.hud.slfarx persist.gen5w.hud.sldist.off persist.gen5w.hud.sldsame persist.gen5w.hud.sldpass persist.gen5w.hud.sldkm persist.gen5w.hud.slsh.on persist.gen5w.hud.slsh.log persist.gen5w.hud.slv2.on persist.gen5w.hud.slv2.grey persist.gen5w.hud.slv2.cfg persist.gen5w.hud.slv2.ext persist.gen5w.hud.rulec.cfg persist.gen5w.hud.near.cfg persist.gen5w.hud.turn.cfg persist.gen5w.hud.kkblue.off persist.gen5w.hud.slhold persist.gen5w.hud.slh.cfg persist.gen5w.hud.aanav.on persist.gen5w.hud.resub.ms"
+T071_FLAG_PROPS="persist.gen5w.hud.ev.off persist.gen5w.hud.aapair.off persist.gen5w.hud.aaarr.off persist.gen5w.hud.cplanes.off persist.gen5w.hud.cpwait.off persist.gen5w.hud.ringdir.off persist.gen5w.hud.slpaint.off persist.gen5w.hud.slagain.off persist.gen5w.hud.slagain.cfg persist.gen5w.hud.rslip.off persist.gen5w.hud.slrslip.m persist.gen5w.hud.effchk.off persist.gen5w.hud.grade.off persist.gen5w.hud.cpring.off persist.gen5w.hud.toll.off persist.gen5w.hud.rarea.on persist.gen5w.hud.short.on persist.gen5w.hud.cpd0.on persist.gen5w.hud.reclr.on persist.gen5w.hud.kpdist.on persist.gen5w.hud.aafac.on persist.gen5w.hud.ring8.on persist.gen5w.hud.f2ka.on persist.gen5w.hud.slot3.on persist.gen5w.hud.dist2.on persist.gen5w.hud.relhud.on persist.gen5w.hud.rgtrace.off persist.gen5w.hud.lfrpl.off persist.gen5w.hud.side.on persist.gen5w.hud.sstrace.off persist.gen5w.hud.aape14.on persist.gen5w.hud.v040facts.on persist.gen5w.hud.slnear persist.gen5w.hud.slnearx persist.gen5w.hud.slfar persist.gen5w.hud.slfarx persist.gen5w.hud.sldist.off persist.gen5w.hud.sldsame persist.gen5w.hud.sldpass persist.gen5w.hud.sldkm persist.gen5w.hud.slsh.on persist.gen5w.hud.slsh.log persist.gen5w.hud.slv2.on persist.gen5w.hud.slv2.grey persist.gen5w.hud.slv2.cfg persist.gen5w.hud.slv2.ext persist.gen5w.hud.rulec.cfg persist.gen5w.hud.near.cfg persist.gen5w.hud.turn.cfg persist.gen5w.hud.kkblue.off persist.gen5w.hud.slhold persist.gen5w.hud.slh.cfg persist.gen5w.hud.slht.cfg persist.gen5w.hud.slhturn.off persist.gen5w.hud.ldist.off persist.gen5w.hud.ldist.cfg persist.gen5w.hud.cpsw.off persist.gen5w.hud.cpscl.off persist.gen5w.hud.fplay.off persist.gen5w.hud.starp.off persist.gen5w.hud.aanav.on persist.gen5w.hud.resub.ms persist.gen5w.hud.gbtr.off"
 # hud_ev (default ON, PROCESS-FLOWS 6z.6): a process, a NEMESIS job or a guidance is over when it is over, not when it is old (Alive, NaviPri, PhoneGate, MainOwner, NaviBar; the scripts ask
 # ev_on, lp-common.sh); hud_ev=0 or an unreadable flags file -> ev.off=1: the seconds of before.
 # 0.8.5, what the driver sees (each default ON; =0 or an unreadable flags file -> <name>.off=1 = 0.8.4):
@@ -256,9 +256,46 @@ T071_FLAG_PROPS="persist.gen5w.hud.ev.off persist.gen5w.hud.aapair.off persist.g
 # phone lanes). Anything else clears it = today. Same one writer, same two callers, cleared with the others (H41_PROPS).
 # 0.8.0 (PROCESS-FLOWS 6y.4): config key slanes_rec=0|1 (owner the MAP daemon, absent = 0). Only when hud_slanes=1 AND slanes_on=1 AND slanes_rec=1 AND the
 # server's kill switch hud_slrec is not 0: persist.gen5w.hud.slanes.rec=1, read by StockLanes (the blue lane) and SlanesNext in GPM (its two keys). Anything else clears it.
-USER_PROPS="persist.gen5w.hud.user.off persist.gen5w.hud.pri.stock persist.gen5w.hud.stock.off persist.gen5w.hud.slanes.on persist.gen5w.hud.slanes.rec"
-user_props() {   # user_props: user.off from hud_on (only under hud_toggle=1), pri.stock from navi_pri (only under navi_pri=1), stock.off from stock_on (only under hud_stockoff=1), slanes.on from slanes_on (only under hud_slanes=1), slanes.rec from slanes_rec (only under hud_slanes=1, slanes_on=1 and hud_slrec not 0); a change is added to $changed and answered with 0, no change with 1
-    local p want rc=1
+# 1.0.4 (6z.12): CarPlay smaller scaling config keys cp_scale (100|80|70|50) & cp_scale_gen (monotonic int), gated by kill-switch hud_cp_scale (default ON via flag_get).
+USER_PROPS="persist.gen5w.hud.user.off persist.gen5w.hud.pri.stock persist.gen5w.hud.stock.off persist.gen5w.hud.slanes.on persist.gen5w.hud.slanes.rec persist.gen5w.hud.cp.scale persist.gen5w.hud.cpscl.gen persist.gen5w.ap.fplay.off"
+cp_scale_sync() {   # keep $HUD_RUN/cp-scale ("<eff> <split>") synced when user changes cp_scale / hud_cp_scale (req #4 + audit B4/B9: respect probe_pct/probe_gen & flag_is_off)
+    [ -d "$HUD_RUN" ] || return 0
+    local cfg=$HUD_RUN/cp-scale st=$HUD_RUN/cp-scale-state split=0 pct=100 gen=0 rev=0 rgen=0 ppct=0 pgen=0 l v eff
+    if [ -f "$cfg" ]; then
+        IFS= read -r l < "$cfg" 2>/dev/null || l=
+        case "$l" in *" 1") split=1 ;; esac
+    fi
+    if ! flag_is_off hud_cp_scale; then
+        v=$(conf_get cp_scale)
+        case "$v" in 80|70|50) pct=$v ;; esac
+        v=$(conf_get cp_scale_gen)
+        case "$v" in ''|*[!0-9]*) ;; *) [ ${#v} -le 9 ] && gen=$v ;; esac
+        if [ -f "$st" ]; then
+            while IFS= read -r l || [ -n "$l" ]; do
+                case "$l" in
+                    reverted=1) rev=1 ;;
+                    rev_gen=*) rgen=${l#rev_gen=} ;;
+                    probe_pct=*) ppct=${l#probe_pct=} ;;
+                    probe_gen=*) pgen=${l#probe_gen=} ;;
+                esac
+            done < "$st"
+        fi
+    fi
+    eff=$pct
+    [ "$split" = 1 ] && eff=100
+    [ "$rev" = 1 ] && [ "$rgen" = "$gen" ] && eff=100
+    [ -n "$ppct" ] && [ "$ppct" != 0 ] && [ "$pgen" = "$gen" ] && eff=100
+    local want="$eff $split" cur=
+    [ -f "$cfg" ] && IFS= read -r cur < "$cfg" 2>/dev/null || true
+    [ "$cur" = "$want" ] && return 0
+    echo "$want" > "$cfg.tmp.$$" 2>/dev/null || { rm -f "$cfg.tmp.$$"; return 0; }
+    chmod 0644 "$cfg.tmp.$$" 2>/dev/null
+    mv "$cfg.tmp.$$" "$cfg" 2>/dev/null || rm -f "$cfg.tmp.$$"
+    [ "$eff" = 100 ] && rm -f "$HUD_RUN/cp-scale-hit" 2>/dev/null
+    return 0
+}
+user_props() {   # user_props: user.off from hud_on (only under hud_toggle=1), pri.stock from navi_pri (only under navi_pri=1), stock.off from stock_on (only under hud_stockoff=1), slanes.on from slanes_on (only under hud_slanes=1), slanes.rec from slanes_rec (only under hud_slanes=1, slanes_on=1 and hud_slrec not 0), cp.scale & cpscl.gen from cp_scale/cp_scale_gen (unless hud_cp_scale=0); a change is added to $changed and answered with 0, no change with 1
+    local p want rc=1 v
     for p in $USER_PROPS; do
         want=
         case "$p" in
@@ -267,15 +304,28 @@ user_props() {   # user_props: user.off from hud_on (only under hud_toggle=1), p
             *.stock.off) [ "$(flag_get hud_stockoff)" = 1 ] && [ "$(conf_get stock_on)" = 0 ] && want=1 ;;
             *.slanes.on) [ "$(flag_get hud_slanes)" = 1 ] && [ "$(conf_get slanes_on)" = 1 ] && want=1 ;;
             *.slanes.rec) [ "$(flag_get hud_slanes)" = 1 ] && [ "$(conf_get slanes_on)" = 1 ] && [ "$(conf_get slanes_rec)" = 1 ] && ! flag_is_off hud_slrec && want=1 ;;
+            *.cp.scale)
+                if ! flag_is_off hud_cp_scale; then
+                    v=$(conf_get cp_scale)
+                    case "$v" in 80|70|50) want=$v ;; esac
+                fi ;;
+            *.cpscl.gen)
+                if ! flag_is_off hud_cp_scale; then
+                    v=$(conf_get cp_scale_gen)
+                    case "$v" in ''|*[!0-9]*) ;; *) [ ${#v} -le 9 ] && want=$v ;; esac
+                fi ;;
+            *.ap.fplay.off)
+                ! flag_is_off hud_first_play && [ "$(conf_get first_play_off)" = 1 ] && want=1 ;;
         esac
         if [ -z "$want" ]; then
             [ -n "$(getprop "$p")" ] || [ -f "$R/data/property/$p" ] || continue
             prop_clear "$p" && changed="$changed $p=(cleared)" && rc=0
         else
-            [ "$(getprop "$p")" = 1 ] && continue
-            setprop "$p" 1 && changed="$changed $p=1" && rc=0
+            [ "$(getprop "$p")" = "$want" ] && continue
+            setprop "$p" "$want" && changed="$changed $p=$want" && rc=0
         fi
     done
+    cp_scale_sync
     return $rc
 }
 # 0.8.5 (audit D-11): every switch that ships ON is read by flag_is_off (0 or a damaged list = off), not by flag_get, for which a damaged list was "not named" = on. The opt-in ones (.on) stay with
@@ -283,8 +333,9 @@ user_props() {   # user_props: user.off from hud_on (only under hud_toggle=1), p
 # for a list damaged for a moment. Off there is a real 0 of a good file only (flag_word: hud-step nport_on, lp-status.sh nport_is_off).
 step_flags() {   # the properties from the flags (only when they differ); the changed ones are added to $changed
     local p want
-    for p in $STEP_PROPS $H41_FLAG_PROPS $T071_FLAG_PROPS; do
+    for p in $STEP_PROPS $H41_FLAG_PROPS $T071_FLAG_PROPS persist.gen5w.hud.word.on; do
         case "$p" in
+            *.word.on)     want=$( flag_is_off hud_turn_word && echo 0 || echo 1 ) ;;
             *.rulec.off)   want=$( flag_is_off hud_rulec && echo 1 ) ;;
             *.aablank.ms)  want=$(blank_ms) ;;
             *.aablank.off) want=$( flag_is_off hud_aablank && echo 1 ) ;;
@@ -333,7 +384,16 @@ step_flags() {   # the properties from the flags (only when they differ); the ch
             *.sldkm)       want=$(sldkm_m) ;;
             *.slhold)      want=$(slhold_cfg) ;;
             *.slh.cfg)     want=$(semi_cfg hud_slhold_cfg) ;;
+            *.slht.cfg)    want=$(semi_cfg hud_slhturn_cfg) ;;
+            *.slhturn.off) want=$( flag_is_off hud_slhold_turn && echo 1 ) ;;
+            *.ldist.off)   want=$( [ "$(flag_get hud_lane_dist)" = 0 ] && echo 1 ) ;;
+            *.ldist.cfg)   want=$(semi_cfg hud_ldist_cfg) ;;
+            *.cpsw.off)    want=$( flag_is_off hud_cp_split_w && echo 1 ) ;;
+            *.cpscl.off)   want=$( flag_is_off hud_cp_scale && echo 1 ) ;;
+            *.fplay.off)   want=$( flag_is_off hud_first_play && echo 1 ) ;;
+            *.starp.off)   want=$( flag_is_off hud_star_popup && echo 1 ) ;;
             *.aanav.on)    want=$( [ "$(flag_get hud_aanavlive)" = 1 ] && echo 1 ) ;;
+            *.gbtr.off)    want=$( flag_is_off hud_gpm_bt_rereg && echo 1 ) ;;
             *.resub.ms)    want=$(param_range hud_resub_delay_ms 2000 15000) ;;
             *.kkblue.off)  want=$( flag_is_off hud_kkblue && echo 1 ) ;;
             *.ev.off)      want=$( flag_is_off hud_ev && echo 1 ) ;;
@@ -345,6 +405,8 @@ step_flags() {   # the properties from the flags (only when they differ); the ch
             *.slpaint.off)  want=$( flag_is_off hud_slpaint && echo 1 ) ;;
             *.slagain.off)  want=$( flag_is_off hud_slagain && echo 1 ) ;;
             *.slagain.cfg)  want=$(semi_cfg hud_slagain_cfg) ;;
+            *.rslip.off)    want=$( flag_is_off hud_rslip && echo 1 ) ;;
+            *.slrslip.m)    want=$(param_range hud_slrslip_m 0 500) ;;
             *.effchk.off)   want=$( flag_is_off hud_effcheck && echo 1 ) ;;
             *.slsh.on)     want=$( [ "$(flag_get hud_slshadow)" = 1 ] && echo 1 ) ;;
             *.slsh.log)    want=$( [ "$(flag_get hud_slshadow_log)" = 1 ] && echo 1 ) ;;
@@ -387,10 +449,10 @@ apply_config() {   # apply_config <profile> [force] (the keys are KNOB_KEYS): wh
     # next batch: in the same one read, a flags file that breaks or heals while we run moves the signature too: there and no readable plain file, there and empty, a line that is no plain
     # name=0 / name=1 whatever its name, a last line without its end. What the text means is said by the two readers (flag_get, flag_is_off) alone.
     for f in "$FLAGS_OVERRIDE" "$FLAGS"; do [ -e "$f" ] || continue; sig="$sig|$f"; if [ ! -f "$f" ] || [ ! -r "$f" ]; then sig="$sig:unreadable"; continue; fi; [ -s "$f" ] || sig="$sig:empty"; l=
-        while IFS= read -r l; do case "$l" in "# jmk flags seq="*|hud_aastep*|hud_aablank*|hud_rulec*|hud_dipo_fb*|hud_dipo_c4*|hud_dipo_ur*|hud_dipo_au*|hud_f2nul*|hud_owner*|hud_restore*|hud_aastop*|hud_rfcomm*|hud_wver*|hud_callkey*|hud_aac*|hud_aaready*|hud_aanavlive*|hud_grade*|hud_cpring*|hud_toll*|hud_rarea*|hud_short*|hud_toggle*|hud_cpd0*|hud_reclr*|hud_kpdist*|navi_pri*|hud_aafac*|hud_ring8*|hud_f2ka*|hud_slot3*|hud_dist2*|hud_relhud*|hud_rgtrace*|hud_lfrpl*|hud_side*|hud_sstrace*|hud_aape14*|hud_v040facts*|hud_slrec*|hud_slnear*|hud_sld*|hud_slshadow*|hud_slv2*|hud_kkblue*|hud_aapair*|hud_aaarr*|hud_cplanes*|hud_cpwait*|hud_ringdir*|hud_slpaint*|hud_slagain*|hud_effcheck*|hud_ev*|hud_slhold*|hud_slanes*|hud_stockoff*) sig="$sig|$f:$l" ;; *[!a-z0-9_=]*|=*|*=*=*) sig="$sig|$l" ;; *=[01]) ;; *) sig="$sig|$l" ;; esac; done < "$f"; [ -z "$l" ] || sig="$sig|cut:$l"; done   # the flags too (incl. seq header for stale-params check)
+        while IFS= read -r l; do case "$l" in "# jmk flags seq="*|hud_aastep*|hud_aablank*|hud_rulec*|hud_dipo_fb*|hud_dipo_c4*|hud_dipo_ur*|hud_dipo_au*|hud_f2nul*|hud_owner*|hud_restore*|hud_aastop*|hud_rfcomm*|hud_wver*|hud_callkey*|hud_aac*|hud_aaready*|hud_aanavlive*|hud_cp_split_w*|hud_cp_scale*|hud_first_play*|hud_star_popup*|hud_turn_word*|hud_gpm_bt_rereg*|hud_grade*|hud_cpring*|hud_toll*|hud_rarea*|hud_short*|hud_toggle*|hud_cpd0*|hud_reclr*|hud_kpdist*|navi_pri*|hud_aafac*|hud_ring8*|hud_f2ka*|hud_slot3*|hud_dist2*|hud_relhud*|hud_rgtrace*|hud_lfrpl*|hud_side*|hud_sstrace*|hud_aape14*|hud_v040facts*|hud_slrec*|hud_slnear*|hud_sld*|hud_slshadow*|hud_slv2*|hud_kkblue*|hud_aapair*|hud_aaarr*|hud_cplanes*|hud_cpwait*|hud_ringdir*|hud_slpaint*|hud_slagain*|hud_rslip*|hud_effcheck*|hud_ev*|hud_slhold*|hud_lane_dist*|hud_slanes*|hud_stockoff*) sig="$sig|$f:$l" ;; *[!a-z0-9_=]*|=*|*=*=*) sig="$sig|$l" ;; *=[01]) ;; *) sig="$sig|$l" ;; esac; done < "$f"; [ -z "$l" ] || sig="$sig|cut:$l"; done   # the flags too (incl. seq header for stale-params check)
     # next batch: the params files the same way (params_strict)
     for f in "$PARAMS_OVERRIDE" "$PARAMS"; do [ -e "$f" ] || continue; sig="$sig|$f"; if [ ! -f "$f" ] || [ ! -r "$f" ]; then sig="$sig:unreadable"; continue; fi; [ -s "$f" ] || sig="$sig:empty"; l=
-        while IFS= read -r l; do case "$l" in "# jmk params seq="*|hud_sl*|hud_blank_ms=*|hud_ar_*|hud_rulec_cfg=*|hud_near_cfg=*|hud_turn_cfg=*|hud_resub_delay_ms=*) sig="$sig|$f:$l" ;; =*|*=|*=*=*|*[!a-zA-Z0-9_=\;.-]*) sig="$sig|$l" ;; *=*) ;; *) sig="$sig|$l" ;; esac; done < "$f"; [ -z "$l" ] || sig="$sig|cut:$f:$l"; done   # 0.8.3/0.8.4: signed server params too
+        while IFS= read -r l; do case "$l" in "# jmk params seq="*|hud_sl*|hud_blank_ms=*|hud_ar_*|hud_rulec_cfg=*|hud_near_cfg=*|hud_turn_cfg=*|hud_ldist_cfg=*|hud_resub_delay_ms=*) sig="$sig|$f:$l" ;; =*|*=|*=*=*|*[!a-zA-Z0-9_=\;.-]*) sig="$sig|$l" ;; *=*) ;; *) sig="$sig|$l" ;; esac; done < "$f"; [ -z "$l" ] || sig="$sig|cut:$f:$l"; done   # 0.8.3/0.8.4: signed server params too
     [ "$2" = force ] || [ "$sig" != "$CONF_SIG" ] || return 0
     CONF_SIG=$sig
     params_fresh > /dev/null   # asked once in this shell, before the first value (the knobs below read params too): the values are read in shells of their own, which take over what was logged but cannot keep it (audit D-10: the line came for every value)

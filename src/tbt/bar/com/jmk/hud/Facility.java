@@ -70,7 +70,7 @@ final class Facility {
             }
             boolean action = text.contains("진입") || text.contains("이용") || text.contains("통과");
             boolean named = text.endsWith("지하차도") || text.endsWith("지하도로") || text.endsWith("고가차도") || text.endsWith("고가도로");
-            if (action || (type == 3 && named)) {
+            if (action || (keep && named)) {
                 boolean right = type == 2 || type == 14 || type == 50 || exit > 0;
                 set(info, under ? 1 : 2, 1);
                 return under ? (right ? 90 : 91) : (right ? 87 : 88);

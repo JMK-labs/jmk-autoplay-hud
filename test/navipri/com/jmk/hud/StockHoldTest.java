@@ -32,7 +32,7 @@ public final class StockHoldTest {
         final HashMap<String, String> p = new HashMap<String, String>();
         final List<String> log = new ArrayList<String>();
         long now = 100000L;
-        int role = MainOwner.ROLE_AA, bt = 67, bd = 200, ev = 4, sd = 2, n;
+        int role = MainOwner.ROLE_AA, bt = 67, bd = 200, ev = 4, sd = 2, n, kmh = -1;
         long laneAge = Long.MAX_VALUE;
         boolean guide = true, thread = true, boom, boomOnce, noCall;
         Runnable task;
@@ -66,10 +66,17 @@ public final class StockHoldTest {
             SlanesNext.cur(mgr);
         }
 
-        public String getProp(String k) { String v = p.get(k); return v == null ? k.equals(StockLanes.PROP_PAINT_OFF) ? paintOff : "" : v; }
+        public String getProp(String k) {
+            String v = p.get(k);
+            if (v != null) return v;
+            if (k.equals(StockLanes.PROP_PAINT_OFF)) return paintOff;
+            if (k.equals(StockHold.PROP_TURN_OFF)) return turnHoldOffDefault;
+            return "";
+        }
         public int role() { return role; }
         public StockLanes.Hint phone() { return guide ? new StockLanes.Hint("aa", n, laneAge, bt, bd) : null; }
         public long[] cur() { return new long[] { ev, sd, bt, 0 }; }
+        public int curKmh() { return -1; }
         long[] next;
         public long[] next() { return next; }
         public long nowMs() { return now; }
@@ -85,6 +92,7 @@ public final class StockHoldTest {
         }
         public void remove(Runnable r) { if (task == r) task = null; removed++; }
         public boolean canSend(Object c) { return !noCall; }
+        public int speedKmh() { return kmh; }
         public void send(Object c, byte[] f) throws Throwable {
             sends++;
             if (during != null) { Runnable d = during; during = null; d.run(); }
@@ -257,9 +265,247 @@ public final class StockHoldTest {
 
     /** hud_slpaint: the older tests are what 0 (0.8.4) must still do; again() has the shipped state */
     static String paintOff = "1";
+    /** legacy 1.0.2 time-cap mode for existing 5 s cap assertions; turnHoldUntilPassed() tests the shipped default ("") */
+    static String turnHoldOffDefault = "1";
+
+    /** next batch (owner 12-28): hold until turn passed — no 5 s cap while stopped, car-speed distance end=dist when phone stalls, kill-switch parity, sleep/ignition-off cleanup */
+    static void turnHoldUntilPassed() {
+        String prev = turnHoldOffDefault;
+        turnHoldOffDefault = "";
+        try {
+            // 1. Red light stop for 3 full minutes (180 s) at 0 km/h, then drive & pass turn -> end=passed
+            Sim s = near("50;5");
+            s.bd = 25; s.kmh = 0;
+            eq("turnHold red-light 3m: clear held", null, s.stock(CLEAR));
+            s.go(180000);
+            eq("turnHold red-light 3m: still held after 3 full minutes at 0 km/h", "7 1 1 3* held", on(s.screen) + " " + StockHold.state());
+            s.kmh = 30; s.bd = 10; s.go(1000);
+            s.turn(70, 4, 1, 350);
+            s.go(500);
+            eq("turnHold red-light 3m: released on passed with 0 tasks left", "clear 1 null idle", on(s.screen) + " " + s.sends + " " + s.task + " " + StockHold.state());
+            eq("turnHold red-light 3m: log end=passed", true, s.hold().startsWith("passed "));
+
+            // 2. Tunnel: phone freezes at bd=20 m (<= PIC_M) while car drives at 36 km/h (10 m/s) -> must hold past 20 m, then end=dist at >= 20+30=50 m (4.5 s held -> 5.0 s dist)
+            s = near("50;5");
+            s.bd = 20; s.kmh = 36;
+            s.stock(B);
+            s.go(4500);   // 45 m traveled (< 50 m)
+            eq("turnHold tunnel: still held at 45 m (< 20+30 m)", "7 1 1 3* held", on(s.screen) + " " + StockHold.state());
+            s.go(500);    // 50 m traveled (>= 50 m)
+            eq("turnHold tunnel: released by distance (end=dist) neutral white, 0 tasks left", "1 1 3 1 null idle", on(s.screen) + " " + s.sends + " " + s.task + " " + StockHold.state());
+            eq("turnHold tunnel: log end=dist with d=", true, s.hold().startsWith("dist ") && s.hold().contains(" d="));
+            // Same frozen turn is spent -> not re-held
+            eq("turnHold tunnel: spent turn not held again", "clear", on(s.stock(CLEAR)));
+
+            // 3. Phone hint lost (guide=false, n.h==null): stopped -> stays held; driving -> ends by dist (neutral white); speed unknown -> fallback cap
+            s = near("50;5");
+            s.bd = 20; s.kmh = 0;
+            s.stock(B); s.guide = false;
+            s.go(30000);
+            eq("turnHold hint-lost stopped 30s: stays held", "7 1 1 3* held", on(s.screen) + " " + StockHold.state());
+            s.kmh = 36; s.go(5500);   // 55 m >= 20+30=50 m
+            eq("turnHold hint-lost then drives past: end=dist neutral white", "1 1 3 dist null idle", on(s.screen) + " " + s.hold().substring(0, 4) + " " + s.task + " " + StockHold.state());
+            // Speed unknown (-1): fallback to seconds cap (5 s)
+            s = near("50;5");
+            s.bd = 20; s.kmh = -1;
+            s.stock(B); s.guide = false;
+            s.go(4900);
+            eq("turnHold speed-unknown 4.9s: held", "held", StockHold.state());
+            s.go(200);
+            eq("turnHold speed-unknown 5s: fallback end=cap", "1 1 3* cap null idle", on(s.screen) + " " + s.hold().substring(0, 3) + " " + s.task + " " + StockHold.state());
+
+            // 4. Rerouting while holding -> end=turn within 500 ms
+            s = near("50;5");
+            s.bd = 30; s.kmh = 0;
+            s.stock(CLEAR); SlanesNext.status(3); s.silent = true; s.go(500);
+            eq("turnHold rerouting: end=turn, 0 tasks left", "clear turn null idle", on(s.screen) + " " + s.hold().substring(0, 4) + " " + s.task + " " + StockHold.state());
+
+            // 5. Consecutive turn within 60 m -> never held
+            s = near("50;5");
+            s.bd = 20; s.kmh = 0; s.next = new long[] { 4, 1, 20 + 50, 0 };
+            eq("turnHold next turn within 60m: immediate pass", "1 1 3* idle", on(s.stock(B)) + " " + StockHold.state());
+
+            // 6. Multiple next-junction pictures arrive during long hold -> only LAST goes out once
+            s = near("50;5");
+            s.bd = 20; s.kmh = 0;
+            s.stock(CLEAR); s.go(10000); s.stock(B); s.go(10000); s.stock(C);
+            eq("turnHold multi-pic: screen stays old lanes during hold", "7 1 1 3* held", on(s.screen) + " " + StockHold.state());
+            s.turn(66, 4, 1, 200); s.go(500);
+            eq("turnHold multi-pic: last picture C goes out once, got=3", "7* 7* 1 1 true", on(s.screen) + " " + s.sends + " " + s.hold().contains("got=3"));
+
+            // 7. Ignition off / guidance end / projection end / sleep jump while holding -> 0 tasks left
+            // 7a. Ignition off / guidance end (ROLE_NONE + release)
+            s = near("50;5");
+            s.bd = 20; s.kmh = 0; s.stock(B); s.go(10000);
+            s.role = MainOwner.ROLE_NONE; SlanesNext.release(); s.go(500);
+            eq("turnHold ignition/guidance end: cleared and 0 tasks", "clear cleared null idle", on(s.screen) + " " + s.hold().substring(0, 7) + " " + s.task + " " + StockHold.state());
+            // 7b. Projection over (gate lets stock's own frame through)
+            s = near("50;5");
+            s.bd = 20; s.kmh = 0; s.stock(CLEAR); s.go(10000);
+            byte[] own = { 9 };
+            eq("turnHold projection over: stock frame passes and 0 tasks", "true null idle", (gate(s, own) == own) + " " + s.task + " " + StockHold.state());
+            // 7c. Sleep jump (> 15 s gap between ticks) while holding
+            s = near("50;5");
+            s.bd = 20; s.kmh = 0; s.stock(CLEAR); s.go(500);
+            s.now += 60000; s.at = s.now; s.go(1);   // wake after 60 s sleep
+            eq("turnHold sleep jump: ends immediately on first wake tick, 0 tasks", "clear cap null idle", on(s.screen) + " " + s.hold().substring(0, 3) + " " + s.task + " " + StockHold.state());
+
+            // 8. Kill-switch (persist.gen5w.hud.slhturn.off=1) matches 1.0.2 (50;5) byte-for-byte & log-for-log even with kmh=0
+            Sim off = near("50;5");
+            off.p.put(StockHold.PROP_TURN_OFF, "1"); off.now += 1100; StockLanes.on();
+            off.bd = 20; off.kmh = 0; off.stock(CLEAR);
+            off.go(4900);
+            eq("turnHold kill-switch OFF 4.9s: still held", "7 1 1 3*", on(off.screen));
+            off.go(200);
+            eq("turnHold kill-switch OFF 5s: exact 1.0.2 cap log without d=", "clear cap ms=5000 m=20->20 got=1 last=clear", on(off.screen) + " " + off.hold());
+
+            // 9. Claude audit #1 (HIGH): quiet phone at red light (silent=true -> KEY_TURN stale >15s while heartbeat keeps guide/n.h alive) -> stays held past 20 s!
+            s = near("50;5");
+            s.bd = 25; s.kmh = 0;
+            eq("audit #1 quiet phone: clear held", null, s.stock(CLEAR));
+            s.silent = true;   // stops SlanesNext.cur() updates -> KEY_TURN becomes >15 s stale, while guide=true (heartbeat keeps n.h alive)
+            s.go(25000);
+            eq("audit #1 quiet phone 25s (>15s stale turn): STILL HELD", "7 1 1 3* held", on(s.screen) + " " + StockHold.state());
+            s.silent = false; s.turn(70, 4, 1, 350); s.go(500);
+            eq("audit #1 quiet phone -> turn passes: end=passed", "clear passed null idle", on(s.screen) + " " + s.hold().substring(0, 6) + " " + s.task + " " + StockHold.state());
+
+            // 10. Claude audit #2 (HIGH): stopped car with 2 km/h noise (< MOVE_KMH=3) stays held even for 120 s (no false end=dist)
+            s = near("50;5");
+            s.bd = 20; s.kmh = 2; s.silent = true;
+            s.stock(CLEAR); s.go(120000);
+            eq("audit #2 2 km/h standstill noise 120s: STILL HELD, d=0", "7 1 1 3* held", on(s.screen) + " " + StockHold.state());
+
+            // 11. Claude audit #4 (MED): gate() reads slightly earlier nowMs() than check() lastTickMs (within 2 s slack) -> NO false cap
+            s = near("50;5");
+            s.bd = 20; s.kmh = 0;
+            s.stock(CLEAR); s.go(1000);
+            s.now -= 500;   // simulate gate() having read nowMs() 500 ms before check() bumped lastTickMs
+            eq("audit #4 interleaving slack -500ms: stays held", null, s.stock(CLEAR));
+            eq("audit #4 still held after slack", "held", StockHold.state());
+            s.now -= 5000;  // real backwards clock jump (> BACK_SLACK_MS) -> ends with cap
+            eq("audit #4 real backwards clock jump (>2s): end=cap", "clear", on(s.stock(CLEAR)));
+            eq("audit #4 backwards jump log cap", true, s.hold().startsWith("cap "));
+
+            // 12. Claude audit #5 (MED): live phone corrects distance 10 m -> 28 m while driving 18 km/h (5 m/s) -> targetM=28 keeps hold alive past 45 m (10+30=40 would fail if targetM=n.h.bd removed!)
+            s = near("50;5");
+            s.bd = 10; s.kmh = 18;
+            s.stock(CLEAR);
+            s.go(4000);   // 20 m traveled
+            s.bd = 28;    // phone corrects distance up to 28 m (>=10+5) -> resets targetM=28, traveledM=0
+            s.go(9000);   // 45 m traveled since correction (> 10+30=40, < 28+30=58)
+            eq("audit #5 live phone distance correction 10->28m: still held at 45m since correction", "7 1 1 3* held", on(s.screen) + " " + StockHold.state());
+            s.go(3000);   // 60 m traveled since correction (>= 28+30=58)
+            eq("audit #5 live phone distance correction 10->28m: ends dist at 60m", "clear dist null idle", on(s.screen) + " " + s.hold().substring(0, 4) + " " + s.task + " " + StockHold.state());
+
+            // 13. Claude audit #6 (LOW) + audit2 A (speed=-1 quiet phone >15s): live phone (n.h!=null) with unknown speed (-1) stays held past 25 s even when quiet >15s
+            s = near("50;5");
+            s.bd = 25; s.kmh = -1;
+            s.stock(CLEAR); s.silent = true;
+            s.go(25000);
+            eq("audit2 A (speed unknown -1, quiet phone 25s, n.h!=null): STILL HELD past 20s", "7 1 1 3* held", on(s.screen) + " " + StockHold.state());
+
+            // 14. Claude audit2 A (HIGH): quiet phone 60s -> Leafia heartbeat ends (guide=false, n.h==null) at 0 km/h -> STILL HELD past 3 min (180s), then releases end=passed!
+            s = near("50;5");
+            s.bd = 25; s.kmh = 0; s.stock(CLEAR); s.silent = true;
+            s.go(60000);
+            s.guide = false;   // Leafia 60 s heartbeat expires -> n.h == null while KEY_TURN still holds turn
+            s.go(120000);      // total 180 s (3 full minutes) stopped at red light
+            eq("audit2 A (quiet 60s + hint gone 120s = 180s at 0 km/h): STILL HELD", "7 1 1 3* held", on(s.screen) + " " + StockHold.state());
+            s.guide = true; s.silent = false; s.turn(70, 4, 1, 350); s.go(500);
+            eq("audit2 A -> turn passes after 180s: end=passed", "clear passed null idle", on(s.screen) + " " + s.hold().substring(0, 6) + " " + s.task + " " + StockHold.state());
+
+            // 15. Claude audit2 F (#7): orphaned AA role with cleared KEY_TURN ends IMMEDIATELY (end=turn); kept KEY_TURN + stuck 0 km/h + lost hint bounded at STUCK_CAP_MS (600 s)
+            s = near("50;5");
+            s.bd = 20; s.kmh = 0; s.stock(B); s.guide = false; s.silent = true;
+            SlanesNext.release();   // clears KEY_TURN (orphaned role / guidance end)
+            s.go(500);
+            eq("audit2 #7 (orphaned role / cleared KEY_TURN while n.h==null): immediate end=turn", "1 1 3* turn null idle", on(s.screen) + " " + s.hold().substring(0, 4) + " " + s.task + " " + StockHold.state());
+            s = near("50;5");
+            s.bd = 20; s.kmh = 0; s.stock(B); s.guide = false; s.silent = true;
+            s.go(599500);
+            eq("audit2 F (stuck 0 km/h + hint lost 599.5s): still held", "held", StockHold.state());
+            s.go(1000);
+            eq("audit2 F (stuck 0 km/h + hint lost 600s STUCK_CAP_MS): end=cap, 0 tasks left", "1 1 3* cap null idle", on(s.screen) + " " + s.hold().substring(0, 3) + " " + s.task + " " + StockHold.state());
+
+            // 16. Claude audit2 B + audit3 N1: phone quiet 16 s BEFORE clear -> stopped (0 km/h) stays held; driving (36 km/h) or speed=-1 releases on first check (end=turn)!
+            s = near("50;5");
+            s.bd = 25; s.kmh = 0; s.silent = true;
+            s.now += 16000; s.at = s.now;
+            eq("audit2 B (phone quiet 16s before clear, stopped 0 km/h): hold starts", null, s.stock(CLEAR));
+            s.go(1000);
+            eq("audit2 B / N1 (stopped 0 km/h): stays held after first check", "7 1 1 3* held", on(s.screen) + " " + StockHold.state());
+            // N1 driving: 20 m, 36 km/h, phone quiet 16 s -> first check releases immediately (end=turn, NOT held 5 s!)
+            s = near("50;5");
+            s.bd = 20; s.kmh = 36; s.silent = true;
+            s.now += 16000; s.at = s.now;
+            s.stock(CLEAR); s.go(500);
+            eq("audit3 N1 (quiet 16s while driving 36 km/h): released on first check end=turn", "clear turn null idle", on(s.screen) + " " + s.hold().substring(0, 4) + " " + s.task + " " + StockHold.state());
+            // N1 speed unknown (-1): quiet 16 s -> first check releases immediately (end=turn, NOT held 44 s!)
+            s = near("50;5");
+            s.bd = 20; s.kmh = -1; s.silent = true;
+            s.now += 16000; s.at = s.now;
+            s.stock(CLEAR); s.go(500);
+            eq("audit3 N1 (quiet 16s with speed=-1): released on first check end=turn", "clear turn null idle", on(s.screen) + " " + s.hold().substring(0, 4) + " " + s.task + " " + StockHold.state());
+            // SH:898 shownTurn stale: picture itself arrives after 16 s quiet phone, then clear arrives while stopped -> still holds!
+            s = new Sim("50;5"); s.now += 1100; StockLanes.on();
+            s.tell(); s.silent = true; s.bd = 25; s.kmh = 0;
+            s.now += 16000; s.at = s.now;
+            s.stock(A);   // shown() records shownTurn from turnRaw despite n.turn == 0
+            eq("audit3 SH:898 (picture arrived after 16s quiet, stopped): clear still held", null, s.stock(CLEAR));
+            s.go(1000);
+            eq("audit3 SH:898: still held", "7 1 1 3* held", on(s.screen) + " " + StockHold.state());
+
+            // 17. Claude audit2 C + audit3 N2: end=dist paints pic B neutral white AND sets blind=true so hud_slpaint watch() never repaints it blue for passed turn!
+            String prevPaint = paintOff;
+            paintOff = "";   // enable hud_slpaint + hud_slagain
+            try {
+                Sim2 s2 = new Sim2("50;5"); s2.now += 1100; StockLanes.on();
+                s2.turn(67, 4, 2, 200);
+                s2.stock(A);
+                s2.bd = 20; s2.kmh = 36; s2.silent = true;
+                s2.pic(B, 80);
+                s2.go(5500);
+                eq("audit2 C (end=dist with pic B): neutral white (no *) and end=dist", "1 1 3 dist idle", on(s2.screen) + " " + s2.hold().substring(0, 4) + " " + StockHold.state());
+                StockLanes.remain(0x17e6, new int[] { 30, 0, 0, 0 });
+                s2.silent = false;   // phone still repeats same frozen turn while watch/nearer ticks
+                s2.go(3000);
+                eq("audit3 N2 (hud_slpaint ON after end=dist): stays neutral white (blind=true, NOT repainted blue)", "1 1 3", on(s2.screen));
+            } finally {
+                paintOff = prevPaint;
+            }
+
+            // 17b. Claude audit3 SH:523: downward bd update while stopped lowers targetM (40->15m -> drives 50m >= 15+30=45m -> end=dist, whereas 40+30=70m would stay held!)
+            s = near("50;5");
+            s.bd = 40; s.kmh = 0;
+            s.stock(CLEAR);
+            s.bd = 15; s.go(500);   // phone moves closer while stopped -> targetM lowered from 40 to 15
+            s.kmh = 36; s.silent = true;
+            s.go(5000);   // 50 m traveled (>= 15+30=45 m, < 40+30=70 m)
+            eq("audit3 SH:523 (downward targetM 40->15m while stopped): ends dist at 50m", "clear dist null idle", on(s.screen) + " " + s.hold().substring(0, 4) + " " + s.task + " " + StockHold.state());
+
+            // 18. Claude audit2 D (LOW): rerouting (status 3) while n.h == null at 0 km/h -> end=turn within 500 ms
+            s = near("50;5");
+            s.bd = 20; s.kmh = 0; s.stock(CLEAR); s.guide = false; s.silent = true;
+            SlanesNext.status(3);
+            s.go(500);
+            eq("audit2 D (rerouting while n.h==null at 0 km/h): immediate end=turn", "clear turn null idle", on(s.screen) + " " + s.hold().substring(0, 4) + " " + s.task + " " + StockHold.state());
+
+            // 19. Claude audit2 E (LOW): phone bd dithering 18<->19 every tick at 36 km/h -> STILL ends by dist (does not reset traveledM)
+            s = near("50;5");
+            s.bd = 18; s.kmh = 36; s.stock(CLEAR);
+            for (int i = 0; i < 12; i++) {
+                s.bd = (i % 2 == 0) ? 19 : 18;
+                s.go(500);
+                if (!"held".equals(StockHold.state())) break;
+            }
+            eq("audit2 E (18<->19 bd dither at 36 km/h): ends by dist", "clear dist null idle", on(s.screen) + " " + s.hold().substring(0, 4) + " " + s.task + " " + StockHold.state());
+        } finally {
+            turnHoldOffDefault = prev;
+        }
+    }
 
     public static void main(String[] x) throws Exception {
-        eq("the property name fits KitKat", true, StockHold.PROP.length() <= 31 && StockHold.PROP_CFG.length() <= 31 && StockLanes.PROP_PAINT_OFF.length() <= 31);
+        eq("the property name fits KitKat", true, StockHold.PROP.length() <= 31 && StockHold.PROP_CFG.length() <= 31 && StockHold.PROP_TURN_OFF.length() <= 31 && StockLanes.PROP_PAINT_OFF.length() <= 31);
         eq("parseCfg default", "20 60 50", StockHold.parseCfg(null)[0] + " " + StockHold.parseCfg(null)[1] + " " + StockHold.parseCfg(null)[2]);
         int[] pc = StockHold.parseCfg("10;120;80");
         eq("parseCfg custom", "10 120 80", pc[0] + " " + pc[1] + " " + pc[2]);
@@ -364,6 +610,29 @@ public final class StockHoldTest {
         s = near("50;5");
         s.bd = 40; s.stock(CLEAR); s.go(5100);
         eq("the metres stand still at 40 m: gone at 5 s", "clear cap ms=5000", on(s.screen) + " " + s.hold().substring(0, 11));
+
+        // Audit 12-29 MED #4: CarPlay (ROLE_CP -> THEIRS) taking over the slot MUST NOT send updateRemainDis clear!
+        {
+            final List<String> cpRemainSent = new ArrayList<String>();
+            StockLaneDist.reset(new StockLaneDist.Port() {
+                public boolean ready() { return false; }
+                public boolean post(Runnable r, long ms) { return false; }
+                public void remove(Runnable r) { }
+                public int speedKmh() { return 50; }
+                public void log(String l) { }
+                public void sendRemainDis(Object clu, int d, int u, int dec, int t) { cpRemainSent.add(d + "/" + u + "/" + dec + "/" + t); }
+            });
+            s = near("50;5");
+            StockLanes.remain(0x17e6, new int[] { 200, 0, 0, 0 });
+            s.bd = 200;
+            s.stock(A);
+            int beforeCp = cpRemainSent.size();
+            s.role = MainOwner.ROLE_CP;
+            s.stock(CLEAR); // StockHold.make sees !n.mine() with n.slot == THEIRS -> clear(n, call) MUST NOT emit 0xffff!
+            eq("audit#4 CarPlay THEIRS takeover sends ZERO updateRemainDis clear", beforeCp, cpRemainSent.size());
+            eq("audit#4 sentValid cleared silently on THEIRS", false, StockLaneDist.isSentValid());
+            StockLaneDist.reset(null);
+        }
 
         // a new picture that may be this turn's own is never held back
         s = near("50;5"); s.bd = 35;
@@ -560,11 +829,183 @@ public final class StockHoldTest {
         s.go(5100);
         eq("the second has its own count", true, s.hold().startsWith("cap ms=5000 "));
 
+        turnHoldUntilPassed();
+        nextJunctionRepaintClearsStaleBlue();
         random();
+        randomTurnHold();
         world();
         real();
         System.out.println("StockHoldTest: " + ok + " ok, " + bad + " bad");
         if (bad > 0) System.exit(1);
+    }
+
+    /** Random drives under the new default-ON hold-until-turn-passed rule: no 5 s cap, ends by passed/turn/new/dist, 0 wrong, 0 tasks left. */
+    static void randomTurnHold() {
+        String prev = turnHoldOffDefault;
+        turnHoldOffDefault = "";
+        try {
+            Random r = new Random(1228);
+            int wrong = 0, caps = 0, left = 0, holds = 0, passed = 0, dists = 0, up = 0, up0 = 0, turns = 0;
+            byte[][] F = { A, B, C, CLEAR, CLEAR };
+            for (int d = 0; d < 2000; d++) {
+                long seed = r.nextLong();
+                String[] end = new String[2];
+                int[] atTurn = new int[2];
+                for (int w = 0; w < 2; w++) {
+                    Random q = new Random(seed);
+                    Sim s = new Sim(w == 0 ? "0;0" : null);
+                    s.turn(67, 4, 2, 150);
+                    for (int i = 0; i < 400; i++) {   // 0.25 s steps
+                        int v = q.nextInt(12) == 0 ? 0 : 4;
+                        s.kmh = v == 0 ? 0 : 58;   // 4 m / 0.25 s = 16 m/s ≈ 58 km/h
+                        if (s.bd > v) s.bd -= v; else {
+                            atTurn[w] += s.screen != null && s.screen[1] > 0 ? 1 : 0;
+                            if (w == 0) turns++;
+                            boolean l = q.nextBoolean();
+                            s.turn(q.nextInt(4) == 0 ? s.bt : l ? 66 : 67, 4, l ? 1 : 2, 60 + q.nextInt(200));
+                        }
+                        int k = q.nextInt(50);
+                        byte[] f = F[q.nextInt(5)];
+                        if (k < 5) s.stock(f);
+                        s.go(250);
+                    }
+                    s.kmh = 58;
+                    s.stock(F[q.nextInt(4)]);
+                    s.go(10000);   // 160 m traveled: any stalled hold ends cleanly via dist
+                    end[w] = on(s.screen).replace("*", "");
+                    if (s.task != null || !StockHold.state().equals("idle")) left++;
+                    for (String l : s.log) if (l.startsWith("SLanes: hold end=")) {
+                        holds++;
+                        if (l.contains("end=passed") || l.contains("end=turn")) passed++;
+                        if (l.contains("end=dist")) dists++;
+                        if (l.contains("end=cap")) caps++;
+                    }
+                }
+                if (!end[0].equals(end[1])) wrong++;
+                up0 += atTurn[0];
+                up += atTurn[1];
+            }
+            System.out.println("     random turn-hold drives: 2000, " + turns + " turns, lanes up at the turn " + up0 + " -> " + up + ", " + holds + " holds (" + passed + " passed, " + dists + " dist, " + caps + " cap)");
+            eq("randomTurnHold: wrong / cap with known speed / left over", "0 0 0", wrong + " " + caps + " " + left);
+            eq("randomTurnHold: more lanes at the turn", true, up > up0 && holds > 500);
+        } finally {
+            turnHoldOffDefault = prev;
+        }
+    }
+
+    /**
+     * HUD 1.0.4 (Audit B #3/#4):
+     * - When an unpassed turn's blue lanes are shown (30 m before turn 66) and 0x17e6 jumps early to 400 m
+     *   without a new 0x17ef, StockHold MUST keep the blue turn highlight until turn 66 actually passes!
+     * - On an early (different-junction) picture where the current junction is NOT an unpassed phone turn
+     *   (e.g. phone turn 1500 m away, stock junction 30 m -> 400 m), next-junction repaint uses live decremented
+     *   distance (392 m, not frozen 400 m).
+     */
+    static void nextJunctionRepaintClearsStaleBlue() {
+        String prevPaint = paintOff;
+        paintOff = "";
+        try {
+            Sim2 s = new Sim2("50;5");
+            s.kmh = 36;
+            s.turn(66, 4, 1, 30); // left turn at 30 m (unpassed!)
+            StockLaneDist.recordSpeedFromBar(36, s.now);
+            StockLanes.remain(0x17e6, new int[] { 30, 0, 0, 0 });
+            s.stock(A); // A has left + straight lanes; same junction at 30 m -> paints left lane blue!
+            String before = on(s.screen);
+            eq("next-junc repaint: initial 30m left turn painted blue", true, before.contains("*"));
+            // Stock 0x17e6 jumps to next junction 400 m while phone turn 66 has NOT passed yet -> MUST stay blue (Audit B #4)!
+            s.now += 100;
+            StockLaneDist.recordSpeedFromBar(36, s.now);
+            StockLanes.remain(0x17e6, new int[] { 400, 0, 0, 0 });
+            s.go(600);
+            String stillBeforeTurn = on(s.screen);
+            eq("Audit B #4: blue left lane stays blue when 0x17e6 jumps 30->400 before turn passes", true, stillBeforeTurn.contains("*"));
+
+            // Audit #3a: jump during hold -> new picture arrives -> first watch MUST NOT repaint new picture with stale 400m!
+            Sim2 s2 = new Sim2("50;5");
+            s2.kmh = 36;
+            s2.turn(66, 4, 1, 30); // left turn at 30 m
+            StockLanes.remainAt(new int[] { 30, 0, 0, 0 }, s2.now);
+            s2.stock(A);
+            s2.stock(CLEAR); // begins hold on A!
+            eq("next-junc held: hold active", true, StockHold.state().contains("held"));
+            StockHold.onStockNextJunction(400); // jump arrives while held
+            s2.turn(67, 4, 2, 120); // new turn ends hold and shows new pic B
+            StockLanes.remainAt(new int[] { 120, 0, 0, 0 }, s2.now);
+            s2.stock(B);
+            int logsBeforeWatch = s2.log.size();
+            s2.go(600); // first watch after new pic B
+            boolean staleRepaint = false;
+            for (int i = logsBeforeWatch; i < s2.log.size(); i++) {
+                if (s2.log.get(i).contains("SLanes: next-junc repaint")) staleRepaint = true;
+            }
+            eq("next-junc held->new pic: first watch does NOT run stale next-junc repaint", false, staleRepaint);
+
+            // Audit #3b: live decremented distance is used at repaint time (not frozen jump distance) on a different-junction early picture
+            final Sim2 s3 = new Sim2("50;5");
+            s3.kmh = 72; // 20 m/s
+            StockLaneDist.reset(new StockLaneDist.Port() {
+                public boolean ready() { return true; }
+                public boolean post(Runnable r, long ms) { return true; }
+                public void remove(Runnable r) { }
+                public void sendRemainDis(Object c, int d, int u, int dec, int t) { }
+                public int speedKmh() { return s3.kmh; }
+                public void log(String l) { }
+            });
+            s3.turn(66, 4, 1, 1500); // phone turn far away -> 30 m stock picture is an early/different junction (not unpassed turn)
+            StockLaneDist.recordSpeedFromBar(72, s3.now);
+            StockLanes.remain(0x17e6, new int[] { 30, 0, 0, 0 });
+            s3.stock(A);
+            s3.now += 100;
+            StockLaneDist.recordSpeedFromBar(72, s3.now);
+            StockLanes.remain(0x17e6, new int[] { 400, 0, 0, 0 }); // jumps to 400 at t+100
+            s3.go(400); // 400 ms later (at t+500, Watch due!) at 72 km/h (20 m/s) -> car moved 8 m -> live distance is 392 m!
+            boolean usedLive = false;
+            for (String l : s3.log) if (l.contains("SLanes: next-junc repaint sec=392")) usedLive = true;
+            eq("next-junc live distance: repaint uses decremented 392m instead of frozen 400m", true, usedLive);
+
+            // Audit B11: pendingNextJunc must NOT be lost when port.canSend(clu) returns false; retries once canSend becomes true
+            final Sim2 sB11 = new Sim2("50;5");
+            sB11.kmh = 36;
+            sB11.turn(66, 4, 1, 1500);
+            StockLanes.remain(0x17e6, new int[] { 30, 0, 0, 0 });
+            sB11.stock(A);
+            sB11.noCall = true;
+            StockLanes.remain(0x17e6, new int[] { 400, 0, 0, 0 });
+            sB11.go(600);
+            boolean ranWhileBlocked = false;
+            for (String l : sB11.log) if (l.contains("SLanes: next-junc repaint")) ranWhileBlocked = true;
+            sB11.noCall = false;
+            sB11.go(1000);
+            boolean ranAfterUnblock = false;
+            for (String l : sB11.log) if (l.contains("SLanes: next-junc repaint")) ranAfterUnblock = true;
+            eq("Audit B11: pendingNextJunc survives canSend=false and fires once canSend=true", true, !ranWhileBlocked && ranAfterUnblock);
+
+            // Audit B #2 (ReproAgain): after passing 100 m turn with 350 m next-junction lanes, repaint passes n.ms (250 m, NOT 150 m double-subtracted!)
+            final java.util.List<Integer> againDists = new java.util.ArrayList<Integer>();
+            final Sim2 s4 = new Sim2("50;5");
+            s4.p.put(LaneEngineV2.PROP_ON, "1");
+            s4.kmh = 36;
+            StockLaneDist.reset(new StockLaneDist.Port() {
+                public boolean ready() { return true; }
+                public boolean post(Runnable r, long ms) { s4.q.add(new Object[] { Long.valueOf(s4.now + ms), r }); return true; }
+                public void remove(Runnable r) { for (int i = s4.q.size() - 1; i >= 0; i--) if (s4.q.get(i)[1] == r) s4.q.remove(i); }
+                public void sendRemainDis(Object c, int d, int u, int dec, int t) { againDists.add(Integer.valueOf(d)); }
+                public int speedKmh() { return s4.kmh; }
+                public void log(String l) { }
+            });
+            s4.turn(67, 4, 2, 100);
+            s4.pic(pic(1, 1, 3), 350);
+            while (s4.bd > 5) { s4.bd -= 5; s4.go(500); }
+            int beforePass = againDists.size();
+            s4.turn(70, 4, 1, 1500);
+            s4.go(1000);
+            int firstAfterPass = againDists.size() > beforePass ? againDists.get(beforePass).intValue() : -1;
+            eq("Audit B #2 (ReproAgain): repaint after turn passes 250m with n.ms (no double subtraction to 150m)", 250, firstAfterPass);
+        } finally {
+            StockLaneDist.reset(null);
+            paintOff = prevPaint;
+        }
     }
 
     static byte[] copy(byte[] f) { return f == null ? null : f.clone(); }
@@ -760,8 +1201,156 @@ public final class StockHoldTest {
             if (i == 0) { eq("real port, NaviBar's thread not there: not held", false, waits); continue; }
             eq("real port: held", "true 0", waits + " " + c.size());
             Thread.sleep(1600);
-            eq("real port: one updateLaneInfo with the clear after a second", "1 clear idle", c.size() + " " + on(c.got.get(0)) + " " + StockHold.state());
+            eq("real port (turnHold ON, live phone, kmh=-1): still held past 1s cap", "0 held", c.size() + " " + StockHold.state());
+            p.put(SlanesNext.KEY_TURN, "1;" + System.nanoTime() / 1000000L + ";" + (8 + i));
+            Thread.sleep(700);
+            eq("real port (turnHold ON): one updateLaneInfo with the clear on turn passed", "1 clear idle", c.size() + " " + (c.size() > 0 ? on(c.got.get(0)) : "none") + " " + StockHold.state());
+        }
+        // Also verify real port with turnHold kill-switch OFF still releases at 1 s cap
+        p.put(StockHold.PROP_TURN_OFF, "1");
+        {
+            Cluster c = new Cluster();
+            StockHold.reset(null);
+            StockHold.config("50;1");
+            h.set(null, new android.os.Handler(null));
+            bd[0] = 200;
+            p.put(SlanesNext.KEY_TURN, "1;" + System.nanoTime() / 1000000L + ";99");
+            StockLanes.keep(A.clone());
+            StockLanes.gate(c, null, true);
+            bd[0] = 30;
+            StockLanes.keep(CLEAR.clone());
+            boolean waits = StockLanes.gate(c, null, true) == null;
+            eq("real port (kill-switch OFF): held", "true 0", waits + " " + c.size());
+            Thread.sleep(1600);
+            eq("real port (kill-switch OFF): one updateLaneInfo with the clear after a second", "1 clear idle", c.size() + " " + (c.size() > 0 ? on(c.got.get(0)) : "none") + " " + StockHold.state());
         }
         h.set(null, null);
+
+        // Audit r2 MED: gate() ordering check — on a new stock lane picture (different junction, fresh 0x17e6, NO cached speed),
+        // StockLaneDist must emit updateRemainDis(280) BEFORE StockLanes.gate() returns the lane bytes to updateLaneInfo!
+        {
+            final java.util.List<String> order = new java.util.ArrayList<String>();
+            final HashMap<String, String> op = new HashMap<String, String>();
+            op.put(StockLanes.PROP_ON, "1");
+            op.put(StockHold.PROP, "0;0");
+            final long[] nowRef = { 10000L };
+            StockLanes.reset(new StockLanes.Env() {
+                public String getProp(String k) { String v = op.get(k); return v == null ? "" : v; }
+                public int role() { return MainOwner.ROLE_AA; }
+                public StockLanes.Hint phone() { return new StockLanes.Hint("aa", 0, Long.MAX_VALUE, 67, 900); }
+                public long[] cur() { return null; }
+                public long[] next() { return null; }
+                public long nowMs() { return nowRef[0]; }
+                public void log(String l) { }
+            });
+            StockHold.reset(null);
+            StockLaneDist.reset(new StockLaneDist.Port() {
+                public boolean ready() { return true; }
+                public boolean post(Runnable r, long ms) { return true; }
+                public void remove(Runnable r) { }
+                public void sendRemainDis(Object c, int dist, int unit, int dec, int toll) { order.add("dist:" + dist); }
+                public int speedKmh() { return -1; }
+                public void log(String line) { }
+            });
+            Object fakeClu = new Object();
+            StockLaneDist.onStockRemain(fakeClu, 280, 9995L, StockHold.OURS);
+            StockLanes.keep(A.clone());
+            byte[] out = StockLanes.gate(fakeClu, null, true);
+            if (out != null) order.add("lanes:" + (out[1] & 0xff));
+            eq("audit r2 MED gate order: dist:280 emitted BEFORE lanes:4 returned (no cached speed)", "[dist:280, lanes:4]", order.toString());
+        }
+
+        // Audit B ReproPass P1: early next-junction 0x17e6=600 at 25 m before turn (no new 0x17ef, no second 0x17e6)
+        // must stay blue until turn passes, then immediately clear old right-turn blue & show adjusted 570->520 m distance on turn change.
+        {
+            paintOff = "";
+            turnHoldOffDefault = "";
+            final Sim2 s = new Sim2("50;5");
+            s.p.put(LaneEngineV2.PROP_ON, "1");
+            s.kmh = 36;
+            final String[] lastDist = { "none" };
+            StockLaneDist.reset(new StockLaneDist.Port() {
+                public boolean ready() { return true; }
+                public boolean post(Runnable r, long ms) { s.q.add(new Object[] { s.now + ms, r }); return true; }
+                public void remove(Runnable r) { for (int i = s.q.size() - 1; i >= 0; i--) if (s.q.get(i)[1] == r) s.q.remove(i); }
+                public void sendRemainDis(Object c, int d, int u, int dec, int t) { lastDist[0] = d == 0xffff ? "off" : (u == 0 ? d + "m" : d + "." + dec + "km"); }
+                public int speedKmh() { return s.kmh; }
+                public void log(String l) { }
+            });
+            byte[] rightOnly = pic(3, 3, 3);
+            s.turn(67, 4, 2, 200);
+            s.pic(rightOnly, 200);
+            while (s.bd > 25) { s.bd -= 5; s.go(500); }
+            StockLanes.remain(0x17e6, new int[] { 600, 0, 0, 0 });
+            eq("ReproPass P1 before turn: stays right-blue 3* 3* 3*", "3* 3* 3*", on(s.screen));
+            while (s.bd > 5) { s.bd -= 5; s.go(500); }
+            s.go(500);
+            s.turn(68, 2, 1, 1500);
+            s.go(600);
+            eq("ReproPass P1 right after turn: repainted white 3 3 3 (no stale blue)", "3 3 3", on(s.screen));
+            eq("ReproPass P1 right after turn: distance switched to 570m", "570m", lastDist[0]);
+            s.go(4700);
+            eq("ReproPass P1 5s after turn: stays white 3 3 3 and counts down to 520m", "3 3 3 520m", on(s.screen) + " " + lastDist[0]);
+            StockLaneDist.reset(null);
+        }
+
+        // hud_slhturn_cfg (160246): strict all-or-nothing parsing (no clamping), live apply, defaults == 30;3;5
+        {
+            paintOff = "1";
+            eq("hud_slhturn_cfg empty -> defaults", "[30, 3, 5]", java.util.Arrays.toString(StockHold.parseTurnCfg("")));
+            eq("hud_slhturn_cfg null -> defaults", "[30, 3, 5]", java.util.Arrays.toString(StockHold.parseTurnCfg(null)));
+            eq("hud_slhturn_cfg TURN_CFG_DEFAULT -> defaults", "[30, 3, 5]", java.util.Arrays.toString(StockHold.parseTurnCfg(StockHold.TURN_CFG_DEFAULT)));
+            eq("hud_slhturn_cfg wrong count -> ALL defaults", "[30, 3, 5]", java.util.Arrays.toString(StockHold.parseTurnCfg("40;5")));
+            eq("hud_slhturn_cfg out-of-bounds moveKmh=0 -> ALL defaults (no clamp)", "[30, 3, 5]", java.util.Arrays.toString(StockHold.parseTurnCfg("40;0;10")));
+            eq("hud_slhturn_cfg out-of-bounds passOverM=151 -> ALL defaults (no clamp)", "[30, 3, 5]", java.util.Arrays.toString(StockHold.parseTurnCfg("151;5;10")));
+            eq("hud_slhturn_cfg out-of-bounds distReset=51 -> ALL defaults (no clamp)", "[30, 3, 5]", java.util.Arrays.toString(StockHold.parseTurnCfg("40;5;51")));
+            eq("hud_slhturn_cfg valid custom", "[60, 5, 10]", java.util.Arrays.toString(StockHold.parseTurnCfg("60;5;10")));
+            // Live effect: raise passOverM from 30 -> 60 -> at 20m target + 50m driven (5s @ 36km/h), still held (default 30 ends at 50m)!
+            Sim s = new Sim("50;5");
+            s.p.put(StockHold.PROP_TURN_CFG, "60;5;10");
+            s.now += 1100; StockLanes.on();
+            s.tell(); s.bd = 20; s.kmh = 36; s.silent = true;
+            s.stock(A); s.stock(CLEAR);
+            s.go(5500); // 55 m driven: < 20 + 60 = 80 m -> still held (whereas default passOverM=30 ended at 50 m!)
+            eq("hud_slhturn_cfg custom passOverM=60 holds at 55m driven", "held", StockHold.state());
+            s.go(3000); // 85 m driven >= 80 m -> ends with dist!
+            eq("hud_slhturn_cfg custom passOverM=60 releases at 85m driven", "dist idle", s.hold().substring(0, 4) + " " + StockHold.state());
+            // Custom moveKmh=5: 4 km/h treated as stopped (no drain!)
+            Sim s2 = new Sim("50;5");
+            s2.p.put(StockHold.PROP_TURN_CFG, "30;5;5");
+            s2.now += 1100; StockLanes.on();
+            s2.tell(); s2.bd = 20; s2.kmh = 4; s2.silent = true;
+            s2.stock(A); s2.stock(CLEAR);
+            s2.go(60000);
+            eq("hud_slhturn_cfg custom moveKmh=5 treats 4 km/h as stopped", "held", StockHold.state());
+            StockHold.configTurnCfg("");
+        }
+
+        // Audit N4 (20261230-003309): StockHold:799 else branch (again passed/replaced) MUST call arm() when !port.canSend(clu) so the repaint is not permanently lost!
+        {
+            String prevPaint = paintOff;
+            paintOff = "";
+            try {
+                Sim2 s = new Sim2("50;5");
+                s.now += 1100; StockLanes.on();
+                s.turn(67, 4, 2, 120);
+                s.stock(A); // shownTurn=67, shownSec=200 (default remain 200), shownM=120
+                s.bd = 10; s.go(500);
+                // Turn passes -> next turn 68 arrives with 400m; block canSend during the first tick!
+                s.noCall = true;
+                s.turn(68, 4, 1, 400);
+                s.go(1000);
+                boolean ranWhileBlocked = false;
+                for (String l : s.log) if (l.contains("SLanes: again")) ranWhileBlocked = true;
+                // Now unblock canSend -> if arm() was called on !canSend, watch fires and repaints!
+                s.noCall = false;
+                s.go(1000);
+                boolean ranAfterUnblock = false;
+                for (String l : s.log) if (l.contains("SLanes: again")) ranAfterUnblock = true;
+                eq("Audit N4: StockHold:799 re-arms on !canSend so again-repaint is not lost", true, !ranWhileBlocked && ranAfterUnblock);
+            } finally {
+                paintOff = prevPaint;
+            }
+        }
     }
 }

@@ -47,6 +47,8 @@ public final class RawLanes {
     private static volatile boolean replayHeld;
     /** 0.6.9: true when the last decode() call held/dropped a lane message (not a genuine empty 0-lane message). */
     private static boolean lastHeld;
+    /** 1.0.4: numeric distance (metres) parsed from 0x5204 param 3 (Description) if a CarPlay app ever supplies one; -1 when absent. Text is never stored or logged. */
+    private static volatile int lastDescM = -1;
     private static int holdLogs;
 
     static {
@@ -55,6 +57,9 @@ public final class RawLanes {
 
     /** Returns true if the most recent RawLanes.decode() held/dropped the message (not a genuine empty 0x5204 clear). */
     public static synchronized boolean wasHeld() { return lastHeld; }
+
+    /** 1.0.4: numeric distance (metres) parsed from the most recent sent 0x5204 param 3 description, or -1 when absent. */
+    public static int lastDescMetres() { return lastDescM; }
 
     /** tests set the clock (ms; -1 = the real one) */
     static long clock = -1L;
@@ -338,6 +343,7 @@ public final class RawLanes {
         }
         prevCur = -1;
         lastHeld = false;
+        lastDescM = -1;
         holdLogs = 0;
     }
 
@@ -600,11 +606,12 @@ public final class RawLanes {
 
     /** The lanes of one 0x5204 message: their number (0 = none in it), or -1 when it must not be used. */
     public static synchronized int decode(Object msg) {
-        int top = 0, items = 0, lanes = 0;
+        int top = 0, items = 0, lanes = 0, descM = -1;
         String bad = null;
         la = false; lb = false;
         if (clearing == Thread.currentThread()) {   // takeAway: the frame with no lane
             lastHeld = false;
+            lastDescM = -1;
             Evt.laneCleared();
             return 0;
         }
@@ -622,6 +629,9 @@ public final class RawLanes {
                         byte[] ib = it.getItemByteArray();
                         if (ib != null && ib.length == 2) idx = u16(ib, 0);
                     }
+                    if (it != null && it.getItemId() == 3 && descM < 0) {
+                        descM = parseDescMetres(it.getItemByteArray());
+                    }
                     if (it == null || it.getItemId() != 2) continue;
                     items++;
                     if (it.getItemParamType() != RAW) { bad = "param 2 is not raw (type " + it.getItemParamType() + ")"; break; }
@@ -638,6 +648,7 @@ public final class RawLanes {
             boolean rp = replaying;   // the kept message played again: its first pass was counted, only the hold decision is taken again
             if (bad != null) {
                 lastHeld = false;
+                lastDescM = -1;
                 Log.i(TAG, "cp lanes: raw n=" + top + " items=" + items + " lanes=" + lanes + " bad " + bad);
                 Evt.raw(false, lay, code(bad));
                 return -1;
@@ -656,6 +667,7 @@ public final class RawLanes {
                 return -1;
             }
             lastHeld = false;
+            lastDescM = lanes > 0 ? descM : -1;
             Log.i(TAG, "cp lanes: raw n=" + top + " items=" + items + " lanes=" + lanes + " layout=" + lay + (rp ? " sent again" : " sent"));
             if (!rp) Evt.raw(true, lay, null);
             onScreen = lanes > 0 ? idx < 0 ? -1 : idx : NONE;
@@ -787,4 +799,71 @@ public final class RawLanes {
     }
 
     private static int u16(byte[] b, int p) { return ((b[p] & 0xff) << 8) | (b[p + 1] & 0xff); }
+
+    /**
+     * 1.0.4: Extract an optional numeric distance in metres (0..50000) from 0x5204 param 3 (UTF-8 Description), e.g. "200 m", "300m", "0.5 km", "1.2km", "350미터".
+     * Returns -1 when absent or unparseable. Description text is NEVER stored or logged.
+     */
+    static int parseDescMetres(byte[] b) {
+        if (b == null || b.length == 0) return -1;
+        int len = Math.min(b.length, 128);
+        while (len > 0 && b[len - 1] == 0) len--;
+        if (len == 0) return -1;
+        String s;
+        try {
+            s = new String(b, 0, len, "UTF-8");
+        } catch (Throwable t) {
+            return -1;
+        }
+        int n = s.length();
+        for (int i = 0; i < n; i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') continue;
+            if (i > 0) {
+                char prev = s.charAt(i - 1);
+                if (prev == '-' || prev == '.' || (prev >= 'a' && prev <= 'z') || (prev >= 'A' && prev <= 'Z')) {
+                    while (i < n && s.charAt(i) >= '0' && s.charAt(i) <= '9') i++;
+                    continue;
+                }
+            }
+            int intPart = 0, digits = 0;
+            int j = i;
+            while (j < n && s.charAt(j) >= '0' && s.charAt(j) <= '9') {
+                if (digits < 6) intPart = intPart * 10 + (s.charAt(j) - '0');
+                digits++;
+                j++;
+            }
+            int fracPart = 0, fracDiv = 1;
+            boolean hasFrac = false;
+            if (j + 1 < n && s.charAt(j) == '.' && s.charAt(j + 1) >= '0' && s.charAt(j + 1) <= '9') {
+                hasFrac = true;
+                j++;
+                while (j < n && s.charAt(j) >= '0' && s.charAt(j) <= '9') {
+                    if (fracDiv < 100) { fracPart = fracPart * 10 + (s.charAt(j) - '0'); fracDiv *= 10; }
+                    j++;
+                }
+            }
+            int u = j;
+            while (u < n && s.charAt(u) == ' ') u++;
+            int m = -1;
+            if (u + 1 < n && (s.charAt(u) == 'k' || s.charAt(u) == 'K') && (s.charAt(u + 1) == 'm' || s.charAt(u + 1) == 'M') && isUnitEnd(s, u + 2)) {
+                if (digits <= 2 && intPart <= 50) m = intPart * 1000 + (fracPart * 1000 + fracDiv / 2) / fracDiv;
+            } else if (u + 4 <= n && s.regionMatches(u, "킬로미터", 0, 4)) {
+                if (digits <= 2 && intPart <= 50) m = intPart * 1000 + (fracPart * 1000 + fracDiv / 2) / fracDiv;
+            } else if (u < n && (s.charAt(u) == 'm' || s.charAt(u) == 'M') && isUnitEnd(s, u + 1)) {
+                if (!hasFrac && digits <= 5) m = intPart;
+            } else if (u + 2 <= n && s.regionMatches(u, "미터", 0, 2)) {
+                if (!hasFrac && digits <= 5) m = intPart;
+            }
+            if (m >= 0 && m <= 50000) return m;
+            i = j - 1;
+        }
+        return -1;
+    }
+
+    private static boolean isUnitEnd(String s, int idx) {
+        if (idx >= s.length()) return true;
+        char c = s.charAt(idx);
+        return !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'));
+    }
 }

@@ -242,10 +242,25 @@ fresh_update_mark() {
 # real_uninstall: NEMESIS runs the preuninstall for an update too, as the old version's step. Its argv[1] decides, the same rule as the menu, the Wi-Fi Driver and jmk-split: "install" = an update, "uninstall" and
 # "wipe" = a removal. Any other answer (NEMESIS is gone or not readable): a removal by mistake costs the records for good, the other way only leaves files, so the staged copy is asked: NEMESIS unpacks the new
 # version before it runs this step, so an update always has one naming this id. (Until 12-24 "uninstall" anywhere in the line was a removal, and a wipe after an update that was cut off passed for an update.)
+rollback_in_flight() {
+    local absent=$R/data/nemesis/jmk-updates/lp-rollback/$ID.absent
+    local bootf=$R/proc/sys/kernel/random/boot_id
+    [ -r "$absent" ] && [ -r "$bootf" ] || return 1
+    local rb= bid=
+    IFS= read -r rb < "$absent" 2>/dev/null || [ -n "$rb" ] || rb=
+    IFS= read -r bid < "$bootf" 2>/dev/null || [ -n "$bid" ] || bid=
+    [ -n "$rb" ] && [ -n "$bid" ] && [ "$rb" = "$bid" ] || return 1
+    [ "$POP" != "wipe" ]
+}
 real_uninstall() {
     local st l
     parent_args
-    case "$POP" in install) return 1 ;; uninstall|wipe) return 0 ;; esac
+    case "$POP" in
+        install) return 1 ;;
+        uninstall) rollback_in_flight && return 1; return 0 ;;
+        wipe) return 0 ;;
+    esac
+    rollback_in_flight && return 1
     st=$R/data/local/tmp/nemesis/stage/$ID/NEMESIS.data
     if [ -f "$st" ]; then while IFS= read -r l || [ -n "$l" ]; do [ "$l" = "id=$ID" ] && return 1; done < "$st"; fi
     return 0

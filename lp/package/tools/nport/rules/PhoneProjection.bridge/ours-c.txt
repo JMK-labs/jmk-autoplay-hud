@@ -1,0 +1,13 @@
+# the classes this pack adds (the N lines of its delta): hud-ask odexcheck --ours
+Lcom/leafia/kr/usbexisting/ApLease;
+Lcom/leafia/kr/usbexisting/ExistingApClient$1;
+Lcom/leafia/kr/usbexisting/ExistingApClient$AndroidRuntime$1;
+Lcom/leafia/kr/usbexisting/ExistingApClient$AndroidRuntime;
+Lcom/leafia/kr/usbexisting/ExistingApClient$Listener;
+Lcom/leafia/kr/usbexisting/ExistingApClient$Runtime;
+Lcom/leafia/kr/usbexisting/ExistingApClient;
+Lcom/leafia/kr/usbexisting/LeafiaExistingAp$1;
+Lcom/leafia/kr/usbexisting/LeafiaExistingAp$2;
+Lcom/leafia/kr/usbexisting/LeafiaExistingAp$3;
+Lcom/leafia/kr/usbexisting/LeafiaExistingAp$PendingAa;
+Lcom/leafia/kr/usbexisting/LeafiaExistingAp;

@@ -124,12 +124,33 @@ evt_slsh() {
     evt_slsh_lanes "$EVT_DIR/$day/slsh+.s.$p.$e.$a" "$u"
     evt_slsh_branch "$EVT_DIR/$day/slsh+.w.$p.$e.$a" "$br" "$r"
 }
-# next batch (6y.7): "SLanes: hold end=<passed|cap|turn|new|cleared|off|owner|nothread|err ..> ms= m=<start>-><least> got=<n> last=<clear|pic|->" (StockHold, one line a hold): one
+# 1.0.4: CarPlay shadow lane-distance comparison counter: "SLSHD: app=<token> b=<40|70|150|300> src=<lane|turn> m=<phone|stock|off> err=<d20|d50|d100|dfar|nodm>"
+# Zero location / road name. Key: slshd.<app>.<b>.<src>.<m>.<err>, capped at 80 distinct keys/day; flushed under "hud slanes shadow".
+evt_slshd() {
+    local rest=${1#*SLSHD: } w a= b= s= m= er= day f n=0
+    for w in $rest; do
+        case "$w" in app=*) a=${w#app=} ;; b=*) b=${w#b=} ;; src=*) s=${w#src=} ;; m=*) m=${w#m=} ;; err=*) er=${w#err=} ;; esac
+    done
+    evt_plain "$a" || return 0
+    case "$b" in 40|70|150|300) ;; *) return 0 ;; esac
+    case "$s" in lane|turn) ;; *) return 0 ;; esac
+    case "$m" in phone|stock|off) ;; *) return 0 ;; esac
+    case "$er" in d20|d50|d100|dfar|nodm) ;; *) return 0 ;; esac
+    evt_mark "$1" "slshd" || return 0
+    day=$(evt_day) || return 0
+    f=$EVT_DIR/$day/slshd.$a.$b.$s.$m.$er
+    if [ ! -f "$f" ]; then
+        for w in "$EVT_DIR/$day"/slshd.*; do [ -f "$w" ] && n=$((n + 1)); done
+        [ $n -lt 80 ] || return 0
+    fi
+    evt_add "slshd.$a.$b.$s.$m.$er" 1
+}
+# next batch (6y.7): "SLanes: hold end=<passed|dist|cap|turn|new|cleared|off|owner|nothread|err ..> ms= m=<start>-><least> got=<n> last=<clear|pic|-> [d=<m>]" (StockHold, one line a hold): one
 # count per end and kind of what waited, key slhold.<end>.<clear|pic|none>
 evt_slhold() {
     local w e= l=none
     for w in ${1#*SLanes: hold }; do case "$w" in end=*) e=${w#end=} ;; last=clear|last=pic) l=${w#last=} ;; esac; done
-    case "$e" in passed|cap|turn|new|cleared|off|owner|nothread|err) ;; *) return 0 ;; esac
+    case "$e" in passed|dist|cap|turn|new|cleared|off|owner|nothread|err) ;; *) return 0 ;; esac
     evt_mark "$1" slhold || return 0
     evt_add "slhold.$e.$l" 1
 }
@@ -178,6 +199,15 @@ evt_slsh_more() {   # evt_slsh_more <day dir>: one line per path, engine and app
         x=; [ -f "$1/slsh+.s.$k" ] && IFS= read -r x < "$1/slsh+.s.$k"
         case "$x" in *[!0-9\ ]*|*" "*" "*" "*" "*" "*" "*) ;; [0-9]*" "[0-9]*" "[0-9]*" "[0-9]*" "[0-9]*" "[0-9]*) while [ -n "$x" ]; do s="$s${s:+;}${x%% *}"; case "$x" in *" "*) x=${x#* } ;; *) x= ;; esac; done ;; esac
         [ -z "$s$w" ] || echo "path=$p eng=$e app=$a${s:+ s=$s}${w:+ w=$w}"
+    done
+    local n_ sb_ ss_ sm_
+    for f in "$1"/slshd.*; do
+        [ -f "$f" ] || continue
+        n_=; read -r n_ < "$f"
+        case "$n_" in ''|*[!0-9]*) continue ;; esac
+        k=${f##*/slshd.}
+        a=${k%%.*}; k=${k#*.}; sb_=${k%%.*}; k=${k#*.}; ss_=${k%%.*}; k=${k#*.}; sm_=${k%%.*}
+        echo "dist=1 app=$a b=$sb_ src=$ss_ m=$sm_ err=${k#*.} n=$n_"
     done
 }
 # evt_text <rest of a "Text: " line>: one flag file per (site, chars, utf16, utf8) and day, at most 80 per day (a replayed buffer sets the same flag again)
@@ -475,7 +505,8 @@ evt_line() {
     case "$1" in *JMKHUD*"cp lane: hold "*) evt_lhold "$1"; return 0 ;; esac   # 0.3.22: the lane hold with a lead (a log line, not an EVT line)
     case "$1" in *JMKHUD*"SLanes: hold end="*) evt_slhold "$1"; return 0 ;; esac   # next batch: how each lane hold ended
     case "$1" in *JMKHUD*"SLSH: "*) evt_slsh "$1"; return 0 ;; esac   # 0.8.3: CarPlay shadow recommended-lane verdict counter
-    local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= cch= cmode= crd= rel= lane= pic= slot= got= tcap= thr= tcr= thb= tcb=
+    case "$1" in *JMKHUD*"SLSHD: "*) evt_slshd "$1"; return 0 ;; esac   # 1.0.4: CarPlay shadow lane-distance comparison counter
+    local kind rest w why= proj= trig= tcode= tage= n=1 app= seq= pid= gst= gk= gm= gx= last=0 f key res= lay= ty= ang= ms= bk= wh= st= had= cwhat= cdpi= cbuf= cval= cask= cw= ch= cpct= ceff= cspl= cch= cmode= crd= rel= lane= pic= slot= got= tcap= thr= tcr= thb= tcb=
     case "$1" in
         *"EVT trigger "*) kind=trig; rest=${1#*EVT trigger } ;;
         *"EVT guide "*) kind=guide; rest=${1#*EVT guide } ;;
@@ -498,15 +529,16 @@ evt_line() {
         *"EVT aastep-sum "*) kind=aasum; rest=${1#*EVT aastep-sum } ;;   # 0.6.5: what the legacy Android Auto events met at Leafia's primary step (numbers only)
         *"EVT aastep "*) kind=aastep; rest=${1#*EVT aastep } ;;   # 0.6.5: Leafia's primary step answered by Out (why: orig, stale, t12, t36, nomatch, off, err)
         *"EVT aafp "*) kind=aafp; rest=${1#*EVT aafp } ;;   # 0.6.5: the phone's distance units and resend gap per guidance (no place, no text)
+        *"EVT cp-scale "*) kind=cpscale; rest=${1#*EVT cp-scale } ;;   # 1.0.4 (6z.12): CarPlay smaller scaling telemetry (w/h/pct/eff/split/res)
         *) return 0 ;;
     esac
     for w in $rest; do
-        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; lane=*) lane=${w#lane=} ;; pic=*) pic=${w#pic=} ;; slot=*) slot=${w#slot=} ;; got=*) got=${w#got=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; cap=*) tcap=${w#cap=} ;; hr=*) thr=${w#hr=} ;; cr=*) tcr=${w#cr=} ;; hb=*) thb=${w#hb=} ;; cb=*) tcb=${w#cb=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; state=*) gst=${w#state=} ;; kind=*) gk=${w#kind=} ;; m=*) gm=${w#m=} ;; rel=*) rel=${w#rel=} ;; exit=*) gx=${w#exit=} ;; road=*) crd=${w#road=} ;; code=*) tcode=${w#code=} ;; age=*) tage=${w#age=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
+        case "$w" in why=*) why=${w#why=} ;; proj=*) proj=${w#proj=} ;; lane=*) lane=${w#lane=} ;; pic=*) pic=${w#pic=} ;; slot=*) slot=${w#slot=} ;; got=*) got=${w#got=} ;; trig=*) trig=${w#trig=} ;; n=*) n=${w#n=} ;; app=*) app=${w#app=} ;; seq=*) seq=${w#seq=} ;; cap=*) tcap=${w#cap=} ;; hr=*) thr=${w#hr=} ;; cr=*) tcr=${w#cr=} ;; hb=*) thb=${w#hb=} ;; cb=*) tcb=${w#cb=} ;; pid=*) pid=${w#pid=} ;; res=*) res=${w#res=} ;; layout=*) lay=${w#layout=} ;; type=*) ty=${w#type=} ;; where=*) wh=${w#where=} ;; st=*) st=${w#st=} ;; had=*) had=${w#had=} ;; what=*) cwhat=${w#what=} ;; dpi=*) cdpi=${w#dpi=} ;; buf=*) cbuf=${w#buf=} ;; val=*) cval=${w#val=} ;; asked=*) cask=${w#asked=} ;; w=*) cw=${w#w=} ;; h=*) ch=${w#h=} ;; pct=*) cpct=${w#pct=} ;; eff=*) ceff=${w#eff=} ;; split=*) cspl=${w#split=} ;; ch=*) cch=${w#ch=} ;; mode=*) cmode=${w#mode=} ;; state=*) gst=${w#state=} ;; kind=*) gk=${w#kind=} ;; m=*) gm=${w#m=} ;; rel=*) rel=${w#rel=} ;; exit=*) gx=${w#exit=} ;; road=*) crd=${w#road=} ;; code=*) tcode=${w#code=} ;; age=*) tage=${w#age=} ;; angle=*) ang=${w#angle=} ;; ms=*) ms=${w#ms=} ;; esac
     done
     case "$seq" in ''|*[!0-9]*) return 0 ;; esac
     case "$pid" in ''|*[!0-9]*) return 0 ;; esac
     case "$n" in ''|*[!0-9]*) return 0 ;; esac
-    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig|release|facility|vals|textcmp|outsum|effsum|aastep|aasum|aafp) ;; *) evt_plain "$proj" || return 0 ;; esac
+    case "$kind" in raw|turn|desc|resub|resubfirst|arspeed|aaend|aaconn|guide|trig|release|facility|vals|textcmp|outsum|effsum|aastep|aasum|aafp|cpscale) ;; *) evt_plain "$proj" || return 0 ;; esac
     mkdir -p "$EVT_SEEN" 2>/dev/null
     f=$EVT_SEEN/$(boot_token)-$pid
     [ -f "$f" ] && read -r last < "$f"
@@ -612,6 +644,23 @@ evt_line() {
                 evt_add "eff.$proj.${w%%=*}" "$n"
             done
             return 0 ;;
+        cpscale)   # 1.0.4 (6z.12): CarPlay smaller scaling telemetry; immediate outbox line on auto-revert (req #1/#2)
+            case "$cw" in ''|*[!0-9]*) cw=0 ;; esac
+            case "$ch" in ''|*[!0-9]*) ch=0 ;; esac
+            case "$cpct" in 100|80|70|50) ;; *) return 0 ;; esac
+            case "$ceff" in 100|80|70|50) ;; *) return 0 ;; esac
+            case "$cspl" in 0|1) ;; *) cspl=0 ;; esac
+            case "$res" in ok|ok_kill|reverted|norevert_seen|norevert_nostock) ;; *) return 0 ;; esac
+            evt_add "cpscale.${cw}.${cpct}.${ceff}.${cspl}.${res}" 1
+            if [ "$res" = reverted ]; then
+                local box=$R/data/local/tmp/jmk-map-menu/outbox ts tmp name cwhy=
+                case "$why" in failed|finalized|process_died) cwhy=" why=$why" ;; esac
+                if [ -d "$box" ]; then
+                    ts=$(date +%s); tmp=$box/.$ID-hud-$$.tmp; name=$box/$ID-hud-$ts-cpscale-rev.json
+                    evt_emit_line "{\"kind\":\"jmk-report\",\"type\":\"hud\",\"app\":\"$ID\",\"ver\":\"$VER\",\"msg\":\"hud cp scale reverted\",\"detail\":\"w=$cw h=$ch pct=$cpct eff=$ceff split=$cspl res=$res$cwhy ver=$VER\",\"at\":${ts}000}" > "$tmp" 2>/dev/null && { chmod 0644 "$tmp"; mv "$tmp" "$name"; } || rm -f "$tmp"
+                fi
+            fi
+            return 0 ;;
         aastep)   # 0.6.5: one count per answer kind, Android Auto only
             [ "$proj" = aa ] || return 0
             case "$why" in orig|stale|t12|t36|nomatch|off|err) evt_add "aastep.$why" 1 ;; esac
@@ -641,6 +690,7 @@ evt_line() {
         resub)
             evt_plain "$res" || res=err
             evt_add "resub.$res" 1
+            [ "$why" = delay ] && evt_add "resub.delay.$res" 1
             return 0 ;;
         resubfirst)
             case "$ms" in ''|*[!0-9]*) return 0 ;; esac
@@ -758,6 +808,9 @@ evt_lines() {
             echo "proj=${rest%%.*} what=${rest#*.} n=$n"
         elif [ "$2" = eff ]; then
             echo "proj=${rest%%.*} what=${rest#*.} n=$n"
+        elif [ "$2" = cpscale ]; then
+            cs_=${rest#*.}; cp_=${cs_#*.}; ce_=${cp_#*.}; csp_=${ce_#*.}
+            echo "w=${rest%%.*} pct=${cs_%%.*} eff=${cp_%%.*} split=${ce_%%.*} res=${csp_} n=$n"
         elif [ "$2" = aastep ]; then
             case "$rest" in gapd.*) echo "gapd=${rest#gapd.} n=$n" ;; *) echo "what=$rest n=$n" ;; esac   # 0.6.5: aastep.<why|e2|e14|turn|d|opened|held> and aastep.gapd.<near|above|below>
         elif [ "$2" = aafp ]; then
@@ -810,7 +863,7 @@ evt_send() {
     [ -d "$box" ] || return 1
     case "$VER" in ''|*[!0-9.]*) return 1 ;; esac
     y=${day%????}; mm=${day#????}; dd=${mm#??}; mm=${mm%??}; d=$y-$mm-$dd
-    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; xcls) msg="hud cluster text ends" ;; out) msg="hud out checks" ;; eff) msg="hud effect check" ;; aastep) msg="aa primary step" ;; aafp) msg="aa phone fingerprint" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; slsh) msg="hud slanes shadow" ;; slhold) msg="hud lane hold" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
+    case "$kind" in end) msg="hud: tbt end" ;; lanes) msg="cp lanes: 0x5204 seen" ;; turn) msg="cp turn: types seen" ;; desc) msg="cp desc: kinds" ;; release) msg="hud release: passed maneuver" ;; facility) msg="hud facility: pictures drawn" ;; textcmp) msg="hud text compare" ;; xchk) msg="hud cluster text check" ;; xcls) msg="hud cluster text ends" ;; out) msg="hud out checks" ;; eff) msg="hud effect check" ;; cpscale) msg="hud cp scale" ;; aastep) msg="aa primary step" ;; aafp) msg="aa phone fingerprint" ;; vals) msg="hud values: slots read" ;; gdur) msg="hud guidance: seconds" ;; lstale) msg="cp lane: stale clears" ;; slsh) msg="hud slanes shadow" ;; slhold) msg="hud lane hold" ;; resub) msg="cp resub: route guidance" ;; arspeed) msg="ar window: speed reader" ;; aaend) msg="aa end: events" ;; aaconn) msg="aa connection settings" ;; text) msg="text lengths" ;; trig) msg="capture triggers" ;; *) return 1 ;; esac
     local _nl='
 ' _rem=$lines
     while [ -n "$_rem" ]; do
@@ -835,12 +888,12 @@ evt_flush() {
         day=${dd##*/}
         case "$day" in ''|*[!0-9]*|seen) continue ;; esac
         [ "$day" -lt "$today" ] || continue
-        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals textcmp xchk xcls out eff aastep aafp gdur lstale slsh slhold; do
+        for kind in end lanes turn desc resub arspeed aaend aaconn text trig release facility vals textcmp xchk xcls out eff cpscale aastep aafp gdur lstale slsh slhold; do
             if [ -f "$dd/.sent-$kind" ]; then
                 [ -f "$box/$ID-hud-$day-$kind.json" ] && continue
                 for f in "$dd"/$kind.*; do [ -f "$f" ] && rm -f "$f"; done
                 [ $kind != resub ] || for f in "$dd"/resubfirst.*; do [ -f "$f" ] && rm -f "$f"; done
-                [ $kind != slsh ] || for f in "$dd"/slsh+.*; do [ -f "$f" ] && rm -f "$f"; done
+                [ $kind != slsh ] || for f in "$dd"/slsh+.* "$dd"/slshd.*; do [ -f "$f" ] && rm -f "$f"; done
                 [ $kind != lanes ] || for f in "$dd"/raw.*; do [ -f "$f" ] && rm -f "$f"; done
                 rm -f "$dd/.sent-$kind"
                 continue

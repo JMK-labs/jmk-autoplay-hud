@@ -100,6 +100,7 @@ public final class StockPaintWalkTest {
         /** the last thing on the cluster is a clear */
         boolean cleared;
         public boolean canSend(Object c) { return true; }
+        public int speedKmh() { return 72; }
         public void send(Object c, byte[] f) {
             sends++;
             cleared = (f[1] & 0xff) == 0;

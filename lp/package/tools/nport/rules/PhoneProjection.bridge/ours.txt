@@ -1,4 +1,5 @@
 # the classes this pack adds (the N lines of its delta): hud-ask odexcheck --ours
+Lcom/jmk/hud/StarPopup;
 Lcom/leafia/kr/usbexisting/ApLease;
 Lcom/leafia/kr/usbexisting/ExistingApClient$1;
 Lcom/leafia/kr/usbexisting/ExistingApClient$AndroidRuntime$1;

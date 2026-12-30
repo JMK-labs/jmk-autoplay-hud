@@ -177,9 +177,10 @@ public final class CpShadowTest {
         // Path B (Navi) runs on real stock 0x17ef (4 lanes: L, S, S, R) + 0x17e6 dm=115m -> matches Naver's blue on lane 3 EXACTLY!
         byte[] stock4 = cpFrame(0, L, S, S, R);
         CpShadow.onStockFrameDuringCarPlay(stock4, 115, 500, 1000, 300, 1000, 40, 70, 150);
-        eq("Path B emits v1, v2, and EVT sl-sh", 6, env.logs.size());
+        eq("Path B emits v1, v2, EVT sl-sh, and SLSHD", 7, env.logs.size());
         eq("Path B v1 exact match against Naver Map", "SLSH: path=B eng=v1 app=x51ada357 b=150 r=exact", verdict(env.logs.get(3)));
         eq("Path B v2 exact match against Naver Map", "SLSH: path=B eng=v2 app=x51ada357 b=150 r=exact", verdict(env.logs.get(4)));
+        eq("Path B SLSHD turn/phone/d20", "SLSHD: app=x51ada357 b=150 src=turn m=phone err=d20", env.logs.get(6));
 
         // Path B with missing stock 0x17ef in next bucket (70m) -> nostock
         env.now = 8000L;
@@ -250,6 +251,36 @@ public final class CpShadowTest {
         env.props.put(CpShadow.PROP_ON, "1");
         env.props.put(CpShadow.PROP_LOG, "1");
         lanes(env);
+
+        // 7. 1.0.4: CarPlay lane-distance comparison prep (distErrBucket, cpLaneM IPC <=91B, lane vs turn src, phone/stock/off modes)
+        eq("distErrBucket d20", "d20", CpShadow.distErrBucket(100, 120));
+        eq("distErrBucket d50", "d50", CpShadow.distErrBucket(100, 150));
+        eq("distErrBucket d100", "d100", CpShadow.distErrBucket(100, 200));
+        eq("distErrBucket dfar", "dfar", CpShadow.distErrBucket(100, 201));
+        eq("distErrBucket nodm", "nodm", CpShadow.distErrBucket(-1, 100));
+        CpShadow.resetForTest();
+        env.props.put(CpShadow.PROP_ON, "1");
+        env.props.put(CpShadow.PROP_LOG, "1");
+        env.now = 200000L;
+        CpShadow.onCarPlayFrame(cp4, "tmap", 2, 300, -1, -1, 50, 180);
+        eq("IPC cpcur includes optional cpLaneM", "1;200000;tmap;4;2;300;50;4;8;15;180", env.getProp(CpShadow.KEY_CPCUR));
+        eq("IPC cpcur length <= 91", true, env.getProp(CpShadow.KEY_CPCUR).length() <= 91);
+        int atD = env.logs.size();
+        CpShadow.onStockFrameDuringCarPlay(stock4, 170, 500, 1000, 300, 1000, 40, 70, 150);
+        eq("Path B with cpLaneM=180 vs dm=170 -> src=lane m=phone err=d20", "SLSHD: app=tmap b=300 src=lane m=phone err=d20", env.logs.get(env.logs.size() - 1));
+        eq("Path B detail line includes lm=180 and stays < 320", true, env.logs.get(atD + 2).contains(" lm=180 d=lane/phone/d20") && env.logs.get(atD + 2).length() < 320);
+
+        // Path B when dm diverges from refM -> stock + dfar; when dm < 0 -> off + nodm
+        CpShadow.resetForTest();
+        env.now = 205000L;
+        CpShadow.onCarPlayFrame(cp4, "tmap", 2, 300, -1, -1, 50, 180);
+        CpShadow.onStockFrameDuringCarPlay(stock4, 60, 500, 1000, 300, 1000, 40, 70, 150);
+        eq("Path B with cpLaneM=180 vs dm=60 -> src=lane m=stock err=dfar", "SLSHD: app=tmap b=300 src=lane m=stock err=dfar", env.logs.get(env.logs.size() - 1));
+        CpShadow.resetForTest();
+        env.now = 210000L;
+        CpShadow.onCarPlayFrame(cp4, "tmap", 2, 120, -1, -1, 50, -1);
+        CpShadow.onStockFrameDuringCarPlay(stock4, -1, 500, 1000, 300, 1000, 40, 70, 150);
+        eq("Path B with dm=-1 -> src=turn m=off err=nodm", "SLSHD: app=tmap b=150 src=turn m=off err=nodm", env.logs.get(env.logs.size() - 1));
 
         System.out.println("CpShadowTest: " + ok + " ok, " + bad + " bad");
         if (bad > 0) System.exit(1);

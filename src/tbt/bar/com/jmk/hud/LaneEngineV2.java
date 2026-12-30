@@ -79,6 +79,41 @@ public final class LaneEngineV2 {
         }
     }
 
+    /** 1.0.4: right-turn slip lane kill-switch (27 B <= 31 B; server flag hud_rslip, default ON via flag_is_off) and max behind metres (27 B; param hud_slrslip_m, default 150, 0..500). */
+    public static final String PROP_RSLIP_OFF = "persist.gen5w.hud.rslip.off";
+    public static final String PROP_RSLIP_M = "persist.gen5w.hud.slrslip.m";
+    static final int RSLIP_M_DEFAULT = 150, RSLIP_M_MAX = 500;
+    static volatile boolean rslipOn = true;
+    static volatile int rslipMaxM = RSLIP_M_DEFAULT;
+
+    static void rslip(String off, String maxM) {
+        rslipOn = !"1".equals(off);
+        int m = RSLIP_M_DEFAULT;
+        try {
+            if (maxM != null && maxM.trim().length() > 0) {
+                int v = Integer.parseInt(maxM.trim());
+                if (v >= 0 && v <= RSLIP_M_MAX) m = v;
+            }
+        } catch (Throwable ignored) { }
+        rslipMaxM = m;
+    }
+
+    /** True if the rightmost drawn (non-empty, non-grey) lane in frame {@code f} has a right-turn arrow ({@link StockLanes#A_RIGHT}). */
+    static boolean rightmostHasRightArrow(byte[] f, int n) {
+        if (f == null || n <= 0) return false;
+        for (int k = n - 1; k >= 0; k--) {
+            int st = f[3 + k] & 0xff;
+            boolean drawn = false;
+            for (int j = 0; j < 3; j++) {
+                int c = (st >> (2 * j)) & 3;
+                if (c == 1 || c == 2) { drawn = true; break; }
+            }
+            if (!drawn) continue;
+            return StockLanes.candidate(f, k, StockLanes.A_RIGHT);
+        }
+        return false;
+    }
+
     /** the switches of this class, for whoever asks the engine: StockLanes (Android Auto's lanes) and CpShadow (the CarPlay comparison, also when the lanes are off): slpaint.off, slagain.off, slagain.cfg */
     static void switches(String paintOff, String againOff, String againCfg) {
         perPicture = !"1".equals(paintOff);
@@ -554,6 +589,7 @@ public final class LaneEngineV2 {
         double vMs = speedMs(kmh);
 
         // Stage 1: TTC + topological alignment when dm (stock 0x17e6) is available
+        boolean rslip = false;
         if ((sideKind || ("uturn".equals(kind) && side)) && bd > 0) {
             if (dm >= 0) {
                 int[] e = extVals;
@@ -567,7 +603,14 @@ public final class LaneEngineV2 {
                 double beforeMul = e[EXT_BEFORE_X10] / 10.0;
                 int shortBy = bd - dm;   // metres, as dt
                 boolean near = nearer && shortBy <= m[SAME] && shortBy >= -m[BEHIND];
-                if (near) dt = 0;   // the turn's own junction, whatever the speed makes of it
+                boolean isRightTurn = (ev == StockLanes.EV_SLIGHT || ev == StockLanes.EV_TURN || ev == StockLanes.EV_SHARP) && sd == StockLanes.RIGHT;
+                int arrivalM = cameM > 0 ? cameM : bd;
+                boolean nextClaimsSection = next != null && gap > 0 && dm >= bd + gap - m[SAME];
+                rslip = perPicture && nearer && rslipOn && rslipMaxM > 0 && isRightTurn && !near
+                        && dm > bd && (dm - bd) <= rslipMaxM
+                        && arrivalM > m[BEFORE] && !nextClaimsSection
+                        && rightmostHasRightArrow(f, n);
+                if (near || rslip) dt = 0;   // the turn's own junction (or right-turn slip lane up to rslipMaxM behind phone turn)
                 if (dt > win * beforeMul && (!nearer || shortBy > m[BEFORE])) {
                     if (straight == 0) {
                         return new Out(new StockLanes.Rec(0, 0, 0, "v2/ttc-before/" + kind + "-none"), elimMask, INF, ST_APPROACH);
@@ -628,8 +671,9 @@ public final class LaneEngineV2 {
         }
 
         int stage2Elim = (cfg.greyMode >= 2 && cand != 0) ? (elimMask | (all & ~cand)) : elimMask;
+        String rslipTag = rslip ? "/rslip" : "";
         if (!narrow) {
-            return new Out(new StockLanes.Rec(cand, cand, usedArrows, "v2/" + usedKind), stage2Elim, 0, ST_LOCKED);
+            return new Out(new StockLanes.Rec(cand, cand, usedArrows, "v2/" + usedKind + rslipTag), stage2Elim, 0, ST_LOCKED);
         }
 
         int[] costs = new int[n];
@@ -648,7 +692,7 @@ public final class LaneEngineV2 {
                 pick |= 1 << k;
             }
         }
-        String why = "v2/" + usedKind + (pick != cand ? "/cost-narrow" : "/cost-all");
+        String why = "v2/" + usedKind + rslipTag + (pick != cand ? "/cost-narrow" : "/cost-all");
         return new Out(new StockLanes.Rec(cand, pick, usedArrows, why), stage2Elim, minCost, ST_LOCKED);
     }
 

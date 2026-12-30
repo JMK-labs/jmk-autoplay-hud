@@ -32,6 +32,7 @@ daemon_start() {
     mkdir -p "$HUD_DIR" 2>/dev/null; chmod 0755 "$HUD_DIR" 2>/dev/null
     echo "$b $n" > "$f" 2>/dev/null
     log "daemon: start $n in this boot"
+    [ $n -eq 1 ] && rm -f "$HUD_RUN/cp-scale-hit" 2>/dev/null   # 1.0.4 (audit B10): discard any stale hit left by a power cut on a previous boot
     [ $n -ge 2 ] || return 0
     { read -r up l1 < "$R/proc/uptime"; } 2>/dev/null; up=${up%%.*}
     report_line daemon "$ID daemon: start $n in this boot" "ver=$VER uptime_s=${up:-?} n=$n boot=${b%"${b#????????}"}" "daemon-$n" || log "daemon: report not written (no outbox)"

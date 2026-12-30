@@ -126,6 +126,7 @@ run() {
         FAKE_VERIFY="${FAKE_VERIFY:-}" FAKE_SOPORT="${FAKE_SOPORT:-}" FAKE_PORTS="${FAKE_PORTS:-}" FAKE_PORTOK="${FAKE_PORTOK:-}" \
         FAKE_PORTREC="${FAKE_PORTREC:-}" FAKE_CTX="${FAKE_CTX:-}" FAKE_NCTX="${FAKE_NCTX:-}" FAKE_NHEAD="${FAKE_NHEAD:-}" \
         FAKE_PART="${FAKE_PART:-}" FAKE_DEPS="${FAKE_DEPS:-}" JMK_NPORT_DEPS_WALL="${DGUARD:-15}" \
+        FAKE_CPSCALE_APPLY="${FAKE_CPSCALE_APPLY:-}" FAKE_CPSCALE_VERIFY="${FAKE_CPSCALE_VERIFY:-}" \
         DEXOPT_MODE="${DEXOPT_MODE:-}" FAKE_NPORT="${FAKE_NPORT:-}" FAKE_NPORT_LOG=$WORK/nport.log \
         JMK_NPORT_GUARD=${NGUARD:-60} JMK_NPORT_WALL=${NWALL:-120} ${RUNSH:-${JMK_SH:-sh}} "$TL/hud-step" "$1" "$2" "$WORK/in.odex" "$WORK/out" 2>&1); RC=$?
 }
@@ -338,7 +339,7 @@ FAKE_PORTS=off run ports x; check "hud-step ports: off (13)" test $RC = 13
 # ---- 10. Guard constants & keep-pin
 check "nport guard: wall fence 120 s on car" grep -qF 'NPORT_WALL=120; [ -z "$R" ] || NPORT_WALL=${JMK_NPORT_WALL:-120}' "$PK/tools/hud-step"
 PIN=$(sed -n '/# keep-pin-start/,/# keep-pin-end/p;/^make_odex() {/,/^}/p' "$PK/tools/hud-step" | python3 -I -c 'import sys,hashlib;print(hashlib.md5(sys.stdin.buffer.read()).hexdigest())')
-check "keep: steps after nport and make_odex are pinned [$PIN]" test "$PIN" = 87fd3261fd2ae2aa6dd693e0e4b75675   # 12-24 C3: only the way of a check that gives no answer; the results are the same, so KEEP_V stays
+check "keep: steps after nport and make_odex are pinned [$PIN]" test "$PIN" = 54dd4ce72d512c684984e28647d91dfa   # 1.0.4 (audit B3): pass ours-c.txt to odexcheck when nport used a c-*.jnp rule
 
 # ---- 10b. 6z: nport's own "cannot" (exit 10) is written into the .ports line with the stock code; no other end is
 nport_pkg; rm -rf "${KD:?}" "$PF" "$FLAGS" "$FOVR"; export FAKE_DEX=1; echo "THE CODE" > "$WORK/code"; FAKE_NPORT=cant run odex HKMC_GPM
@@ -566,6 +567,75 @@ FAKE_PART=p_bridge run odex Iap2ServerApp; R_I0=$RC
 check "1.0.2 -> 1.0.3 recovery: all 3 steps succeed (0), .ports overwritten to rc=0, no bridge-off or no-answer left" \
     bash -c "[ '$R_G0 $R_D0 $R_I0' = '0 0 0' ] && [ ! -e '$BO' ] && grep -q '^HKMC_GPM 0 ' '$PF' && grep -q '^HKMC_DiPO 0 ' '$PF' && grep -q '^Iap2ServerApp 0 ' '$PF' && ! grep -q ' 10 ' '$PF'"
 rm -rf "${KD:?}" "$PF" "$BO"
+
+# ---- 12. Audit B #5/#9: cp_scale_lib r2 md5 pin, so-port verify gate, and atomic candidate out= update
+mkdir -p "$TL/cpscale" "$R/data/nemesis/jmk-autoplay-hud/ports/next"
+REAL_R2="$PK/tools/cpscale/carplay-core-scale.r2"
+cat > "$AP/bin/so-port" <<'SP'
+#!/bin/sh
+case "$1" in
+    apply)
+        [ "$FAKE_CPSCALE_APPLY" = fail ] && { echo "apply failed"; exit 10; }
+        printf 'SCALED_LIB_BYTES\n' > "$4"
+        exit 0 ;;
+    verify)
+        [ "$FAKE_CPSCALE_VERIFY" = fail ] && { echo "verify=bad why=byte_mismatch"; exit 10; }
+        echo "verify=ok"
+        exit 0 ;;
+    check)
+        echo "status=APPLIED"
+        exit 0 ;;
+esac
+exit 64
+SP
+chmod +x "$AP/bin/so-port"
+# Fake hud-ask port writes "SO\n" (pre_md5) and a candidate record with out=<pre_md5>
+PRE_SO_MD5=$(printf 'SO\n' | md5 -r 2>/dev/null | { read -r a b; echo "$a"; } || printf 'SO\n' | md5sum | { read -r a b; echo "$a"; })
+POST_SO_MD5=$(printf 'SCALED_LIB_BYTES\n' | md5 -r 2>/dev/null | { read -r a b; echo "$a"; } || printf 'SCALED_LIB_BYTES\n' | md5sum | { read -r a b; echo "$a"; })
+CAND_LIB="$R/data/nemesis/jmk-autoplay-hud/ports/next/libCarPlayCore.so"
+mk_cand() { printf 'file=libCarPlayCore.so\nkind=lib\nout=%s\nset=h58\n' "$PRE_SO_MD5" > "$CAND_LIB"; }
+
+# 12a: tampered r2 (md5 mismatch) -> skipped, $OUT stays pre-scaled, candidate untouched
+printf 'tampered r2\n' > "$TL/cpscale/carplay-core-scale.r2"
+mk_cand
+run recipes libCarPlayCore.so
+OUT_MD5=$(sum "$WORK/out")
+check "Audit B #9: cp_scale_lib tampered r2 md5 -> skipped, out and candidate untouched" \
+    bash -c "[ '$RC' = 0 ] && [ '$OUT_MD5' = '$PRE_SO_MD5' ] && grep -q 'cp-scale: skipped (r2 md5 mismatch' '$LOGF' && grep -qx 'out=$PRE_SO_MD5' '$CAND_LIB'"
+
+# 12b: real r2 + verify fails -> skipped, $OUT stays pre-scaled, candidate untouched
+cp "$REAL_R2" "$TL/cpscale/carplay-core-scale.r2"
+mk_cand
+FAKE_CPSCALE_VERIFY=fail run recipes libCarPlayCore.so
+OUT_MD5=$(sum "$WORK/out")
+check "Audit B #9: cp_scale_lib verify failure -> skipped, out and candidate untouched" \
+    bash -c "[ '$RC' = 0 ] && [ '$OUT_MD5' = '$PRE_SO_MD5' ] && grep -q 'cp-scale: skipped (verify rc=10' '$LOGF' && grep -qx 'out=$PRE_SO_MD5' '$CAND_LIB'"
+
+# 12c: real r2 + apply ok + verify ok -> $OUT replaced with scaled lib AND candidate out= updated to post_md5
+mk_cand
+run recipes libCarPlayCore.so
+OUT_MD5=$(sum "$WORK/out")
+check "Audit B #5/#9: cp_scale_lib valid r2 + verify ok -> out replaced and candidate out= updated" \
+    bash -c "[ '$RC' = 0 ] && [ '$OUT_MD5' = '$POST_SO_MD5' ] && grep -q 'cp-scale: updated candidate port record $PRE_SO_MD5 -> $POST_SO_MD5' '$LOGF' && grep -qx 'out=$POST_SO_MD5' '$CAND_LIB' && [ ! -e '$CAND_LIB.tmp' ]"
+
+rm -rf "$TL/cpscale" "$AP/bin/so-port" "$R/data/nemesis/jmk-autoplay-hud/ports"
+
+# ---- 13. Audit B3: nport fallback c-*.jnp rule passes ours-c.txt to odexcheck and persists ours=ours-c.txt in keep
+rm -rf "${KD:?}"
+printf 'Lcom/jmk/hud/Base;\n' > "$NT/rules/HKMC_GPM/ours-c.txt"
+cp "$NT/nport" "$WORK/nport.b3keep"
+sed 's/rules=a-fake.jnp/rules=c-fake.jnp/g; s/nport app=/nport app=/g' "$NT/nport" > "$WORK/nport.b3c"
+if ! grep -q 'rules=c-fake.jnp' "$WORK/nport.b3c"; then
+    sed 's/exit 0/echo "nport app=HKMC_GPM rules=c-fake.jnp dex=12345678" >\&2; exit 0/' "$NT/nport" > "$WORK/nport.b3c"
+fi
+cat "$WORK/nport.b3c" > "$NT/nport"; sum "$NT/nport" > "$NT/nport.md5"
+run odex HKMC_GPM
+check "Audit B3: c-*.jnp rule passes ours-c.txt to odexcheck and saves ours=ours-c.txt in keep key" \
+    bash -c "[ '$RC' = 0 ] && grep -q 'odexcheck-args $WORK/in.odex $WORK/out --ours $NT/rules/HKMC_GPM/ours-c.txt' '$WORK/fake.log' && grep -q ' ours=ours-c.txt' '$KD/nport/HKMC_GPM.key'"
+run odex HKMC_GPM
+check "Audit B3: keep reuse of c-*.jnp port still passes ours-c.txt to odexcheck without running nport" \
+    bash -c "[ '$RC' = 0 ] && [ ! -s '$WORK/nport.log' ] && grep -q 'odexcheck-args $WORK/in.odex $WORK/out --ours $NT/rules/HKMC_GPM/ours-c.txt' '$WORK/fake.log'"
+cat "$WORK/nport.b3keep" > "$NT/nport"; sum "$NT/nport" > "$NT/nport.md5"; rm -f "$NT/rules/HKMC_GPM/ours-c.txt"
 
 echo "---- $PASS passed, $FAILN failed"
 [ $FAILN -eq 0 ]
