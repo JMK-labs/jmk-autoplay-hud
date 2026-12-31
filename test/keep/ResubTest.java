@@ -3,7 +3,7 @@ package com.jmk.hud;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 
-/** Resub on the JVM: java com.jmk.hud.ResubTest (one JVM, the cases in order). */
+
 public final class ResubTest {
     static int fails;
 
@@ -27,7 +27,7 @@ public final class ResubTest {
 
     static String run(Runnable r) { return err(r); }
 
-    /** 0.7.1 late: the route guidance trace (log only): the lines, the states, the windows, the cap, the end and the limit */
+
     static void trace() {
         Resub.traceForget();
         Resub.fwTok = null;
@@ -52,7 +52,7 @@ public final class ResubTest {
         check("the end: why, the last state, the real updates, the last restart and the time since it", o.contains("EVT cp-rg end why=phone-stop st=1 real=2 trig=handover ms=19000 seq="));
         o = run(new Runnable() { public void run() { Resub.traceEnd("session-end"); } });
         check("a second end: real=0, no state", o.contains("EVT cp-rg end why=session-end st=- real=0 trig=handover"));
-        // a window that sees no route state 1: closed by the end
+
         Resub.clock = 30000;
         run(new Runnable() { public void run() { Resub.trace("source-change"); } });
         Resub.clock = 30500; Resub.traceRoute(3, 2);
@@ -62,17 +62,17 @@ public final class ResubTest {
         o = run(new Runnable() { public void run() { Resub.traceEnd("source-change"); } });
         check("no route set: the end line, then the window closes with why=end (states 3>5>3, a maneuver in a calculation is not real)",
                 o.contains("EVT cp-rg end why=source-change st=3 real=0 trig=source-change ms=10000") && o.contains("EVT cp-rg first trig=source-change rg=500 man=- cur=- st=3>5>3 n=3 why=end"));
-        // a restart while a window is open: why=next
+
         Resub.clock = 50000;
         run(new Runnable() { public void run() { Resub.trace("resub"); } });
         Resub.clock = 50100;
         o = run(new Runnable() { public void run() { Resub.trace("handover"); } });
         check("a restart while open: the open one closes with why=next", o.contains("EVT cp-rg first trig=resub rg=- man=- cur=- st=- n=0 why=next") && o.contains("EVT cp-rg start trig=handover"));
-        // the cap: read at the next update
+
         Resub.clock = 50100 + Resub.TRACE_CAP_MS + 1;
         o = run(new Runnable() { public void run() { Resub.traceRoute(1, 3); } });
         check("past the cap: the window closes with why=cap at the next update", o.contains("why=cap") && !o.contains("cur=" + (Resub.TRACE_CAP_MS + 1)));
-        // at most TRACE_LINES lines in the window
+
         Resub.traceForget();
         Resub.clock = 2000000;
         o = run(new Runnable() { public void run() { for (int i = 0; i < 100; i++) Resub.trace("resub"); } });
@@ -82,7 +82,7 @@ public final class ResubTest {
         Resub.clock = 2000000 + Resub.TRACE_WINDOW_MS;
         o = run(new Runnable() { public void run() { Resub.trace("resub"); } });
         check("the next window writes again", o.contains("EVT cp-rg"));
-        // Evt: a counted CarPlay end writes the end line; why=restart opens a resub window; a not counted end writes none; the source restart opens a source-change window
+
         Resub.traceForget();
         Resub.clock = 3000000;
         o = run(new Runnable() { public void run() { Evt.end("phone-stop", "cp", null); } });
@@ -98,7 +98,7 @@ public final class ResubTest {
     }
 
 
-    /** 0.7.1 late: the kill switch hud_rgtrace=0 (persist.gen5w.hud.rgtrace.off): no cp-rg line, RawLanes does not reach Resub; absent = the trace as before */
+
     static void rgtrace() throws Exception {
         java.lang.reflect.Field looked = RawLanes.class.getDeclaredField("rgLooked");
         looked.setAccessible(true);
@@ -125,7 +125,7 @@ public final class ResubTest {
         RawLanes.rgPropTest = "0";
         RawLanes.rgForget();
         check("rgtrace: \"0\" is on", !RawLanes.rgOff());
-        RawLanes.rgPropTest = null;   // absent (no SystemProperties on the JVM): on, the trace as before
+        RawLanes.rgPropTest = null;
         RawLanes.rgForget();
         o = run(new Runnable() { public void run() {
             Resub.trace("handover");
@@ -179,7 +179,7 @@ public final class ResubTest {
         check("parseDelayMs: bounds 2000..15000 accepted",
                 Resub.parseDelayMs("2000") == 2000 && Resub.parseDelayMs("5000") == 5000
                 && Resub.parseDelayMs("15000") == 15000);
-        // LOW-3: combined 0x5201 + 0x5202 in one buffer sets seenActive; traceRoute active/rerouting states set seenActive
+
         Resub.session();
         check("LOW-3: fresh session has seenActive=false", !Resub.isSeenActive());
         byte[] combo = new byte[16];

@@ -1,20 +1,5 @@
 #!/bin/bash
-# Builds nport inside Docker (the official Rust image, pinned by digest in ./Dockerfile). Nothing is installed on the Mac.
-#   build.sh            clippy (-D warnings, both targets), ARMv7 static release binary + the container-native ("host")
-#                       release binary (with the build machine's commands: feature `host`), cargo test,
-#                       LICENSES-crates.txt check
-#   build.sh check      clippy only
-#   build.sh test       cargo test only
-#   build.sh repro      builds the ARMv7 binary again from nothing (fresh target dir) and compares its sha256 with the
-#                       one in $NPORT_OUT: same inputs must give the same bytes
-#   build.sh licenses   writes LICENSES-crates.txt from `cargo tree` (the default build fails when the file is stale)
-#   build.sh cargo ...  any cargo command in the build container
-# Output: $NPORT_OUT (default ~/.cache/nport-build/out): nport-arm, nport-host. Caches: ~/.cache/nport-build/{cargo,target}.
-# colima mounts only /Users/<me>, so everything lives under the worktree or ~/.cache.
-#
-# What makes the build repeatable: the image digest (Dockerfile), Cargo.lock with --locked --offline (no dependency
-# crates, so nothing is fetched at all), fixed paths in the container plus --remap-path-prefix, --build-id=none,
-# codegen-units=1 and SOURCE_DATE_EPOCH (.cargo/config.toml, Cargo.toml).
+# AGPL-3.0 (see LICENSE and NOTICE.md).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 cache="${NPORT_CACHE:-$HOME/.cache/nport-build}"
@@ -23,7 +8,6 @@ img="nport-rust:1.85.0-c"
 arm=armv7-unknown-linux-musleabi
 mkdir -p "$cache/cargo" "$cache/target" "$out"
 docker image inspect "$img" >/dev/null 2>&1 || docker build -q -t "$img" "$here" >/dev/null
-# run <target dir on the Mac> <command...>
 run_in() {
   local tdir="$1"; shift
   docker run --rm -v "$here":/src:ro -v "$cache/cargo":/cargo -v "$tdir":/target -v "$out":/out \
@@ -34,7 +18,6 @@ run() { run_in "$cache/target" "$@"; }
 clippy() {
   run cargo clippy --locked --offline --target $arm -- -D warnings
 }
-# every crate that is linked in, with its license: "name version license"
 licenses() {
   echo "# Crates compiled into nport: name, version, license. Written by \`build.sh licenses\` from \`cargo tree\`; the"
   echo "# default build fails when this file does not match the lock file."

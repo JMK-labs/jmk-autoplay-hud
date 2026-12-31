@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.5 (AGPL-3.0, as this package). The two settings of an Android Auto connection in an HKMC_GPM result (AaConn.java says what they do).
-
-    src/tbt/aaconn.py <smali tree of an HKMC_GPM result that already holds com/jmk/hud/AaConn and EvtLine>
-
-  1. com/google/android/projection/service/GalConnectionSession.initGalReceiver(): at its entry, AaConn.connect() (reads the properties, one count line).
-  2. com/google/android/projection/protocol/VideoSink.nearestVideoConfiguration(IIIIII)V: at its entry p3 (the density) = AaConn.density(p1, p2, p3).
-  3. com/google/android/projection/protocol/AudioSink.init(IJ)Z: the number handed to nativeSetMaxUnackedFrames goes through AaConn.frames(sink, channel, stock) first.
-Each place is found exactly once; otherwise nothing is written and the exit status is 1.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import sys
 

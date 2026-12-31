@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# 0.6.4 set h33 (the V040 bridge table lines; a public package carries patch data only, no stock byte): the zip carries no stock file the Mac holds for V040 and no stock
-# dex code, and every table piece (tools/p/<12 hex>, the set id file and the build table aside) is LPD1 patch data (a bsdiff of stock code -> our result, never a whole file).
-# 0.7.1 (owner 12-16 "3가", PROCESS-FLOWS 6q): tools/p/build is only "set / judge / v <hex>", and no file of the zip names a profile or holds a profile table
-# (build_hud_build.profile_leaks; the profile names are those of the frozen sets in $JMK_PRIV/hud-sets).
-#   JMK_HUD_ZIP=<zip> bash lp/test/no-stock-in-zip-test.sh        (lp-ci suites give the zip; the stock files are the private V040 bundles stock-n / stock-e / stock-j)
 here="$(cd "$(dirname "$0")" && pwd)"
 Z=${JMK_HUD_ZIP:-$here/../../dist/release/jmk-autoplay-hud-0.6.4.zip}
 PRIV=${JMK_PRIV:-/Users/jmk/dev/ioniq5-dev/private}

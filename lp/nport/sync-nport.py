@@ -1,22 +1,5 @@
 #!/usr/bin/env python3
-"""The native dex porter nport in the HUD package (PROCESS-FLOWS 6t "2c. nport"; AGPL-3.0, see LICENSE).
-
-    python3 lp/nport/sync-nport.py [--arm <nport-arm>] [--rules <rules root>] [--no-repro]
-    python3 lp/nport/sync-nport.py --check            # the package's nport files agree with each other and with tools/nport (lp/test/nport-pkg-test.sh)
-
-The crate lives in <top>/tools/nport (shared by the HUD, split and .so porters); the HUD zip must carry the source of every binary it ships, and the source list
-(lp/build_lp_package.py TOP_FILES, counted by the release audit) covers apps/jmk-autoplay-hud/src only. So this script:
-  1. copies the files that build the car's binary (BUILD_FILES: Cargo.toml, Cargo.lock, .cargo/config.toml, Dockerfile, build.sh, LICENSES-crates.txt, src/*) from tools/nport
-     to src/nport (tests, the gate and the interface notes stay in tools/nport: not needed to build, and not public text) and writes their names into TOP_FILES between the
-     "# nport-src-start" / "# nport-src-end" lines;
-  2. rebuilds the ARMv7 binary from src/nport in Docker (src/nport/build.sh: the pinned image, --locked --offline, fixed paths) unless --no-repro, and refuses an --arm binary
-     whose sha256 differs from that rebuild (same source -> same bytes);
-  3. writes lp/package/tools/nport/nport, nport.sha256 (THE pin: "<sha256>  nport"; hud-step's eng= word takes its first 8 hex) and nport.md5 (what hud-step checks on the
-     car: the tool shell has only md5);
-  4. copies the rule files <rules>/<pack>/*.jnp of the packs the package carries (tools/porter/packs) to lp/package/tools/nport/rules/<pack>/ and writes rules/INDEX
-     "<sha256> <bytes> <pack>/<file>" (no build names: those stay in the Mac's own index).
-Defaults: --arm ~/.cache/nport-build/out/nport-arm, --rules ~/.cache/nport-test/port/rules (tools/nport/test/port-gate.py make).
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import hashlib, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -36,7 +19,6 @@ HOST_ONLY_MODS = ('stock', 'canon', 'spec', 'find', 'verify', 'migrate')
 
 
 def shipped_bytes(rel, raw):
-    """다4: transform shipped src/nport copies so extracting ONLY src/nport into an empty dir builds the ARM binary cleanly (tools/nport stays untouched)."""
     if rel == 'src/lib.rs':
         text = raw.decode('utf-8')
         for mod in HOST_ONLY_MODS:
@@ -98,10 +80,9 @@ def listed_nport():
 
 
 def repro(src):
-    """the ARMv7 binary built from <src> in Docker via `bash build.sh` in a fresh empty dir (proves shipped src/nport alone builds byte-identically)"""
-    base = Path.home() / '.cache' / 'nport-build-hud'   # colima mounts only the home folder; never the crate's own cache (another session's builds)
+    base = Path.home() / '.cache' / 'nport-build-hud'
     base.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=str(base)) as d:   # a fresh cache and target folder: built from nothing
+    with tempfile.TemporaryDirectory(dir=str(base)) as d:
         work = Path(d) / 'nport'
         shutil.copytree(src, work)
         env = dict(os.environ, NPORT_CACHE=d, NPORT_OUT=d + '/out')
@@ -112,7 +93,6 @@ def repro(src):
 
 
 def check():
-    """0 = consistent; prints one line per finding"""
     bad = []
     files = build_files(CRATE) if CRATE.is_dir() else None
     have = listed_nport()
@@ -123,7 +103,6 @@ def check():
             a, b = CRATE / f, SRC / f
             if not b.is_file() or shipped_bytes(f, a.read_bytes()) != b.read_bytes():
                 bad.append('src/nport/%s is not shipped tools/nport/%s (run lp/nport/sync-nport.py)' % (f, f))
-        # 다4: shipped src/nport must be self-contained (no missing mod decls in lib.rs, no --features host in build.sh)
         if (SRC / 'src' / 'lib.rs').is_file():
             lib_t = (SRC / 'src' / 'lib.rs').read_text()
             for mod in re.findall(r'^\s*(?:pub\s+)?mod\s+([a-zA-Z0-9_]+)\s*;', lib_t, re.M):
@@ -168,7 +147,6 @@ def check():
             p = PKG_N / 'rules' / n
             if p.exists() and (sha256(p.read_bytes()) != s or p.stat().st_size != sz):
                 bad.append('rules/%s is not its INDEX line' % n)
-        # 1.0.3: verify every pack's ours.txt matches the exact added classes of every .jnp rule in that pack
         packs_f = PKG_N / 'rules' / 'PACKS'
         if packs_f.is_file():
             import importlib.util

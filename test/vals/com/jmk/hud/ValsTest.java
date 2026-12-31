@@ -2,10 +2,10 @@ package com.jmk.hud;
 
 import java.util.HashMap;
 
-/**
- * jmk-autoplay-hud 0.3.17: the reader of the values the local JMK service hands over (Vals) on the JVM, with arbitrary values: when each slot is read, what is a usable slot and what is not,
- * the counting lines. java com.jmk.hud.ValsTest
- */
+
+
+
+
 public final class ValsTest {
     static int ok, bad;
     static final HashMap<String, String> P = new HashMap<String, String>();
@@ -32,12 +32,12 @@ public final class ValsTest {
     public static void main(String[] args) {
         Vals.prop = new Vals.Prop() { public String get(String k) { reads++; String v = P.get(k); return v == null ? "" : v; } };
         Vals.sink = new StringBuilder();
-        // the names: at most 31 characters, one letter after the common start
+
         boolean names = Vals.NAMES.length == 6;
         for (int i = 0; i < Vals.NAMES.length; i++) names &= Vals.NAMES[i].length() <= 31 && Vals.NAMES[i].startsWith("persist.");
         eq("six property names, each of at most 31 characters", true, names);
 
-        // slot a is read when a connection is set up, and only then
+
         Vals.forget(); put(); reads = 0; Vals.sink.setLength(0);
         Vals.connect();
         eq("connect: one property read", 1, reads);
@@ -50,7 +50,7 @@ public final class ValsTest {
         Vals.connect();
         eq("the next connection reads it again", 600, Vals.a().width);
 
-        // slots l r s w x are read when a guidance starts
+
         Vals.forget(); put(); reads = 0; Vals.sink.setLength(0);
         Vals.guidance();
         eq("guidance: five slots, seven properties are not read (w and x are two)", 5, reads);
@@ -69,18 +69,18 @@ public final class ValsTest {
         Vals.W w = Vals.w();
         eq("slots w and x: the angle, the longest line, the tables and the words", true, w != null && w.angle == 40 && w.max == 25 && w.cpType.length == 6 && w.aaEvent.length == 2 && w.words[0].equals("가") && w.words[3].equals("라"));
 
-        // a slot asked for before anything was read is read then, once
+
         Vals.forget(); reads = 0; Vals.sink.setLength(0);
         Vals.s(); Vals.s(); Vals.r();
         eq("a rule that asks early: the guidance slots are read once", 5, reads);
 
-        // an empty slot is not there; the others stay
+
         Vals.forget(); put(); P.put(Vals.NAMES[2], ""); Vals.sink.setLength(0);
         Vals.guidance();
         eq("an empty slot r: not there, counted got=0", true, Vals.r() == null && count(Vals.sink.toString(), "slot=r got=0") == 1);
         eq("  the others are there", true, Vals.l() != null && Vals.s() != null && Vals.w() != null);
 
-        // not usable: another format, a wrong number of fields, a field that is not a plain number, numbers that do not fit together, more characters than a property holds
+
         String[] badA = { "2;500;200;150;4;6,9;10;20", "1;500;200;150;4;6,9;10", "1;500;200;150;4;6,9;10;20;1", "1;0;200;150;4;6,9;10;20", "1;500;0;150;4;6,9;10;20", "1;500;200;250;4;6,9;10;20", "1;500;200;150;4;6;10;20", "1;500;200;150;4;6,9;0;20", "1;500;200;150;4;6,9;10;5", "1;500;200;1x0;4;6,9;10;20", "1;500;200;-1;4;6,9;10;20", "1;5000000;200;150;4;6,9;10;20", "1;500;200;150;4;6,9;10;20 " };
         boolean allOff = true;
         for (int i = 0; i < badA.length; i++) { if (Vals.parseA(badA[i]) != null) { allOff = false; System.out.println("not off: " + badA[i]); } }
@@ -102,7 +102,7 @@ public final class ValsTest {
         P.put(Vals.NAMES[4], maxW + "0"); Vals.forget(); Vals.guidance();
         eq("one character more: not there", null, Vals.w());
 
-        // no properties at all
+
         Vals.forget(); P.clear(); Vals.guidance(); Vals.connect();
         eq("nothing set: no slot is there", true, Vals.a() == null && Vals.l() == null && Vals.r() == null && Vals.s() == null && Vals.w() == null);
         eq("the number reader takes plain digits only", true, Vals.num("0") == 0 && Vals.num("123456") == 123456 && Vals.num("1234567") < 0 && Vals.num("-1") < 0 && Vals.num("1 ") < 0 && Vals.num("") < 0 && Vals.num(null) < 0 && Vals.num("0x1") < 0);

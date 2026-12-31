@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.4 (AGPL-3.0, as this package). The CarPlay route guidance is subscribed again at the start of each wireless CarPlay connection.
-
-    src/tbt/resub.py <smali tree of an HKMC_DiPO bridge result that already holds com/jmk/hud/Resub and Evt>
-
-  1. com/ev6/cpwl/Bridge.onCpClientConnected: Resub.session() (counts the connections).
-  3. com/ev6/cpwl/Bridge: after each of the three Evt.iapIn calls (evt.py), the same bytes go to Resub.iapIn (the first route-guidance message after a restart).
-  2. com/ev6/cpwl/Bridge.dipoDropNoti: right after the stock's own post of the CpIapResume (iAP2 noti 0 on a wireless CarPlay-channel session),
-     Resub.identified() (the restart once per connection, on its own thread; Resub.java says the rest).
-
-Each place is found exactly once; otherwise nothing is written and the exit status is 1.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import sys
 
@@ -32,7 +22,6 @@ if 'Lcom/jmk/hud/Resub;' in bs:
 
 
 def method(src, head):
-    """(start, end) of the one method whose .method line is exactly head."""
     s = src.find('\n' + head + '\n')
     if s < 0 or src.count('\n' + head + '\n') != 1:
         die('the method %s was found %d times (want 1)' % (head, src.count('\n' + head + '\n')))
@@ -40,7 +29,6 @@ def method(src, head):
     return s + 1, e
 
 
-# 1. the connection counter
 s, e = method(bs, '.method static onCpClientConnected()V')
 body = bs[s:e]
 MARK = '    sput-boolean v0, Lcom/ev6/cpwl/Bridge;->sCpConnected:Z\n'
@@ -49,7 +37,6 @@ if body.count(MARK) != 1:
 body = body.replace(MARK, MARK + '\n    invoke-static {}, Lcom/jmk/hud/Resub;->session()V\n', 1)
 bs = bs[:s] + body + bs[e:]
 
-# 2. the stock's noti 0 on a wireless session: after the CpIapResume post
 s, e = method(bs, '.method public static dipoDropNoti(I)Z')
 body = bs[s:e]
 POST = '    invoke-virtual {v1, v2}, Landroid/os/Handler;->post(Ljava/lang/Runnable;)Z\n'
@@ -58,7 +45,6 @@ if body.count(POST) != 1 or body.count('Lcom/ev6/cpwl/CpIapResume;') < 1:
 body = body.replace(POST, POST + '\n    invoke-static {}, Lcom/jmk/hud/Resub;->identified()V\n', 1)
 bs = bs[:s] + body + bs[e:]
 
-# 3. the same three hand-overs as evt.py: each Evt.iapIn call is followed by the Resub one with the same registers
 import re
 calls = re.findall(r'    invoke-static \{([^}]*)\}, Lcom/jmk/hud/Evt;->iapIn\(\[BI\)V\n', bs)
 if len(calls) != 3:

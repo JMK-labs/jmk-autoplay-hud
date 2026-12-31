@@ -1,5 +1,4 @@
 #!/system/bin/sh
-# jmk-autoplay-hud (LivePatch build): what is in place, for adb (sh /data/nemesis/apps/jmk-autoplay-hud/bin/status.sh). Read only.
 PKG=${0%/bin/*}
 [ "$PKG" = "$0" ] && PKG=.
 PKG=$(cd "$PKG" && pwd)

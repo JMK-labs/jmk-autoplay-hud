@@ -4,9 +4,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.util.List;
 
-/**
- * jmk-autoplay-hud 0.3.20: Words (the wording test aid) on the Mac JVM: the word file, the masks, the stripping of names, the dump line and its switch. The word list here is the test's own.
- */
+
+
+
 public final class WordsTest {
     static int ok, bad;
 
@@ -31,7 +31,7 @@ public final class WordsTest {
         f.deleteOnExit();
         Words.WORDS = f.getPath();
         long t = 1000000L;
-        // no file content: nothing active
+
         f.delete();
         Words.load(t);
         eq("no file: not active", false, Words.active());
@@ -57,7 +57,7 @@ public final class WordsTest {
         eq("strip: null", "", Words.strip(null));
         eq("strip never shows a character of a name", false, Words.strip("김철수푸 가나").contains("김"));
 
-        // a file larger than 4 KB is not read at all (an oversized line must not reach the stock app's thread)
+
         StringBuilder big = new StringBuilder("가나\n");
         for (int i = 0; i < 6000; i++) big.append('x');
         write(f, big.toString());
@@ -71,16 +71,16 @@ public final class WordsTest {
         Words.load(t);
         eq("a normal file again: loaded", true, Words.active());
 
-        // the fleet tail
+
         Words.note(new int[] { 2, 0, 0, 0, 0, 1, 100 }, "가나 다라 푸푸푸 마바사", "허허허허", false, t);
         eq("tail: masks of the description and the road name", " w=7 r=0", Words.tail("가나 다라 푸푸푸 마바사", "허허허허", t));
-        // 0.3.19.4: Word.countDesc builds the line BEFORE Word.cp calls note(): the tail is of the texts it is given, never the masks note() kept from the message before
+
         eq("tail: this message's texts, not the last note's", " w=8 r=32", Words.tail("아자", "XY", t));
         eq("tail: no description in this message", " w=0 r=0", Words.tail(null, null, t));
         Words.sent(67, "table", 13, 90f, "leafia");
         eq("switch off: no dump line", 0, android.util.Log.LINES.size());
 
-        // the dump
+
         Words.note(new int[] { 2, 0, 0, 0, 0, 1, 100 }, "가나 다라 푸푸푸 마바사", "허허허허 XY", true, t);
         Words.sent(81, "facility", 43, 0f, "near-facility");
         String l = last();
@@ -96,7 +96,7 @@ public final class WordsTest {
         Words.sent(72, "table", 31, 270f, "leafia");
         eq("dump: after a reset the same line is written", 3, android.util.Log.LINES.size());
 
-        // a changed file is read again
+
         write(f, "타파\n");
         f.setLastModified(System.currentTimeMillis() + 5000L);
         Words.load(t + 1000L);
@@ -104,12 +104,12 @@ public final class WordsTest {
         Words.load(t + 20000L);
         eq("reload after the interval: the new list", 1, Words.mask("타파 가나"));
 
-        // 0.3.19.4: a byte order mark at the start of the file is not part of the first word
+
         write(f, "\uFEFF타파\r\n가나\r\n");
         f.setLastModified(System.currentTimeMillis() + 9000L);
         Words.load(t + 40000L);
         eq("BOM and CRLF: the first word still counts", 1 | 2, Words.mask("타파 가나"));
-        // 0.3.19.4: the tail loads the list itself (countDesc can run before any note): a new file shows in the next fleet line
+
         write(f, "아자\n");
         f.setLastModified(System.currentTimeMillis() + 13000L);
         eq("tail: reloads the changed file", " w=1 r=0", Words.tail("아자", "", t + 60000L));

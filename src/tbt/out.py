@@ -1,27 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.21 (AGPL-3.0, as this package): the smali hooks of "one decision, one emit" (com/jmk/hud/Out).
-
-    src/tbt/out.py gpm  <smali tree of an HKMC_GPM build that already holds com/jmk/hud/Out>
-    src/tbt/out.py dipo <smali tree of an HKMC_DiPO bridge build that already holds com/jmk/hud/Out>
-
-Every place is found exactly once and must not be edited yet; otherwise nothing is written and the exit status is 1. Registers: only ones the stock code sets again before it reads them.
-
-HKMC_GPM, com/google/android/projection/sink/navigation/GpmNaviTBTManager.smali (Android Auto)
-  updateTBTInfo, after LeafiaTurn.standard:   Out.aaGo()Z false -> return (the update is dropped as a whole: rule C); else Out.aaNameSend(cluster) (the road name of the update goes out first)
-  updateTPCrossroadName (whole body):         the joined text (Word.aa as before) -> Out.aaName(text): it waits for the update's decision (no cluster call here any more)
-  sendHudList, first test:                    id = Out.hudPic(cluster, mDisplayType, mHudType); -1 -> mHudType = -1, return (an id under 64: the twin, or the HUD list blanked)
-  sendHudList, the road text:                 text = Out.hudText(mRoad) (the cluster's text of the same name)
-  sendHudList, the "same as last" test:       HudList.force()Z true -> the frame goes out again (a new distance); the stock return -> Out.hudSame() first
-  sendHudList, the send:                      Out.hudSent(text) before updateTPTurnListNew
-  sendHudDist, first:                         Out.close() (the record of the update is complete)
-HKMC_DiPO bridge, com/daudio/app/dipo/e/u.smali (CarPlay)
-  sendHud, first test:                        p1 = Out.hudPic(Ak, p1, mHudType); -1 -> mHudType = -1, return
-  sendHud, the road text:                     v1 = Out.hudText(v1) (after the labels, in front of HudList.force)
-  sendHud, the stock "same" return:           Out.hudSame() first;  the send: Out.hudSent(v1) before updateTPTurnListNew
-  sendHudDist, first:                         Out.close()
-  sendHudBlank, first:                        EndLog.blank(jmkShown, Ak, mHudType) in place of EndLog.blank(); then jmkShown = false (the funnel ends the cluster's turn-by-turn too)
-  com/daudio/app/dipo/service/DipoService.smali, the two places before e/b.N() (cn, cs): EndLog.mode(gg) (the stock mode values, a log line)
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys

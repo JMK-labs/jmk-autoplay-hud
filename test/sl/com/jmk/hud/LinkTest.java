@@ -6,11 +6,11 @@ import com.daudio.app.dipo.telechips.CarPlayService;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * jmk-autoplay-hud 0.3.14: the connector Link, on the JVM (stub classes) and on the emulator against the dex that was built (the stock CarPlayService is a recording double).
- *   java com.jmk.hud.LinkTest            all cases
- *   app_process / com.jmk.hud.LinkTest dev   the cases that need no Context (the receiver and the ops)
- */
+
+
+
+
+
 public final class LinkTest {
     static int ok, bad;
     static final List<Runnable> POSTED = new ArrayList<Runnable>();
@@ -47,14 +47,14 @@ public final class LinkTest {
         boolean dev = args.length > 0 && args[0].equals("dev");
         Link.Rx rx = new Link.Rx();
 
-        // no service object yet: nothing is called
+
         fresh();
         Link.handle("take", 0);
         check("take before the CarPlay service is known: SL w none, nothing called, flag off", log().equals("SL w none\n") && calls().equals("[]") && !Link.active());
         Link.handle("give", 0);
         check("give before the service is known: SL w none", count(log(), "SL w none") == 2 && calls().equals("[]"));
 
-        // the three ops
+
         fresh();
         Link.seen(new CarPlayService());
         Link.handle("take", 0);
@@ -74,7 +74,7 @@ public final class LinkTest {
         Link.handle("give", 0);
         check("give with no take: SL w state, nothing called", count(log(), "SL w state") == 1 && CarPlayService.CALLS.size() == 3);
 
-        // bad ops
+
         fresh();
         Link.seen(new CarPlayService());
         Link.handle(null, 0);
@@ -83,7 +83,7 @@ public final class LinkTest {
         Link.handle("take ", 0);
         check("a missing, empty or wrong-case op does nothing but SL w op", count(log(), "SL w op") == 4 && calls().equals("[]") && !Link.active());
 
-        // a stock call that throws
+
         fresh();
         Link.seen(new CarPlayService());
         CarPlayService.failTake = true;
@@ -96,7 +96,7 @@ public final class LinkTest {
         Link.handle("give", 0);
         check("a give whose untake throws: SL w g, requestUI not called, no SL g, the flag stays", count(log(), "SL w g") == 1 && count(log(), "SL g") == 0 && !calls().contains("requestUI") && Link.active());
 
-        // the optional ms: the flag drops by itself, only for the take it belongs to
+
         fresh();
         Link.seen(new CarPlayService());
         Link.handle("take", 15);
@@ -113,7 +113,7 @@ public final class LinkTest {
         POSTED.get(2).run();
         check("the later take's own expiry does", !Link.active() && count(log(), "SL x") == 2);
 
-        // the receiver: extras as an authorised sender gives them
+
         fresh();
         Link.seen(new CarPlayService());
         rx.onReceive(null, new Intent().putExtra("op", "take").putExtra("ms", 20L));
@@ -132,7 +132,7 @@ public final class LinkTest {
         check("receiver: a null intent, no op, another op: SL w op each, nothing called", count(log(), "SL w op") == 4 && CarPlayService.CALLS.size() == 4);
 
         if (!dev) {
-            // the registration (the JVM context double records it)
+
             fresh();
             android.content.Context c = new android.content.Context();
             android.content.Context.REG.clear();

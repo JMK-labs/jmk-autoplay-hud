@@ -3,67 +3,67 @@ package com.jmk.hud;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 
-/**
- * jmk-autoplay-hud next batch (AGPL-3.0, JMK clean-room; PROCESS-FLOWS 6y.9): display remaining distance
- * ({@code NavigationCluster.updateRemainDis(dist, unit, dec, toll)}, stock message {@code 0x17e6}) alongside
- * stock lane graphics shown during Android Auto guidance when the phone sends no lanes.
- *
- * <p><b>Stock smali evidence</b>:
- * <ul>
- *   <li>Unit codes: {@code com/hkmc/cluster/NavigationCluster.smali:33,35} ({@code automotive.odex}):
- *       {@code METER = 0}, {@code KILOMETER = 1}.</li>
- *   <li>Wire packing: {@code com/hkmc/micom/ClusterService$NaviCluster.smali:16022-16176} ({@code automotive-service.odex}):
- *       {@code byte[0..1] = remained_distance}, {@code byte[2] = ((under_decimal & 0xf) << 4) | (scale_unit & 0xf)},
- *       {@code byte[3] = nv_display_TG & 0x3}.</li>
- *   <li>Clear sentinel: {@code {0xffff, 15, 15, 0}} (wire bytes {@code ff ff ff 00}, matching {@code LeafiaGuide.OFF}
- *       at {@code LeafiaGuide.smali:88-98}).</li>
- *   <li>Stock {@code 0x17e6} repeat: stock Navi ({@code message/a.smali:1299-1326}) forwards native {@code 0x17e6}
- *       verbatim with no Java repeat loop, so {@code 0x17e6} is treated as possibly once-per-picture.</li>
- * </ul>
- *
- * <p><b>Safety rules</b>:
- * <ul>
- *   <li><b>Case 2(a) (same junction, confirmed by {@code 0x17e6})</b>: uses phone distance ({@code h.bd}).
- *       Never fabricates a distance when {@code 0x17e6} is unknown ({@link StockLanes#isSameJunction} requires {@code dm >= 0}).</li>
- *   <li><b>Case 2(b) (different junction: stock lane distance {@code dm})</b>: decrements {@code dm} continuously from
- *       {@code 0x17e6} receipt time using vehicle speed read strictly on the {@code JMKBar} thread (never on the stock
- *       lane caller thread). If speed is unknown ({@code < 0}) or a mid-picture {@code 0x17e6} jumps upward, clears.</li>
- *   <li><b>New junction reset</b>: resets monotonic floor on graphic byte change, phone turn change, or fresh paired
- *       {@code 0x17e6} + new junction jump even when consecutive junctions share identical lane graphic bytes.</li>
- *   <li><b>Ordered sends</b>: all {@code updateRemainDis} calls are serialized under {@code SEND_LOCK} with a monotonic
- *       generation counter so an older value can never overwrite a newer clear/value.</li>
- *   <li><b>Slot safety</b>: never sends or clears when CarPlay or stock navigation owns the slot ({@code THEIRS}).</li>
- *   <li><b>Kill-switch</b>: {@link #PROP_OFF} ({@code persist.gen5w.hud.ldist.off}, 27 B &le; 31 B KitKat limit;
- *       server flag {@code hud_lane_dist=0} -> {@code "1"}). When OFF, emits nothing and logs nothing.</li>
- * </ul>
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 final class StockLaneDist {
-    /** Kill-switch property (27 B <= 31 B KitKat limit): "1" = OFF, anything else = ON. */
+
     static final String PROP_OFF = "persist.gen5w.hud.ldist.off";
-    /** Tunable 6-int bundle property (27 B <= 31 B KitKat limit; server param hud_ldist_cfg). */
+
     static final String PROP_CFG = "persist.gen5w.hud.ldist.cfg";
-    /** Default bundle "jumpUpM;passedMaxM;nextJuncMinJumpM;staleCapMs;maxGapMs;speedFreshMs" (check_param_defaults.py reads it). */
+
     static final String CFG_DEFAULT = "10;60;100;30000;15000;5000";
-    /** Stock clear sentinel {0xffff, 15, 15, 0} -> wire bytes [0xff, 0xff, 0xff, 0x00] (matches LeafiaGuide.OFF). */
+
     static final int CLEAR_WHOLE = 0xffff;
     static final int CLEAR_UNIT = 15;
     static final int CLEAR_DEC = 15;
     static final int CLEAR_TOLL = 0;
-    /** Upward jump tolerance (metres) for a fresh stock 0x17e6 on the same junction (1 stock 10 m step below 1 km). */
+
     static final int STOCK_JUMP_UP_M = 10;
-    /** Max remaining distance (metres) at which a car is considered passing the current junction (StockHold.PASS_M 50 m + 10 m stock step). */
+
     static final int STOCK_PASSED_MAX_M = 60;
-    /** Min upward jump (metres) on 0x17e6 to recognize the next junction without a new 0x17ef (LaneEngineV2.BEFORE 70 m + JUMP 30 m = 100 m; also 1 stock 0.1 km step). */
+
     static final int STOCK_NEXT_JUNC_MIN_JUMP_M = 100;
-    /** Safety staleness cap (ms) on sequence-paired 0x17e6 ONLY when no clear sentinel/frame arrived. */
+
     static final long STOCK_STALE_CAP_MS = 30000L;
-    /** Distance threshold (metres) switching from 10 m steps (unit=0 METER) to 0.1 km steps (unit=1 KILOMETER). */
+
     static final int KM_M = 1000;
-    /** Max time gap (ms) allowed for speed integration before treating speed history as stale and clearing. */
+
     static final long MAX_GAP_MS = 15000L;
-    /** Max age (ms) of cached JMKBar speed usable synchronously on onPicture without Binder call on caller thread. */
+
     static final long SPEED_FRESH_MS = 5000L;
-    /** Log rate cap: at most 60 lines per 5 minutes (matching StockLanes/Out). */
+
     static final long LOG_WINDOW_MS = 300000L;
     static final int LOG_MAX = 60;
 
@@ -76,7 +76,7 @@ final class StockLaneDist {
     };
     private static volatile int[] cfgVals = CFG_DEF_VALS.clone();
 
-    /** Strict all-or-nothing parser for {@link #PROP_CFG} (hud_ldist_cfg): ANY invalid/out-of-bounds field reverts ALL 6 to defaults (no clamping). */
+
     static int[] parseCfg(String v) {
         if (v == null || v.length() == 0) return CFG_DEF_VALS.clone();
         try {
@@ -109,9 +109,9 @@ final class StockLaneDist {
         boolean post(Runnable r, long ms);
         void remove(Runnable r);
         void sendRemainDis(Object cluster, int dist, int unit, int dec, int toll) throws Throwable;
-        /** Vehicle speed in km/h (0..300), or -1 when unknown. Called ONLY on the JMKBar thread. */
+
         int speedKmh();
-        /** Log one cluster-call diagnostic line (production: Log.i("JMKHUD", line)). */
+
         void log(String line);
     }
 
@@ -161,35 +161,35 @@ final class StockLaneDist {
         }
     }
 
-    /** Tick on NaviBar's existing JMKBar thread while a lane graphic is displayed (zero new threads). */
+
     private static final class Tick implements Runnable {
         public void run() {
             tickRun(this);
         }
     }
 
-    /** Lock order: SEND_LOCK -> LOCK (never LOCK -> SEND_LOCK). */
+
     private static final Object SEND_LOCK = new Object();
     private static final Object LOCK = new Object();
     static volatile Port port = new CarPort();
     private static volatile boolean off;
 
-    // Monotonic send generation for strict ordered emit outside LOCK
+
     private static long sendGen;
     private static long emittedGen;
 
-    // Cached speed updated strictly on JMKBar thread (under LOCK)
+
     private static int cachedKmh = -1;
     private static long cachedKmhAt = Long.MIN_VALUE;
 
-    // Latest stock 0x17e6 seen independently of StockLanes.rec (under LOCK; sequence-paired, cleared on clear sentinel/frame/onTheirs)
+
     private static int rawStockM = -1;
     private static long rawStockAt = Long.MIN_VALUE;
     private static long rawStockSeq;
-    /** Sequence number of the latest 0x17e6 already owned by the active picture (a new picture must never reuse it). */
+
     private static long rawStockOwnedSeq;
 
-    // Active graphic state (under LOCK)
+
     private static Object activeCluster;
     private static byte[] curRaw;
     private static boolean curEarly;
@@ -197,38 +197,38 @@ final class StockLaneDist {
     private static long lastPicStockAtMs = Long.MIN_VALUE;
     private static long lastPicStockSeq;
     private static int mode = MODE_NONE;
-    /** Sentinel for unset distance floor (never 0x7fffffff, which NEMESIS porter rejects as an R.* resource id). */
+
     private static final int NO_FLOOR = 1000000000;
     private static int floorM = NO_FLOOR;
     private static boolean sameJunction;
     private static Tick tick;
 
-    // Case 2(b) stock speed-decrement anchor (under LOCK)
+
     private static int stockAnchorM = -1;
     private static long stockAnchorAt = Long.MIN_VALUE;
     private static long stockLastTickMs = Long.MIN_VALUE;
     private static double stockTraveledM;
     private static boolean stockInvalid;
 
-    // Audit B #7: Case 2(a) phone-mode frozen-distance speed-decrement anchor (under LOCK)
+
     private static int phoneAnchorM = -1;
     private static long phoneLastTickMs = Long.MIN_VALUE;
     private static double phoneTraveledM;
 
-    // Audit B ReproPass P1: next-junction 0x17e6 deferred while StockHold holds an unpassed turn (under LOCK)
+
     private static int deferredNextM = -1;
     private static long deferredNextAt = Long.MIN_VALUE;
     private static long deferredNextLastMs = Long.MIN_VALUE;
     private static double deferredNextTraveledM;
     private static boolean deferredNextInvalid;
 
-    // Last sent quantized value to NavigationCluster.updateRemainDis (under LOCK)
+
     private static boolean sentValid;
     private static int sentWhole = -1, sentUnit = -1, sentDec = -1;
-    /** Audit B #6: true when stock nav wrote a non-clear 0x17e6 while slot != OURS (after our last send), so our cleanup never wipes stock's distance. */
+
     private static boolean stockWroteAfterUs;
 
-    // Log dedup & rate cap (under LOCK)
+
     private static int lastLoggedLanes = -1;
     private static String lastLoggedDist = "";
     private static long lastNowMs = Long.MIN_VALUE;
@@ -245,7 +245,7 @@ final class StockLaneDist {
         return !off;
     }
 
-    /** Called ONLY on the JMKBar thread (e.g. StockHold.Watch or Tick) to keep cached vehicle speed fresh. */
+
     static void recordSpeedFromBar(int kmh, long nowMs) {
         synchronized (LOCK) {
             cachedKmh = kmh;
@@ -253,14 +253,14 @@ final class StockLaneDist {
         }
     }
 
-    /**
-     * Quantize metres to stock {@code updateRemainDis(dist, unit, dec, toll)}:
-     * <ul>
-     *   <li>{@code m < 0}: clear {@code {0xffff, 15, 15, 0}}</li>
-     *   <li>{@code 0 <= m < 1000}: 10 m floor step {@code {(m / 10) * 10, 0, 0, 0}}</li>
-     *   <li>{@code m >= 1000}: 0.1 km floor step {@code {km, 1, tenths, 0}}</li>
-     * </ul>
-     */
+
+
+
+
+
+
+
+
     static int[] encode(int metres) {
         if (metres < 0) return new int[] { CLEAR_WHOLE, CLEAR_UNIT, CLEAR_DEC, CLEAR_TOLL };
         if (metres < KM_M) {
@@ -273,29 +273,29 @@ final class StockLaneDist {
         return new int[] { km, 1, tenths, 0 };
     }
 
-    /**
-     * Called when a fresh stock {@code 0x17e6} ({@code RemainDis}) arrives at {@code nowMs}.
-     * Pure value/sequence transition (no time-based next-junction judgement):
-     * <ul>
-     *   <li>{@code metres < 0} (toll / unreadable unit): resets sequence and clears distance unless {@code THEIRS}.</li>
-     *   <li>Same-junction small delta ({@code <= curM + STOCK_JUMP_UP_M}): clamps and re-anchors monotonically.</li>
-     *   <li>Passed current junction ({@code curM <= STOCK_PASSED_MAX_M}) + clear next-junction jump
-     *       ({@code metres >= curM + STOCK_NEXT_JUNC_MIN_JUMP_M}) while moving ({@code kmh >= MOVE_KMH}):
-     *       continues distance for the next junction on the same lane graphic, re-evaluates {@code isSameJunction}
-     *       in {@code MODE_PHONE}, logs {@code SLanes: dist next-junc}, and triggers {@link StockHold#onStockNextJunction}
-     *       so stale blue recommendation from the passed junction is never left painted.</li>
-     *   <li>Ambiguous upward jump, mid-approach jump ({@code curM > 60}), stationary ({@code kmh < MOVE_KMH}), or
-     *       unknown speed ({@code kmh < 0}): clears distance cleanly.</li>
-     * </ul>
-     */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     static void onStockRemain(Object cluster, int metres, long nowMs, int slot) {
         if (slot == StockHold.THEIRS) {
             onTheirs();
             return;
         }
         if (slot != StockHold.OURS) {
-            // Audit B #6: when Android Auto guidance ends (NOBODY) and stock nav sends 0x17e6 directly to cluster,
-            // mark stockWroteAfterUs and forget our pending distance WITHOUT sending a clear that would wipe stock's distance.
+
+
             synchronized (LOCK) {
                 rawStockM = metres;
                 rawStockAt = nowMs;
@@ -378,7 +378,7 @@ final class StockLaneDist {
                         stockTraveledM = 0.0d;
                     } else if (curM <= passedMaxM() && metres >= curM + nextJuncMinJumpM()) {
                         if (turnHeld) {
-                            // Audit B #3/#4 + ReproPass P1: defer early next-junction 0x17e6 until phone turn passes.
+
                             recordDeferredNextLocked(metres, nowMs);
                         } else {
                         clearDeferredNextLocked();
@@ -434,9 +434,9 @@ final class StockLaneDist {
                 int curRefM = floorM != NO_FLOOR ? floorM : (hint != null ? hint.bd : -1);
                 boolean stillSame = StockLanes.isSameJunction(hint, metres, curEarly);
                 if (turnHeld && curRefM >= 0 && metres > curRefM + jumpUpM()) {
-                    // Audit B #3/#4 + ReproPass P1: StockHold is holding/displaying an unpassed phone turn; defer early
-                    // next-junction 0x17e6 (keep rawStockM/rawStockSeq unowned, and record it if we are already passing
-                    // the current junction so StockHold consumes it immediately when the phone turn changes).
+
+
+
                     if (curRefM <= passedMaxM() && metres >= curRefM + nextJuncMinJumpM()) {
                         recordDeferredNextLocked(metres, nowMs);
                     }
@@ -528,18 +528,18 @@ final class StockLaneDist {
         synchronized (LOCK) { return rawStockAt; }
     }
 
-    /** True when a next-junction 0x17e6 arrived early while StockHold held an unpassed turn and has not yet been consumed. */
+
     static boolean hasDeferredNext() {
         synchronized (LOCK) { return deferredNextM >= 0 && curRaw != null && on(); }
     }
 
-    /**
-     * Called on the {@code JMKBar} thread when {@link StockHold} detects that the phone's turn has changed
-     * ({@code n.turn != shownTurn}) and a next-junction {@code 0x17e6} was deferred before the turn passed.
-     * Consumes the deferred distance once, advances it by distance traveled since receipt using live vehicle speed,
-     * and returns {@code >= 0} remaining metres, {@link StockLanes#NO_COLOUR} if speed/gap was invalid, or
-     * {@code -2} if no deferred distance remains (e.g. a fresh {@code 0x17e6} already promoted it).
-     */
+
+
+
+
+
+
+
     static int consumeDeferredNext(long nowMs) {
         int liveKmh = safeSpeedKmh();
         if (liveKmh >= 0) recordSpeedFromBar(liveKmh, nowMs);
@@ -597,11 +597,11 @@ final class StockLaneDist {
         }
     }
 
-    /**
-     * Live distance (metres) of the currently tracked junction for {@link StockHold} repaint on the {@code JMKBar}
-     * thread: returns {@code >= 0} when known, {@link StockLanes#NO_COLOUR} when invalidated/cleared, or {@code -1}
-     * when {@code StockLaneDist} has no active tracking.
-     */
+
+
+
+
+
     static int currentSectionM(long nowMs) {
         int liveKmh = safeSpeedKmh();
         if (liveKmh >= 0) recordSpeedFromBar(liveKmh, nowMs);
@@ -636,11 +636,11 @@ final class StockLaneDist {
         onPicture(cluster, rawStock, phoneBd, stockDm, stockAtMs, isSameJunc, early, 0L, nowMs);
     }
 
-    /**
-     * Called whenever a stock lane graphic (1..8 lanes, owned by us) is displayed or re-judged.
-     * NEVER performs a speed Binder call on the caller thread: uses cached JMKBar speed if fresh,
-     * or schedules an immediate 0 ms tick on JMKBar to read speed there.
-     */
+
+
+
+
+
     static void onPicture(Object cluster, byte[] rawStock, int phoneBd, int stockDm, long stockAtMs, boolean isSameJunc, boolean early, long turnKey, long nowMs) {
         if (rawStock == null || (rawStock[1] & 0xff) <= 0) {
             onClear(cluster, StockHold.OURS);
@@ -659,7 +659,7 @@ final class StockLaneDist {
             curEarly = early;
             boolean newPic = curRaw == null || !Arrays.equals(curRaw, rawStock);
             boolean turnChanged = turnKey != 0L && curTurn != 0L && turnKey != curTurn;
-            // Never attach an earlier picture's already-owned 0x17e6 to a different picture (even if caller passed it via distAt).
+
             int effStockDm = stockDm;
             boolean effSameJunc = isSameJunc;
             if (newPic && effStockDm >= 0 && rawStockSeq > 0L && rawStockOwnedSeq == rawStockSeq && stockAtMs == rawStockAt) {
@@ -694,11 +694,11 @@ final class StockLaneDist {
             int candM = -1;
             boolean needImmediateBarTick = false;
             if (!newJunc && effStockDm < 0 && mode == MODE_PHONE && phoneBd >= 0) {
-                // Identical picture repeated without a new 0x17e6: keep active phone mode.
+
                 sameJunction = true;
                 candM = updatePhoneAnchorLocked(phoneBd, freshCachedKmhLocked(nowMs), nowMs);
             } else if (!newJunc && effStockDm < 0 && mode == MODE_STOCK && !stockInvalid && stockAnchorM >= 0) {
-                // Identical picture repeated without a new 0x17e6: keep active stock countdown.
+
                 sameJunction = false;
                 int kmh = freshCachedKmhLocked(nowMs);
                 if (kmh >= 0) {
@@ -746,10 +746,10 @@ final class StockLaneDist {
                             send = clearIfSentLocked(StockHold.OURS);
                         }
                     } else {
-                        // Never call speed Binder on stock lane caller thread; schedule immediate JMKBar tick.
-                        // Audit r2 MED: on a new picture with fresh 0x17e6 (within PAIR_MS), emit the fresh stock
-                        // distance immediately BEFORE lanes so distance -> lanes ordering holds even before first
-                        // cached speed arrives; subsequent ticks use JMKBar speed (or clear if speed stays unknown).
+
+
+
+
                         needImmediateBarTick = true;
                         if (newJunc && stockAtMs != Long.MIN_VALUE && nowMs >= stockAtMs && (nowMs - stockAtMs) <= StockLanes.PAIR_MS) {
                             candM = effStockDm;
@@ -835,8 +835,8 @@ final class StockLaneDist {
             long freshAt = latestStockAt();
             boolean isSame;
             if (wasSame && StockHold.holdingUnpassedTurn()) {
-                // Audit B #3/#4: keep current turn's phone distance while StockHold holds/displays the unpassed turn
-                // (ignore deferred next-junction 0x17e6 until the turn passes and the new picture/clear takes over).
+
+
                 isSame = h != null && h.bd >= 0;
             } else if (freshDm >= 0 && freshAt > prevStockAt) {
                 isSame = StockLanes.isSameJunction(h, freshDm, early);
@@ -852,11 +852,11 @@ final class StockLaneDist {
         } catch (Throwable ignored) { }
     }
 
-    /**
-     * Periodic tick (on {@code JMKBar} thread) while a lane graphic is up.
-     * Reads vehicle speed on {@code JMKBar} thread, decrements Case 2(b) stock distance continuously or updates
-     * Case 2(a) phone distance, emitting {@code updateRemainDis} ONLY when the quantized visible value changes.
-     */
+
+
+
+
+
     static void onTick(Object cluster, int slot, int phoneBd, boolean isSameJunc, long nowMs) {
         if (slot == StockHold.THEIRS) {
             onTheirs();
@@ -897,7 +897,7 @@ final class StockLaneDist {
                     send = clearIfSentLocked(slot);
                 }
             } else if (deferredNextM >= 0 && mode == MODE_PHONE) {
-                // Turn just changed and StockHold.Watch is about to consume deferredNext; avoid an interim off flicker.
+
             } else {
                 send = clearIfSentLocked(slot);
             }
@@ -912,7 +912,7 @@ final class StockLaneDist {
         emit(cluster, send, gen, snapMode, nowMs);
     }
 
-    /** Our lane graphic cleared or slot became NOBODY: clear distance unless CarPlay/stock owns the slot. */
+
     static void onClear(Object cluster, int slot) {
         int[] send;
         long gen = 0L;
@@ -927,7 +927,7 @@ final class StockLaneDist {
         emit(cluster, send, gen, MODE_NONE, nowMsSafe());
     }
 
-    /** Stock or CarPlay took over the cluster slot: forget tracking without clearing their distance. */
+
     static void onTheirs() {
         synchronized (LOCK) {
             resetPicLocked();
@@ -936,7 +936,7 @@ final class StockLaneDist {
             rawStockOwnedSeq = 0L;
             sentValid = false;
             sentWhole = sentUnit = sentDec = -1;
-            ++sendGen; // invalidate any older in-flight emit before it reaches SEND_LOCK
+            ++sendGen;
         }
     }
 
@@ -960,7 +960,7 @@ final class StockLaneDist {
         clearDeferredNextLocked();
     }
 
-    /** Audit B #7: under LOCK, track phone-mode distance and integrate vehicle speed when the phone word stays frozen while driving. */
+
     private static int updatePhoneAnchorLocked(int phoneBd, int kmh, long nowMs) {
         if (phoneAnchorM < 0 || phoneBd != phoneAnchorM) {
             phoneAnchorM = phoneBd;
@@ -989,10 +989,10 @@ final class StockLaneDist {
         return (int) Math.max(0L, Math.round(phoneAnchorM - phoneTraveledM));
     }
 
-    /** Under LOCK: advance Case 2(b) distance via vehicle speed; returns -1 if speed unknown or clock invalid. */
+
     private static int advanceStockLocked(int kmh, long nowMs) {
         if (stockAnchorM < 0) return -1;
-        if (kmh < 0) return -1;   // speed unknown -> clear
+        if (kmh < 0) return -1;
         if (stockLastTickMs == Long.MIN_VALUE) {
             stockLastTickMs = nowMs;
         } else {
@@ -1008,7 +1008,7 @@ final class StockLaneDist {
         return (int) Math.max(0L, Math.round(stockAnchorM - stockTraveledM));
     }
 
-    /** Under LOCK: enforce monotonic non-increasing distance on the same junction, quantize, and emit on change (or forced on a new junction). */
+
     private static int[] applyMonotonicAndQuantizeLocked(int candM, boolean force) {
         int m = candM;
         if (floorM != NO_FLOOR && m > floorM) {
@@ -1029,7 +1029,7 @@ final class StockLaneDist {
         return q;
     }
 
-    /** Under LOCK: returns clear packet {0xffff, 15, 15, 0} once if we had displayed a distance and slot != THEIRS and stock did not write after us. */
+
     private static int[] clearIfSentLocked(int slot) {
         if (!sentValid) return null;
         sentValid = false;
@@ -1055,7 +1055,7 @@ final class StockLaneDist {
         return m == MODE_PHONE ? "phone" : m == MODE_STOCK ? "stock" : "none";
     }
 
-    /** Short summary of the last updateRemainDis value sent to the cluster (for 1-line cluster call logging). */
+
     static String lastSentSummary() {
         synchronized (LOCK) {
             if (!sentValid) return "off";
@@ -1073,7 +1073,7 @@ final class StockLaneDist {
         return true;
     }
 
-    /** Log one diagnostic line for an actual cluster updateLaneInfo call when (laneCount, dist) changes, capped and silent when OFF. */
+
     static void logClusterLanes(int laneCount) {
         if (!on()) return;
         String dist;
@@ -1095,7 +1095,7 @@ final class StockLaneDist {
         } catch (Throwable ignored) { }
     }
 
-    /** Serialized ordered send outside LOCK: drops any decision superseded by a newer generation. */
+
     private static void emit(Object cluster, int[] q, long gen, int snapMode, long nowMs) {
         if (q == null || cluster == null) return;
         synchronized (SEND_LOCK) {
@@ -1115,12 +1115,12 @@ final class StockLaneDist {
                     }
                 }
             } catch (Throwable t) {
-                // cluster call failure must never disturb lane display
+
             }
         }
     }
 
-    /** Tests only. */
+
     static void reset(Port p) {
         synchronized (SEND_LOCK) {
             synchronized (LOCK) {
@@ -1150,12 +1150,12 @@ final class StockLaneDist {
         }
     }
 
-    /** Tests only. */
+
     static boolean isSentValid() {
         synchronized (LOCK) { return sentValid; }
     }
 
-    /** Tests only. */
+
     static int activeMode() {
         synchronized (LOCK) { return mode; }
     }

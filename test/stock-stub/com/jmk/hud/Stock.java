@@ -1,10 +1,10 @@
 package com.jmk.hud;
 
-/**
- * TEST ONLY (the JVM cases of test/keep, test/rawlanes): the Stock of the porter path (src/porter/stock/<variant>, PROCESS-FLOWS 6t F2) calls the stock DiPO members directly;
- * the test doubles here are not those classes, so this stand-in reaches them the way the sources did before F2 (by name, through reflection). Same method set as the real Stock.
- * Never part of a build (pfix.sh compiles src/porter/stock/<variant>/Stock.java).
- */
+
+
+
+
+
 final class Stock {
     private Stock() {}
 

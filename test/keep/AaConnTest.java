@@ -5,7 +5,7 @@ import java.io.PrintStream;
 import java.util.HashMap;
 import java.util.Map;
 
-/** AaConn on the JVM: the Android Auto connection settings (density of the wide configuration, the audio credit window), their defaults and their count lines. */
+
 public final class AaConnTest {
     static int fails;
 
@@ -27,7 +27,7 @@ public final class AaConnTest {
 
     static final Map<String, String> P = new HashMap<String, String>();
 
-    /** slot a with arbitrary values: width, the stock density of that configuration, the density to use (0 = leave), the wireless mode, two channels, the frame floor, the frames to use (0 = leave) */
+
     static final String A_ON = "1;777;310;260;5;8,17;11;29", A_NONE = "1;777;310;0;5;8,17;11;0";
     static final Vals.A A0 = Vals.parseA(A_ON);
 
@@ -70,7 +70,7 @@ public final class AaConnTest {
         o = err(new Runnable() { public void run() { AaConn.connect(); AaConn.frames(wireless, 8, 12); AaConn.density(777, 720, 310); } });
         check("a new connection counts its channel and its wide configuration again", o.contains("what=buf val=29") && o.contains("what=dpi val=260"));
 
-        // slots that are not usable: nothing changes, nothing is counted
+
         String[] bad = { "", "2;777;310;260;5;8,17;11;29", "1;777;310;260;5;8,17;11", "1;777;310;260;5;8,17;11;29;1", "1;0;310;260;5;8,17;11;29", "1;777;0;260;5;8,17;11;29", "1;777;310;400;5;8,17;11;29", "1;777;310;260;5;8;11;29", "1;777;310;260;5;8,17;0;29", "1;777;310;260;5;8,17;11;5", "1;777;310;-1;5;8,17;11;29", "1;777;310;26a;5;8,17;11;29" };
         boolean allOff = true;
         for (int i = 0; i < bad.length; i++) { AaConn.reset(); setA(bad[i]); if (Vals.a() != null) { allOff = false; System.out.println("not off: " + bad[i]); } }
@@ -83,7 +83,7 @@ public final class AaConnTest {
         AaConn.reset(); P.put(Vals.NAMES[0], new String(longv)); Vals.forget();
         check("a value of more characters than a property holds is not there", Vals.a() == null);
 
-        // Non-wide (800x465 @ 160dpi) proportional DPI & wide primary configuration 100% preservation (synthetic slot values)
+
         P.clear();
         final String W270 = "1;1800;300;270;5;8,17;24;36";
         final String W250 = "1;1800;300;250;5;8,17;24;36";
@@ -92,7 +92,7 @@ public final class AaConnTest {
         final String W300 = "1;1800;300;300;5;8,17;24;36";
         final String WNONE = "1;1800;300;0;5;8,17;24;36";
 
-        // Wide 1800x720 connection: primary 1800x720 gets 270, fallback 1280x480 and 800x465 stay 160
+
         AaConn.reset(); setA(W270);
         err(new Runnable() { public void run() { AaConn.connect(); } });
         o = err(new Runnable() { public void run() {
@@ -102,7 +102,7 @@ public final class AaConnTest {
         } });
         check("wide logs once for w=1800 only", o.contains("what=dpi val=270 asked=270 w=1800") && o.indexOf("what=dpi") == o.lastIndexOf("what=dpi"));
 
-        // Split-wide 1240x720 followed by 800x465 fallback: 800x465 must NOT be scaled
+
         AaConn.reset(); setA(W270);
         err(new Runnable() { public void run() { AaConn.connect(); } });
         err(new Runnable() { public void run() {
@@ -110,7 +110,7 @@ public final class AaConnTest {
             check("split-wide fallback 800x465 stays 160", AaConn.density(800, 465, 160) == 160);
         } });
 
-        // Non-wide 800x465 @ 160dpi (no wide config registered): proportional DPI
+
         AaConn.reset(); setA(W270);
         err(new Runnable() { public void run() { AaConn.connect(); } });
         o = err(new Runnable() { public void run() {
@@ -131,7 +131,7 @@ public final class AaConnTest {
         err(new Runnable() { public void run() { AaConn.connect(); check("non-wide asked=0 -> 160", AaConn.density(800, 465, 160) == 160); } });
         check("non-wide floor clamp >= 80", AaConn.scaleNonWideDpi(Vals.parseA(W270), 800, 465, 160, 100, false, false) == 80);
 
-        // Non-wide off-switch: persist.gen5w.hud.nwdpi.off=1 -> stock 160
+
         AaConn.reset(); P.put(AaConn.P_NW_DPI_OFF, "1"); setA(W270);
         err(new Runnable() { public void run() { AaConn.connect(); } });
         o = err(new Runnable() { public void run() {

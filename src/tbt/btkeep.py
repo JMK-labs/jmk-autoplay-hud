@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.2.6 (AGPL-3.0, as this package). Wireless CarPlay keeps the phone's Bluetooth connected.
-
-    src/tbt/btkeep.py <smali tree of an HKMC_DiPO bridge result that already holds com/jmk/hud/BtKeep>
-
-Each place is found exactly once; otherwise nothing is written and the exit status is 1.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys

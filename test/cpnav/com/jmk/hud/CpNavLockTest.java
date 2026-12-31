@@ -4,10 +4,10 @@ import com.leafia.kr.LeafiaCpStandard;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * audit D-01: CpNavBridge reads LeafiaCpStandard.ANGLE (a WeakHashMap: its get() drops dead keys, so it changes the map) under that class's own lock, as every other reader does, and the
- * answer is the same as before. Another thread that has the lock is waited for, and nothing is held while it is waited for.
- */
+
+
+
+
 public final class CpNavLockTest {
     static int ok, bad;
 

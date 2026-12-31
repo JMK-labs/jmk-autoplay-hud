@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# jmk-autoplay-hud 0.3.20: the maneuver index rule (Idx) on the Mac JVM (Idx and EvtLine real; the Iap2NotiMsg classes are the compile stubs, the Android classes small stubs).
-#   bash test/idx/run-idx.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 src=$here/../../src/tbt

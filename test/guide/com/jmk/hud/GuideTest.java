@@ -1,6 +1,6 @@
 package com.jmk.hud;
 
-/** jmk-autoplay-hud 0.3.6: GuideKind (every row of the kind table) and Guide (when a line is written) on the Mac JVM; test/check-scripts.sh runs it. */
+
 public final class GuideTest {
     static int ok, bad;
 
@@ -22,7 +22,7 @@ public final class GuideTest {
     }
 
     public static void main(String[] a) {
-        // ---- CarPlay: the iAP2 maneuver type
+
         eq("cp 1", "left", cp(1)); eq("cp 20", "left", cp(20));
         eq("cp 2", "right", cp(2)); eq("cp 21", "right", cp(21));
         eq("cp 3", "straight", cp(3)); eq("cp 5", "straight", cp(5));
@@ -49,7 +49,7 @@ public final class GuideTest {
         eq("cp 0", "none", cp(0)); eq("cp 11 (start)", "none", cp(11)); eq("cp 54", "none", cp(54)); eq("cp -1", "none", cp(-1));
         eq("cp 1 at a roundabout junction stays a left", "left", GuideKind.cp(1, 0, 1, 0, false));
         eq("cp 22 at a roundabout junction stays the exit", "off_left", GuideKind.cp(22, 0, 1, 0, false));
-        // ---- Android Auto: event and side
+
         eq("aa 3 left", "slight_left", GuideKind.aa(3, 1)); eq("aa 3 right", "slight_right", GuideKind.aa(3, 2)); eq("aa 3 no side", "none", GuideKind.aa(3, 0));
         eq("aa 4 left", "left", GuideKind.aa(4, 1)); eq("aa 4 right", "right", GuideKind.aa(4, 2)); eq("aa 4 no side", "none", GuideKind.aa(4, 0));
         eq("aa 5 left", "sharp_left", GuideKind.aa(5, 1)); eq("aa 5 right", "sharp_right", GuideKind.aa(5, 2)); eq("aa 5 no side", "none", GuideKind.aa(5, 0));
@@ -64,7 +64,7 @@ public final class GuideTest {
         eq("aa 19", "arrive", GuideKind.aa(19, 0));
         eq("aa 0", "none", GuideKind.aa(0, 2)); eq("aa 1 (depart)", "none", GuideKind.aa(1, 2)); eq("aa 15", "none", GuideKind.aa(15, 2)); eq("aa 99", "none", GuideKind.aa(99, 1));
 
-        // ---- Guide: when a line is written (Near.clock set: no beat thread)
+
         StringBuilder out = new StringBuilder();
         Guide.sink = out;
         Near.clock = 1000;

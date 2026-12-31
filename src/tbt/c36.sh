@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# 0.3.6: a 0.3.5 result dex of HKMC_GPM, or a 0.3.4 result dex of the HKMC_DiPO bridge build -> the same build with the guidance-step line (bar/com/jmk/hud/Guide.java, GuideKind.java):
-#   src/tbt/c36.sh <gpm|dipo> <result dex> <out dex>
-#     gpm   Near (the hooks of Guide in it) and AaEnd replaced, Guide + GuideKind added   (the other classes are compiled for the build only and left as they are)
-#     dipo  Near and Evt replaced, Guide + GuideKind added
-# No smali hook of its own: Guide is called from the replaced classes. Steps: javac (Java 7 classes, android-19 on the boot class path) + the Android SDK's d8 (--min-api 19) build the classes; baksmali
-# 2.5.2 (-a 19) takes both dexes apart (the listed classes overwrite the old ones); smali 2.5.2 (-a 19, one thread: the same input gives the same bytes) puts it back together. Needs a JDK, ANDROID_HOME
-# (or ~/Library/Android/sdk) with platforms/android-19 and build-tools/35.0.0, and the smali / baksmali 2.5.2 jars (SMALI_JARS, default: the repository's tools/bin).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 3 ] || { sed -n '2,3p' "$0"; exit 2; }

@@ -8,21 +8,21 @@ import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
 
-/**
- * jmk-autoplay-hud 0.3.20 (AGPL-3.0, as this package; JMK's own code). CarPlay, a test aid for the maneuver wording of the phone's description (what the phone says about a maneuver, with every name taken out).
- *
- * The words that count are NOT in this code: they are one word a line in a file the tester puts on the head unit (WORDS, UTF-8, at most 31 lines). With no file nothing here does anything.
- *   - mask(text): a number with bit i set when line i of the file occurs in the text (the fleet line "EVT cp-desc ... w=<description> r=<road name>", numbers only)
- *   - strip(text): the text with every run of characters that is not one of the listed words, a digit, a space or a mark replaced by one "#" (names become "#", the listed words stay in their place)
- *   - with the property persist.gen5w.hud.textdump=1 (the tester's own car): one line to the log tag JMKTXT per change of the wording or of the maneuver: the stripped description and road name, the
- *     iAP2 type, side, junction and exit, and the far / near picture that was sent. The tag is not the one of the JMKHUD ring: nothing of it is uploaded.
- * Nothing here ever throws.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
 final class Words {
     static String WORDS = "/data/local/tmp/jmk-hud-words.txt";
     private static final String TAG = "JMKTXT";
     private static final int MAX = 31;
-    private static final long FILE_MAX = 4096L;   // a larger file is not read (the stock app's update thread reads it)
+    private static final long FILE_MAX = 4096L;
     private static final long RELOAD_MS = 5000L;
 
     private static String[] words = new String[0];
@@ -33,7 +33,7 @@ final class Words {
 
     private Words() { }
 
-    /** the word list is loaded again when the file changed (checked at most every few seconds); the list of an absent file is empty */
+
     static synchronized void load(long now) {
         try {
             if (now - checkedAt < RELOAD_MS) return;
@@ -48,7 +48,7 @@ final class Words {
                 try {
                     String s;
                     while ((s = r.readLine()) != null && l.size() < MAX) {
-                        s = s.replace("\uFEFF", "").trim();   // 0.3.19.4: a byte order mark (an editor's) is not part of the first word
+                        s = s.replace("\uFEFF", "").trim();
                         if (s.length() > 0 && s.length() <= 24) l.add(s);
                     }
                 } finally {
@@ -61,7 +61,7 @@ final class Words {
         }
     }
 
-    /** true when a word list is loaded */
+
     static synchronized boolean active() {
         return words.length > 0;
     }
@@ -103,7 +103,7 @@ final class Words {
         return b.toString();
     }
 
-    /** Word.cp: the description and the road name of the maneuver being handled, its facts, and whether the tester switched the dump on */
+
     static synchronized void note(int[] f, String desc, String road, boolean dumpOn, long now) {
         try {
             load(now);
@@ -120,10 +120,10 @@ final class Words {
         }
     }
 
-    /**
-     * Word.countDesc: the fleet line's tail for the description and road name of the message being counted: " w=<description mask> r=<road name mask>" when a word list is
-     * loaded, else "". 0.3.19.4: the masks of these texts, not the ones note() kept (countDesc runs before note, so those were the previous message's).
-     */
+
+
+
+
     static synchronized String tail(String desc, String road, long now) {
         try {
             load(now);
@@ -133,7 +133,7 @@ final class Words {
         }
     }
 
-    /** TurnsOut.cpSent: the picture that went with the maneuver Word.cp has just noted */
+
     static synchronized void sent(int far, String farRule, int display, float dir, String nearRule) {
         try {
             if (!dump) return;
@@ -142,11 +142,11 @@ final class Words {
             lastKey = key;
             Log.i(TAG, "t=" + System.currentTimeMillis() + " " + key);
         } catch (Throwable t) {
-            // never worth a turn frame
+
         }
     }
 
-    /** a new guidance: the next line is written whatever it holds */
+
     static synchronized void reset() {
         lastKey = "";
     }

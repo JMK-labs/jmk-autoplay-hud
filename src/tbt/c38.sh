@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# 0.3.8: a 0.3.7 result dex of HKMC_GPM, or of the HKMC_DiPO bridge build -> the same build with the capture triggers, the lane index and the speed for them:
-#   src/tbt/c38.sh <gpm|dipo> <result dex> <out dex>
-#     gpm   Near, AaEnd, Guide, GuideKind and SpeedWindow replaced, Trig added   (Bar, BarOut, Turns, EvtLine are compiled for the build only and left as they are)
-#     dipo  Near, Evt, Guide, GuideKind, SpeedWindow and RawLanes replaced, Trig added; cpcur.py puts RawLanes.cur in front of the route guidance and maneuver analyzers (u.c, u.d)
-# Steps and tools as c36.sh: javac (Java 7, android-19; the compile-only Iap2NotiMsg stub for RawLanes), the Android SDK's d8 (--min-api 19), baksmali / smali 2.5.2 (-a 19, one thread: the same input gives the same bytes).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 3 ] || { sed -n '2,4p' "$0"; exit 2; }

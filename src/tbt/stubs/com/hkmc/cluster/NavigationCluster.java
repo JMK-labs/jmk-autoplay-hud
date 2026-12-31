@@ -1,17 +1,17 @@
 package com.hkmc.cluster;
 
-/**
- * Compile-only stub (jmk-autoplay-hud 0.1.19; 0.3.21: the road name and the list frame Out sends): the calls TbtClear and Out make on the head unit's own
- * com.hkmc.cluster.NavigationCluster (boot class path, /system/framework). Never built into a dex: src/tbt/build.sh and
- * src/tbt/clear.sh compile it on the class path only, and only com/jmk/hud goes into the dex.
- */
+
+
+
+
+
 public class NavigationCluster {
     public static class DestinationName {
         public int type;
         public String name;
     }
 
-    /** 0.3.21: Out sends Android Auto's road name itself (after the update's decision) */
+
     public static class CrossroadName {
         public String name;
     }

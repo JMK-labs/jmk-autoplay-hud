@@ -3,7 +3,7 @@ package com.jmk.hud;
 import java.util.HashMap;
 import java.util.Map;
 
-/** SpeedWindow on the JVM (test/check-scripts.sh and test/keep/run-keep.sh): the rules, the settings, the sampler with a fake clock and a fake speed. */
+
 public final class SpeedWindowTest {
     static int ok, bad;
 
@@ -15,7 +15,7 @@ public final class SpeedWindowTest {
         final Map<String, String> p = new HashMap<String, String>();
         volatile int v = -1;
         volatile int reads;
-        /** A read waits for this: the first answer is taken before the sampler thread, which that very call starts, can have read (on a busy machine it had: 12-23). */
+
         volatile java.util.concurrent.CountDownLatch hold;
 
         public String prop(String k) { String s = p.get(k); return s == null ? "" : s; }
@@ -34,7 +34,7 @@ public final class SpeedWindowTest {
         for (int i = 0; i < 40 && f.reads < reads; i++) { try { Thread.sleep(50); } catch (InterruptedException e) { } }
     }
 
-    /** slot s with arbitrary values: fixed, min, max, step, low km/h, low m, high km/h, high m, max km/h, km/h step */
+
     static final String SS = "1;420;60;900;20;25;320;75;880;180;5";
 
     public static void main(String[] a) {
@@ -75,7 +75,7 @@ public final class SpeedWindowTest {
         eq("general: 525 is not a step: back to the slot's fixed window", 420, SpeedWindow.general());
         eq("general: the speed switch off: no sampler ran, no read of the speed", 0, f.reads);
 
-        // the speed mode
+
         f.p.put("persist.gen5w.hud.ar.dist", "400");
         f.p.put("persist.gen5w.hud.ar.speed", "1");
         f.v = 50;
@@ -100,15 +100,15 @@ public final class SpeedWindowTest {
         SpeedWindow.clock += 4000;
         f.v = 50;
         eq("general: low.kmh not under high.kmh is the fixed window", 400, SpeedWindow.general());
-        // idle end
+
         f.p.put("persist.gen5w.hud.ar.low.kmh", "25");
         SpeedWindow.clock += 4000;
         SpeedWindow.general();
-        SpeedWindow.clock += SpeedWindow.IDLE_MS + 1000;      // nobody asked for 16 s
+        SpeedWindow.clock += SpeedWindow.IDLE_MS + 1000;
         for (int i = 0; i < 60 && SpeedWindow.sampling(); i++) { try { Thread.sleep(50); } catch (InterruptedException e) { } }
         eq("the sampler ends by itself when no window was asked for 15 s", 0, SpeedWindow.sampling() ? 1 : 0);
 
-        // without slot s: the stock window of Near, the settings are not looked at
+
         Vals.set(null, null, null, null, null, null);
         SpeedWindow.reset(f);
         f.p.put("persist.gen5w.hud.ar.dist", "520");

@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud (AGPL-3.0, as this package). DiPO connection and audio-transition hooks.
-
-    src/tbt/dipoconn.py <smali tree of an HKMC_DiPO bridge build that already holds com/jmk/hud/DipoConn>
-
-Hooks four behaviors in HKMC_DiPO.bridge, each guarded by an off-switch (<= 31B) in DipoConn:
-  1. LeafiaProjectionOwner.disconnect: 0x11 (NOT_INITIALIZED) 1-shot STOP_DIPO (0x1c) fallback (3s deadline)
-  2. Bridge / Bridge$2 / TxListener: comp=4 late disconnected(4) guard, idempotent BT_DETACHED, connected(4) restore
-  3. DipoService.cv / cw / bP: bypass resetUSB() while wireless CarPlay is active (wired sUsb=true unchanged)
-  4. DipoService.k(Z) / bM() + e/b helpers: MainAudio=2 unborrowMainAudioAll + changeModeUntakeMainAudio + explicit Play
-
-Each anchor must match exactly once; otherwise nothing is written and exit status is 1.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys
@@ -51,9 +40,7 @@ def main():
     if 'Lcom/jmk/hud/DipoConn;' in txts['bridge']:
         die('already applied')
 
-    # ------------------------------------------------------------------ 1. com/daudio/app/dipo/e/b.smali
     eb = txts['eb']
-    # Verify stock anchors exist
     if '.method public final x()V' not in eb:
         die('e/b.x()V (unborrowMainAudioAll) not found')
     if '.field private al:Lcom/daudio/app/dipo/telechips/CarPlayService;' not in eb:
@@ -83,7 +70,6 @@ def main():
     )
     eb = eb.rstrip('\n') + '\n' + eb_add
 
-    # ------------------------------------------------------------------ 2. com/daudio/app/dipo/service/DipoService.smali
     dipo = txts['dipo']
     ur_hook = (
         '\n    invoke-static {}, Lcom/ev6/cpwl/Bridge;->bypassResetUsb()Z\n\n'
@@ -110,7 +96,6 @@ def main():
         lambda m: m.group(1) + ur_hook,
         'DipoService.cw()',
     )
-    # Hook k(Z)V (play(boolean))
     dipo = sub_once(
         dipo,
         r'(\.method public final k\(Z\)V\n    \.registers 5\n\n'
@@ -127,7 +112,6 @@ def main():
         + m.group(2),
         'DipoService.k(Z)V',
     )
-    # Hook bM()V (play_Mode_Check)
     dipo = sub_once(
         dipo,
         r'(\.method public final bM\(\)V\n    \.registers 4\n\n'
@@ -224,9 +208,7 @@ def main():
     )
     dipo = dipo.rstrip('\n') + '\n' + dipo_add
 
-    # ------------------------------------------------------------------ 3. LeafiaProjectionOwner.smali
     own = txts['owner']
-    # Hook disconnect(J, Peer) non-OK branch
     own = sub_once(
         own,
         r'(    sget-object v0, Lcom/daudio/app/dipo/telechips/CarPlayReturn;->OK:Lcom/daudio/app/dipo/telechips/CarPlayReturn;\n\n'
@@ -250,7 +232,6 @@ def main():
         + m.group(2),
         'LeafiaProjectionOwner.disconnect',
     )
-    # Hook finalized (wireless p1==1, !closing)
     own = sub_once(
         own,
         r'(    iput-object v1, p0, Lcom/ev6/cpwl/LeafiaProjectionOwner;->queueToken:Ljava/lang/Object;\n\n'
@@ -263,7 +244,6 @@ def main():
         + m.group(2),
         'LeafiaProjectionOwner.finalized',
     )
-    # Hook started / created / stop to reset fallback state
     own = sub_once(
         own,
         r'(\.method public static started\(Lcom/daudio/app/dipo/telechips/CarPlayService;I\)V\n    \.registers 5\n\n'
@@ -308,17 +288,14 @@ def main():
     )
     own = own.rstrip('\n') + '\n' + own_add
 
-    # ------------------------------------------------------------------ 4. Bridge.smali
     br = txts['bridge']
     L = r'(?:\n+    \.line \d+\n|\n+)'
-    # onSppUp: notify DipoConn.onSppAttachStart(p0) right after sSession = true
     br = sub_once(
         br,
         r'(    const/4 v0, 0x1\n\n    sput-boolean v0, Lcom/ev6/cpwl/Bridge;->sSession:Z\n)',
         lambda m: m.group(1) + '\n    invoke-static {p0}, Lcom/jmk/hud/DipoConn;->onSppAttachStart(Ljava/lang/String;)I\n',
         'Bridge.onSppUp',
     )
-    # onSppDown: wireless branch + idempotent detach branch
     br = sub_once(
         br,
         r'(    sput-boolean v1, Lcom/ev6/cpwl/Bridge;->sSession:Z' + L
@@ -340,14 +317,12 @@ def main():
         '    invoke-static {}, Lcom/ev6/cpwl/Bridge;->sendDetach()V\n',
         'Bridge.onSppDown detach',
     )
-    # sendDetach: mark detach sent
     br = sub_once(
         br,
         r'(\.method static sendDetach\(\)V\n    \.registers 2\n)',
         lambda m: m.group(1) + '\n    invoke-static {}, Lcom/jmk/hud/DipoConn;->onDetachSent()V\n',
         'Bridge.sendDetach',
     )
-    # onCpSessionFinalized: clear armed audio flag
     br = sub_once(
         br,
         r'(\.method public static onCpSessionFinalized\(I\)V\n    \.registers 5\n)',
@@ -416,9 +391,7 @@ def main():
     )
     br = br.rstrip('\n') + '\n' + br_add
 
-    # ------------------------------------------------------------------ 5. Bridge$2.smali
     br2 = txts['bridge2']
-    # allowQueued == 0 -> onBtAttachAborted(addr, false)
     br2 = sub_once(
         br2,
         r'(    invoke-static \{v0, v1, v2\}, Lcom/ev6/cpwl/LeafiaProjectionOwner;->allowQueued\(Ljava/lang/String;Ljava/lang/Object;I\)Z\n\n'
@@ -432,7 +405,6 @@ def main():
         + m.group(2),
         'Bridge$2.run allowQueued=0',
     )
-    # context == null -> onBtAttachAborted(addr, true)
     br2 = sub_once(
         br2,
         r'(    const-string v1, "no context, cannot start session"\n\n'
@@ -445,7 +417,6 @@ def main():
         + '    invoke-static {v0, v1}, Lcom/jmk/hud/DipoConn;->onBtAttachAborted(Ljava/lang/String;Z)V\n',
         'Bridge$2.run no-context',
     )
-    # after sendBroadcast(BT_ATTACHED) -> onBtAttachSent(addr)
     br2 = sub_once(
         br2,
         r'(    invoke-virtual \{v0, v1\}, Landroid/content/Context;->sendBroadcast\(Landroid/content/Intent;\)V\n)',
@@ -454,7 +425,6 @@ def main():
         + '    invoke-static {v0}, Lcom/jmk/hud/DipoConn;->onBtAttachSent(Ljava/lang/String;)V\n',
         'Bridge$2.run sendBroadcast',
     )
-    # catch -> onBtAttachAborted(addr, true)
     br2 = sub_once(
         br2,
         r'(    :catch_5d\n    move-exception v0' + L + r'    sput-boolean v4, Lcom/ev6/cpwl/Bridge;->sSession:Z\n)',
@@ -465,9 +435,7 @@ def main():
         'Bridge$2.run catch',
     )
 
-    # ------------------------------------------------------------------ 6. TxListener.smali
     tx = txts['tx']
-    # connected(4, serial) -> Bridge.onComp4Connected(serial)
     tx = sub_once(
         tx,
         r'(    :cond_1e\n'
@@ -487,7 +455,6 @@ def main():
         '    goto :goto_1d\n',
         'TxListener.connected',
     )
-    # disconnected(4) -> DipoConn.shouldAcceptComp4Disconnect
     tx = sub_once(
         tx,
         r'    :cond_22\n'

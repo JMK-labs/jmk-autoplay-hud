@@ -18,28 +18,28 @@ import java.util.Set;
 import java.util.zip.CRC32;
 import java.util.zip.Inflater;
 
-/**
- * jmk-autoplay-hud (AGPL-3.0): the checks hud-step runs on the car before a porter result is handed to LivePatch (PROCESS-FLOWS 6t). Java 7, API 19, run with the car's
- * dalvikvm from tools/porter/pcheck.jar.
- *
- *   PortCheck sha256 <file>                 "porter-check: sha256 <hex>": hud-step's pin of tools/porter/porter.jar (the tool shell has only md5)
- *   PortCheck dz <in.dz> <out.dex>          porter's NDZ1 file (magic, crc32, size, csize, raw deflate; NEMESIS native/livepatch.c dz_to_zip) to the plain dex; crc and size checked
- *   PortCheck verify <stock odex> <ported odex> <pack dir> <App>
- *       1. both are Dalvik odex files ("dey\n"); the odex version and the vm word equal
- *       2. the dependency list (every boot odex name and its 20-byte signature) equals the stock odex's: the port was optimised against this unit's own framework
- *       3. the class set is the stock odex's plus exactly the new classes of the pack (delta/<App>.delta "N" lines), nothing gone
- *       4. every stock class keeps the preverified flag (0x10000) it has in the stock odex
- *       5. every new class (ours) is preverified, except those jmk.meta's unverified= names (the table result itself leaves them unverified on the base build)
- *   PortCheck family <stock odex> <pack dir> <App>      (HUD 0.6.2) a pack with code families (<pack dir>/fam/<name>/, the same layout as the pack): the ONE family that fits
- *       this stock: every class the family's delta changes (its "C" lines) is a class of the stock odex. The pack itself is the family "base". "porter-check: family <name>"
- *       (exit 0); none or more than one fits: "porter-check: FAIL family …" (exit 1). hud-step ports with that family's directory.
- *   PortCheck deps <odex>                   (HUD 0.6.2, the port report's provenance) "porter-check: deps <12 hex>": AutoPlay's deps= rule (HudAsk.more, 1b33d549): the first 12 hex
- *       of the sha256 of "vm <word>\n" + "<boot odex name> <20-byte signature hex>\n" per entry (no time stamp, no crc): the framework set the car optimised against; the Mac
- *       (tools/jmk-autoplay-hud/porter/gen-table.py) computes the same from an uploaded odex
- *   PortCheck multi <dir> <verb> <args> [-- <verb> <args>]...   (HUD 0.7.1) the verbs above in ONE VM start: part n's answer line to <dir>/<n>.out, its exit code to <dir>/<n>.rc
- *       (exactly what the verb alone prints and returns), then "porter-check: multi <n> done" (exit 0); hud-step asks sha256, deps and family this way before porter
- *   Prints one line "porter-check: ok …" (exit 0) or "porter-check: FAIL <why>" (exit 1); exit 2 = usage / unreadable input.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class PortCheck {
     private PortCheck() {}
 
@@ -51,7 +51,7 @@ public final class PortCheck {
         System.exit(run(a, System.out));
     }
 
-    /** one verb: its one answer line to out, its exit code returned (the codes main has always given: 0 / 1 / 2) */
+
     static int run(String[] a, PrintStream out) {
         try {
             if (a.length == 3 && a[0].equals("dz")) {
@@ -86,11 +86,11 @@ public final class PortCheck {
         }
     }
 
-    /**
-     * multi <dir> <verb> <args> [-- <verb> <args>]... (HUD 0.7.1: one dalvikvm start for the checks hud-step asks before porter): part n (from 1) runs as the verb alone
-     * would, its one answer line goes to <dir>/<n>.out and its exit code (decimal) to <dir>/<n>.rc, written in that order; then "porter-check: multi <parts> done" (exit 0).
-     * A part's code is written last, so a part with no .rc did not finish. No part, an empty one, a nested multi or a folder that cannot be written: exit 2.
-     */
+
+
+
+
+
     static int multi(String[] a) {
         List<List<String>> parts = new ArrayList<List<String>>();
         List<String> cur = new ArrayList<String>();
@@ -163,7 +163,7 @@ public final class PortCheck {
         if (csize != b.length - 16 || size <= 0)
             throw new IOException("NDZ1 sizes do not fit the file");
         Inflater inf = new Inflater(true);
-        byte[] src = new byte[csize + 1]; // raw deflate: one spare byte (Inflater with nowrap)
+        byte[] src = new byte[csize + 1];
         System.arraycopy(b, 16, src, 0, csize);
         inf.setInput(src);
         byte[] dex = new byte[size];
@@ -189,14 +189,14 @@ public final class PortCheck {
         }
     }
 
-    /** odex header words: [ver as int, dexOff, dexLen, depsOff, depsLen] */
+
     static int[] head(byte[] o) throws IOException {
         if (o.length < 40 || o[0] != 'd' || o[1] != 'e' || o[2] != 'y' || o[3] != '\n')
             throw new IOException("not a Dalvik odex");
         return new int[] {u32(o, 4), u32(o, 8), u32(o, 12), u32(o, 16), u32(o, 20)};
     }
 
-    /** the dependency list: vm word, then "name sig" per boot odex */
+
     static List<String> deps(byte[] o) throws IOException {
         int[] h = head(o);
         int d = h[3];
@@ -227,7 +227,7 @@ public final class PortCheck {
         return r;
     }
 
-    /** class descriptor -> preverified, of the dex inside the odex */
+
     static Map<String, Boolean> classes(byte[] o) throws IOException {
         int[] h = head(o);
         int base = h[1];
@@ -250,7 +250,7 @@ public final class PortCheck {
         return r;
     }
 
-    /** the one code family of a pack that fits this stock odex (see the class comment) */
+
     static String family(byte[] stock, File pack, String app) throws IOException {
         Set<String> have = classes(stock).keySet();
         List<String> names = new ArrayList<String>();
@@ -295,7 +295,7 @@ public final class PortCheck {
         return "FAIL family: more than one fits this stock (" + fit + ")";
     }
 
-    /** the dependency list's short hash (see the class comment) */
+
     static String depsHash(byte[] o) throws Exception {
         StringBuilder b = new StringBuilder();
         for (String l : deps(o))

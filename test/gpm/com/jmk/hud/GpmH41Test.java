@@ -7,13 +7,13 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * JVM unit tests for h41 HKMC_GPM additions:
- *  (1) HudDist 4,095m saturation fix (>= 1000m -> unit=1 0.1km)
- *  (2) UsbFilter 0xE0 Wireless Controller exclusion
- *  (4) AaProto wireless AAC-LC (7 gates), startRfcommNego single-pass, WirelessExplorer v14 fix
- *  (5) PhoneKey 500ms steering wheel CALL key pair gate + HFP monitor check
- */
+
+
+
+
+
+
+
 public final class GpmH41Test {
     static int ok, bad;
     static final Map<String, String> P = new HashMap<String, String>();
@@ -120,7 +120,7 @@ public final class GpmH41Test {
 
     static void testHudDist() {
         P.clear();
-        // Default ON: metric >= 1000m converts to unit=1 (0.1km)
+
         check("dist 0m stays m", arrEq(HudDist.pack(0.0f, 0), 0, 0, 0));
         check("dist 999m stays m", arrEq(HudDist.pack(999.0f, 0), 0, 0, 999));
         check("dist 999.9m stays m", arrEq(HudDist.pack(999.9f, 0), 0, 0, 999));
@@ -130,20 +130,20 @@ public final class GpmH41Test {
         check("dist 4095m -> 4.1km (no 4095 saturation)", arrEq(HudDist.pack(4095.0f, 0), 1, 1, 4));
         check("dist 10000m -> 10.0km", arrEq(HudDist.pack(10000.0f, 0), 1, 0, 10));
         check("dist 5000000m -> 4095.9km ceiling", arrEq(HudDist.pack(5000000.0f, 0), 1, 9, 4095));
-        // Invalid inputs
+
         check("dist -1m -> null", HudDist.pack(-1.0f, 0) == null);
         check("dist -100m -> null", HudDist.pack(-100.0f, 0) == null);
         check("dist NaN -> null", HudDist.pack(Float.NaN, 0) == null);
         check("dist +Inf -> null", HudDist.pack(Float.POSITIVE_INFINITY, 0) == null);
         check("unit -1 -> null", HudDist.pack(500.0f, -1) == null);
         check("unit 5 -> null", HudDist.pack(500.0f, 5) == null);
-        // Non-meter units preserved
+
         check("unit=1 km 4.095 -> 4.1", arrEq(HudDist.pack(4.095f, 1), 1, 1, 4));
         check("unit=2 mi 1.95 -> 2.0", arrEq(HudDist.pack(1.95f, 2), 2, 0, 2));
         check("unit=3 ft 500 -> 500", arrEq(HudDist.pack(500.0f, 3), 3, 0, 500));
         check("unit=4 yd 5000 -> 4095", arrEq(HudDist.pack(5000.0f, 4), 4, 0, 4095));
 
-        // Off-switch: exact stock/previous behavior
+
         P.put(HudDist.P_OFF, "1");
         check("off: 999m stays 999m", arrEq(HudDist.pack(999.0f, 0), 0, 0, 999));
         check("off: 1000m stays 1000m (unit=0)", arrEq(HudDist.pack(1000.0f, 0), 0, 0, 1000));
@@ -155,7 +155,7 @@ public final class GpmH41Test {
 
     static void testUsbFilter() {
         P.clear();
-        // Default ON: 0x08, 0x09, 0xE0 excluded
+
         check("usb 0x08 excluded", UsbFilter.isExcludedClass(0x08));
         check("usb 0x09 excluded", UsbFilter.isExcludedClass(0x09));
         check("usb 0xE0 excluded", UsbFilter.isExcludedClass(0xE0));
@@ -168,7 +168,7 @@ public final class GpmH41Test {
         check("usb [0xE0, 0xFF] is phone", !UsbFilter.isNotPhone(new int[] { 0xE0, 0xFF }));
         check("usb empty/null false", !UsbFilter.isNotPhone(new int[0]) && !UsbFilter.isNotPhone(null));
 
-        // Off-switch: 0xE0 no longer excluded, 0x08/0x09 remain excluded
+
         P.put(UsbFilter.P_E0_OFF, "1");
         check("off: usb 0x08 excluded", UsbFilter.isExcludedClass(0x08));
         check("off: usb 0x09 excluded", UsbFilter.isExcludedClass(0x09));
@@ -183,26 +183,26 @@ public final class GpmH41Test {
         P.clear();
         AaProto.reset();
 
-        // Fail-closed before allocation
+
         check("aac before alloc stays 14", AaProto.aacVersion(14) == 14);
-        // Gate 3 alloc latches ON
+
         check("aac alloc 14 -> 15", AaProto.aacAllocVersion(14) == 15);
-        // Remaining 6 gates follow latch
+
         check("aac follow gates 14 -> 15", AaProto.aacVersion(14) == 15);
-        // Mid-session off-switch flip keeps latched session consistent through teardown
+
         P.put(AaProto.P_AAC_OFF, "1");
         check("aac mid-session flip stays 15 for teardown", AaProto.aacVersion(14) == 15);
-        // Next session allocates with off-switch -> 14 across all gates
+
         check("aac off next alloc -> 14", AaProto.aacAllocVersion(14) == 14);
         check("aac off follow gates -> 14", AaProto.aacVersion(14) == 14);
-        // Mid-session clear keeps OFF session safe (no NPE on null mAudioSinks_AAC)
+
         P.clear();
         check("aac mid-session clear stays 14 until next alloc", AaProto.aacVersion(14) == 14);
-        // Stock >= 15 passthrough
+
         check("aac stock 15 stays 15", AaProto.aacVersion(15) == 15);
         check("aac stock 16 stays 16", AaProto.aacVersion(16) == 16);
 
-        // startRfcommNego status <= 2 single-pass: opt-in only (default OFF to preserve main-thread initSession(2))
+
         P.clear();
         check("rfcomm default off: 0 -> 0", AaProto.rfcommStatus(0) == 0);
         check("rfcomm default off: 1 -> 1", AaProto.rfcommStatus(1) == 1);
@@ -216,7 +216,7 @@ public final class GpmH41Test {
         check("rfcomm opt-in on: 3 -> 3", AaProto.rfcommStatus(3) == 3);
         check("rfcomm opt-in on: 4 -> 4", AaProto.rfcommStatus(4) == 4);
 
-        // WirelessExplorer sendVersionRequestMessage v14 -> v15 branch
+
         P.clear();
         check("wver 14 -> 15", AaProto.wirelessVersion(14) == 15);
         check("wver 15 -> 15", AaProto.wirelessVersion(15) == 15);
@@ -236,13 +236,13 @@ public final class GpmH41Test {
         FakeService svcNoHfp = new FakeService(new FakeBt(null));
         FakeService svcNoBt = new FakeService(null);
 
-        // HFP reflection detection
+
         check("hfp present -> true", PhoneKey.hasCallMonitor(svcOk));
         check("hfp null -> false", !PhoneKey.hasCallMonitor(svcNoHfp));
         check("bt explorer null -> false", !PhoneKey.hasCallMonitor(svcNoBt));
         check("service null -> false", !PhoneKey.hasCallMonitor(null));
 
-        // Normal short taps (150ms, 499.999999ms)
+
         nowNs = 1000000000L;
         check("tap 150ms: DOWN ignored", PhoneKey.onIdleCallKey(L1, svcOk, PhoneKey.ACTION_DOWN, 0) == PhoneKey.RESULT_IGNORE);
         nowNs += 150000000L;
@@ -254,7 +254,7 @@ public final class GpmH41Test {
         nowNs += 499999999L;
         check("tap 499.999999ms: UP sends", PhoneKey.onIdleCallKey(L1, svcOk, PhoneKey.ACTION_UP, 0) == PhoneKey.RESULT_SEND);
 
-        // Exact 500ms boundary and > 500ms rejected
+
         nowNs = 3000000000L;
         PhoneKey.onIdleCallKey(L1, svcOk, PhoneKey.ACTION_DOWN, 0);
         nowNs += 500000000L;
@@ -265,14 +265,14 @@ public final class GpmH41Test {
         nowNs += 600000000L;
         check("600ms rejected", PhoneKey.onIdleCallKey(L1, svcOk, PhoneKey.ACTION_UP, 0) == PhoneKey.RESULT_IGNORE);
 
-        // Standalone UP, mismatched listener
+
         check("standalone UP rejected", PhoneKey.onIdleCallKey(L1, svcOk, PhoneKey.ACTION_UP, 0) == PhoneKey.RESULT_IGNORE);
         nowNs = 5000000000L;
         PhoneKey.onIdleCallKey(L1, svcOk, PhoneKey.ACTION_DOWN, 0);
         nowNs += 100000000L;
         check("mismatched listener rejected", PhoneKey.onIdleCallKey(L2, svcOk, PhoneKey.ACTION_UP, 0) == PhoneKey.RESULT_IGNORE);
 
-        // Non-zero flags (long press 0x80 / canceled 0x20)
+
         nowNs = 6000000000L;
         PhoneKey.onIdleCallKey(L1, svcOk, PhoneKey.ACTION_DOWN, 0);
         PhoneKey.onFlags(0x80);
@@ -284,27 +284,27 @@ public final class GpmH41Test {
         nowNs += 100000000L;
         check("UP with flags=0x20 rejected", PhoneKey.onIdleCallKey(L1, svcOk, PhoneKey.ACTION_UP, 0x20) == PhoneKey.RESULT_IGNORE);
 
-        // Missing HFP proxy rejected
+
         nowNs = 8000000000L;
         PhoneKey.onIdleCallKey(L1, svcNoHfp, PhoneKey.ACTION_DOWN, 0);
         nowNs += 100000000L;
         check("missing HFP proxy rejected", PhoneKey.onIdleCallKey(L1, svcNoHfp, PhoneKey.ACTION_UP, 0) == PhoneKey.RESULT_IGNORE);
 
-        // Session disconnect clears pending DOWN
+
         nowNs = 9000000000L;
         PhoneKey.onIdleCallKey(L1, svcOk, PhoneKey.ACTION_DOWN, 0);
         PhoneKey.clear();
         nowNs += 100000000L;
         check("disconnect clear() rejects UP", PhoneKey.onIdleCallKey(L1, svcOk, PhoneKey.ACTION_UP, 0) == PhoneKey.RESULT_IGNORE);
 
-        // Off-switch returns RESULT_STOCK (-1)
+
         P.put(PhoneKey.P_OFF, "1");
         nowNs = 10000000000L;
         check("off: returns RESULT_STOCK (-1) on DOWN", PhoneKey.onIdleCallKey(L1, svcOk, PhoneKey.ACTION_DOWN, 0) == PhoneKey.RESULT_STOCK);
         check("off: returns RESULT_STOCK (-1) on UP", PhoneKey.onIdleCallKey(L1, svcOk, PhoneKey.ACTION_UP, 0) == PhoneKey.RESULT_STOCK);
         P.clear();
 
-        // End-to-end ModeKeyListener wrapper (firmware-portable V039 $6 / V040 $7)
+
         PhoneKey.reset();
         P.put("ro.product.opt.stepofspec", "110");
         FakeListener orig = new FakeListener();
@@ -317,27 +317,27 @@ public final class GpmH41Test {
         PhoneKey.wrapListener(fullSvc);
         check("wrapListener is idempotent", fullSvc.mModeKeyListener == wrapped);
 
-        // Non-CALL keys and other callbacks delegate cleanly
+
         wrapped.onKeyForService(0, 0, 0, 0x108, 0, 0, 0, false);
         wrapped.onAllKeyForService(0, 0, 0, 5, 0, 0, 0, false);
         wrapped.onKeyLock(true);
         check("non-CALL key and callbacks delegated", orig.origCalls == 1 && orig.otherCallbacks == 2 && cm.sentCount == 0);
 
-        // Short tap CALL (< 500ms) sends 0x10004 once
+
         nowNs = 20000000000L;
         wrapped.onKeyForService(PhoneKey.ACTION_DOWN, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
         nowNs += 200000000L;
         wrapped.onKeyForService(PhoneKey.ACTION_UP, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
         check("wrap short tap sends 0x10004 once", cm.sentCount == 1 && cm.lastKey == PhoneKey.KEYCODE_TEL);
 
-        // Long press (>= 500ms) does not send 0x10004
+
         nowNs = 21000000000L;
         wrapped.onKeyForService(PhoneKey.ACTION_DOWN, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
         nowNs += 500000000L;
         wrapped.onKeyForService(PhoneKey.ACTION_UP, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
         check("wrap 500ms tap does not send", cm.sentCount == 1);
 
-        // Rear camera active blocks 0x10004
+
         mm.rearView = true;
         nowNs = 22000000000L;
         wrapped.onKeyForService(PhoneKey.ACTION_DOWN, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
@@ -346,7 +346,7 @@ public final class GpmH41Test {
         check("wrap rear camera blocks 0x10004", cm.sentCount == 1);
         mm.rearView = false;
 
-        // Active BT call blocks 0x10004
+
         fullSvc.btCallStatus = 1;
         nowNs = 23000000000L;
         wrapped.onKeyForService(PhoneKey.ACTION_DOWN, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
@@ -355,7 +355,7 @@ public final class GpmH41Test {
         check("wrap active call blocks 0x10004", cm.sentCount == 1);
         fullSvc.btCallStatus = 0;
 
-        // audit D-09: the assistant is open: the stock's alone, on both sides of stepofspec 31
+
         for (String spec : new String[] { "110", "19" }) {
             P.put("ro.product.opt.stepofspec", spec);
             fullSvc.gsaTerminated = false;
@@ -367,7 +367,7 @@ public final class GpmH41Test {
             check("assistant open, spec " + spec + ": the stock gets both, we send nothing", orig.origCalls == o + 2 && cm.sentCount == sent);
             nowNs += 5000000000L;
             wrapped.onKeyForService(PhoneKey.ACTION_DOWN, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
-            fullSvc.gsaTerminated = true;   // the key closed it
+            fullSvc.gsaTerminated = true;
             nowNs += 100000000L;
             wrapped.onKeyForService(PhoneKey.ACTION_UP, 0, 0, PhoneKey.KEYCODE_CALL, 0, 0, 0, false);
             check("assistant closed between down and up, spec " + spec + ": no half tap", cm.sentCount == sent);
@@ -380,7 +380,7 @@ public final class GpmH41Test {
         }
         P.put("ro.product.opt.stepofspec", "110");
 
-        // Off-switch bypasses wrapper gate (no 0x10004 sent, delegates to stock)
+
         P.put(PhoneKey.P_OFF, "1");
         int beforeOrig = orig.origCalls;
         nowNs = 24000000000L;

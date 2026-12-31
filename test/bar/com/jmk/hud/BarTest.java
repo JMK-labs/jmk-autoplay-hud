@@ -2,11 +2,11 @@ package com.jmk.hud;
 
 import java.lang.reflect.Field;
 
-/**
- * jmk-autoplay-hud 0.1.33: src/tbt/bar/com/jmk/hud/Bar.java and Near.java (extended to the stock D) on the Mac JVM
- * (test/check-scripts.sh runs it). BarOut and NaviBar are Android glue and are not loaded here; their hooks are checked
- * on the disassembly. The Near cases are test/near's, with D = 350 m (1050 m for an expressway turn) in place of 457 m.
- */
+
+
+
+
+
 public final class BarTest {
     static int ok, bad;
 
@@ -27,7 +27,7 @@ public final class BarTest {
         is(what + " (want " + want + ", got " + got + ")", want == null ? got == null : want.equals(got));
     }
 
-    /** DiPO's route guidance object as Near reads it: the current maneuver list in field bd */
+
     static final class Rg {
         int[] bd = { 0 };
     }
@@ -45,13 +45,13 @@ public final class BarTest {
         return Near.cp(c, facts(type, 1), meters);
     }
 
-    /** what Leafia's LeafiaStandard.bar computes with the window d (the smali: m x 10 / d, 1..9, x 10; far: 0) */
+
     static int leafiaBar(int m, int d) {
         if (m < 0 || m > d) return 0;
         return Math.max(1, Math.min(9, m * 10 / d)) * 10;
     }
 
-    /** the trap-info object form: every instance field a public int */
+
     public static final class Info {
         public int a, barGraphLevel, z;
         public static int unrelated = 7;
@@ -68,14 +68,14 @@ public final class BarTest {
 
     public static void main(String[] args) throws Exception {
         Near.clock = 1000;
-        // ---------------------------------------------------------------- D
+
         eq("D: Android Auto general event", 350, Near.aaD(4));
         eq("D: Android Auto OFF_RAMP", 1050, Near.aaD(8));
         eq("D: Android Auto ON_RAMP stays general", 350, Near.aaD(7));
         for (int t : new int[] { 8, 22, 23, 51, 52, 53 }) eq("D: CarPlay expressway type " + t, 1050, Near.cpD(t));
         for (int t : new int[] { 0, 1, 2, 3, 4, 6, 7, 9, 13, 21, 24, 50, 54 }) eq("D: CarPlay general type " + t, 350, Near.cpD(t));
         eq("D: window() before any turn is D general", 350, Near.window());
-        // the bar Leafia's formula gives with D (m x 10 / D, 1..9)
+
         eq("bar: D 350, 350 m", 90, leafiaBar(350, 350));
         eq("bar: D 350, 349 m", 90, leafiaBar(349, 350));
         eq("bar: D 350, 315 m", 90, leafiaBar(315, 350));
@@ -89,9 +89,9 @@ public final class BarTest {
         eq("bar: D 1050, 525 m", 50, leafiaBar(525, 1050));
         eq("bar: D 1050, 105 m", 10, leafiaBar(105, 1050));
 
-        // ---------------------------------------------------------------- Android Auto: window and hysteresis
+
         Near.aaForget();
-        // 0.3.4: the trap-info bar (10..100) and the zone yield
+
         eq("trapBar: 0 m is none", 0, Bar.trapBar(0, 350));
         eq("trapBar: 1 m is 10", 10, Bar.trapBar(1, 350));
         eq("trapBar: 34 m is still 10", 10, Bar.trapBar(34, 350));
@@ -142,7 +142,7 @@ public final class BarTest {
         eq("aa: same shape, distance up by more than 100 (next turn) at 360: far", 360, Near.aa(5, 1, 360));
         Near.aaForget();
         eq("aa: after the reset 380 is far", 380, Near.aa(5, 1, 380));
-        // expressway (OFF_RAMP): D 1050
+
         Near.aaForget();
         eq("aa ramp: 1100 far", 1100, Near.aa(8, 2, 1100));
         eq("aa ramp: window is 1050", 1050, Near.window());
@@ -155,7 +155,7 @@ public final class BarTest {
         eq("aa: -1 sets D too", -1, Near.aa(8, 2, -1));
         eq("aa: window 1050 after an OFF_RAMP update without distance", 1050, Near.window());
 
-        // ---------------------------------------------------------------- CarPlay: hysteresis
+
         Rg c = new Rg();
         eq("cp: 360 far", 360, cp(c, 3, 2, 360));
         eq("cp: window 350", 350, Near.window());
@@ -165,7 +165,7 @@ public final class BarTest {
         eq("cp: 390 stays far", 390, cp(c, 3, 2, 390));
         eq("cp: no item 10 as it came", -1, cp(c, 3, 2, -1));
         eq("cp: 300 near", 300, cp(c, 3, 2, 300));
-        // expressway exit (type 22): D 1050
+
         c = new Rg();
         eq("cp exit: 1100 far", 1100, cp(c, 3, 22, 1100));
         eq("cp exit: window 1050", 1050, Near.window());
@@ -173,14 +173,14 @@ public final class BarTest {
         eq("cp exit: 1090 stays near", 1050, cp(c, 3, 22, 1090));
         eq("cp exit: 1101 goes far", 1101, cp(c, 3, 22, 1101));
         eq("cp exit: 900 near", 900, cp(c, 3, 22, 900));
-        // the next turn is a general one: D 350 again, hysteresis starts over
+
         eq("cp exit: next turn (type 2) at 600: far", 600, cp(c, 4, 2, 600));
         eq("cp exit: window 350 again", 350, Near.window());
         eq("cp exit: 340 near", 340, cp(c, 4, 2, 340));
-        // an exit type with the turn type changing at the same index starts over too
+
         eq("cp exit: same index, now a general type at 900: far", 900, cp(c, 4, 22, 900));
 
-        // ---------------------------------------------------------------- CarPlay: Naver Map (put-off)
+
         c = new Rg();
         cp(c, 5, 2, 200);
         cp(c, 5, 2, 60);
@@ -197,7 +197,7 @@ public final class BarTest {
         eq("naver: a different distance on a new turn is taken (18@40 -> 21@35)", 35, cp(c, 9, 2, 35));
         eq("naver: no item 10 on the next turn: as it came", -1, cp(c, 10, 2, -1));
 
-        // ---------------------------------------------------------------- CarPlay: KakaoNavi (jump-hold)
+
         c = new Rg();
         cp(c, 2, 2, 90);
         eq("kakao: turn 2 at 6 m", 6, cp(c, 2, 2, 6));
@@ -213,18 +213,18 @@ public final class BarTest {
         cp(c, 5, 2, 8);
         eq("kakao: rise 8 -> 35 (passed): held", 8, cp(c, 5, 2, 35));
         eq("kakao: no new index came: the held distance is taken on the same turn", 35, cp(c, 5, 2, 35));
-        // the window of a jump is the turn's D: 300 m is inside 350 (held), 360 m is far at once
+
         c = new Rg();
         cp(c, 2, 2, 90);
         cp(c, 2, 2, 6);
         eq("kakao D: a jump to 360 m (outside 350) goes out at once", 360, cp(c, 2, 2, 360));
-        // an expressway turn holds a jump up to 1050
+
         c = new Rg();
         cp(c, 2, 22, 900);
         cp(c, 2, 22, 6);
         eq("kakao D: a jump to 900 m on an exit turn (inside 1050) is held", 6, cp(c, 2, 22, 900));
 
-        // ---------------------------------------------------------------- CarPlay: route state and reset
+
         c = new Rg();
         cp(c, 1, 2, 12);
         eq("state: rerouting (5) forgets, metres as they came", 12, Near.cp(c, facts(2, 5), 12));
@@ -237,7 +237,7 @@ public final class BarTest {
         eq("bad input: an object without bd gives the metres back", 77, Near.cp(new NoBd(), facts(2, 1), 77));
         eq("bad input: null route guidance", 55, Near.cp(null, facts(2, 1), 55));
 
-        // ---------------------------------------------------------------- what is sent: aaBar / cpBar
+
         eq("aaBar: no result", Bar.NONE, Bar.aaBar(null));
         eq("aaBar: short result", Bar.NONE, Bar.aaBar(new int[] { 1, 2 }));
         eq("aaBar: near bar", 40, Bar.aaBar(new int[] { 0x21, 90, 40, 0xffff }));
@@ -250,7 +250,7 @@ public final class BarTest {
         eq("cpBar: display type 8 (nothing to show)", Bar.NONE, Bar.cpBar(8, 50));
         eq("cpBar: out of range", Bar.NONE, Bar.cpBar(0x11, 150));
 
-        // ---------------------------------------------------------------- Sender
+
         Bar.Sender s = new Bar.Sender();
         is("sender: first value goes", s.due(50, 0L));
         is("sender: the same value is not sent again", !s.due(50, 9999L));
@@ -262,7 +262,7 @@ public final class BarTest {
         eq("constants: resend 10 s", 10000, (int) Bar.RESEND_MS);
         eq("constants: expire 3 min", 180000, (int) Bar.EXPIRE_MS);
 
-        // ---------------------------------------------------------------- Navi decisions
+
         Bar.Navi n = new Bar.Navi();
         bar("navi: a broadcast before any stock frame sends nothing (never invents cameras)", null, n.onBar(50, true, 100L));
         eq("navi: the first stock frame, the phone's bar wins", 50, n.onStock(30, true, 200L));
@@ -286,7 +286,7 @@ public final class BarTest {
         bar("navi: a bar out of range is none", null, outOfRange());
         bar("navi: a bar of 0 (far) is a bar", 0, zeroBar());
 
-        // ---------------------------------------------------------------- trap-info arguments
+
         Object[] a17 = new Object[17];
         for (int i = 0; i < 17; i++) a17[i] = Integer.valueOf(i + 100);
         a17[Bar.BAR_ARG] = Integer.valueOf(40);
@@ -314,7 +314,7 @@ public final class BarTest {
         is("args: object copy keeps the other fields", i1.a == 5 && i1.z == 9);
         eq("args: the stock object keeps its bar", 30, i0.barGraphLevel);
 
-        // 0.8.4: hud_near_cfg runtime parameter tuning + malformed fallback
+
         Near.applyNearCfg("1200;80;150;40;25;15;700");
         boolean[] onCfg = new boolean[1];
         eq("near_cfg: enters window at 350", 350, Near.window(onCfg, 350, 350));

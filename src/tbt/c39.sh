@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# 0.3.9: a 0.3.8 result dex of HKMC_GPM, or of the HKMC_DiPO bridge build -> the same build with the maneuver word (Word) and, in the bridge build, the description counter:
-#   src/tbt/c39.sh <gpm|dipo> <result dex> <out dex>
-#     gpm   Near, AaEnd, Guide, GuideKind, SpeedWindow and Trig replaced as before, Word added; word.py puts Word.aa in front of GpmNaviTBTManager.updateTPCrossroadName
-#     dipo  the same family plus Evt and RawLanes, Word added; word.py puts Word.cp in front of the cluster road name of e/u.a and Word.desc after the description parser of e/v
-# Steps and tools as c38.sh: javac (Java 7, android-19; -encoding UTF-8: the Korean words), the Android SDK's d8 (--min-api 19), baksmali / smali 2.5.2 (-a 19, one thread: the same input gives the same bytes).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 3 ] || { sed -n '2,4p' "$0"; exit 2; }

@@ -2,20 +2,20 @@ package com.jmk.hud;
 
 import java.lang.reflect.Method;
 
-/**
- * jmk-autoplay-hud 0.6.9 (AGPL-3.0, as this package; JMK's own code).
- * Packs distance and unit for NavigationCluster.updateTBTSubInfo2C(unit, dec, intPart, ...).
- *
- * The 2C integer distance field is 12-bit (max 4095). When unit is 0 (meters) and distance >= 1000m,
- * stock clamping at 4095 saturates distances >= 4,095m on the windshield HUD. Converting metric
- * distances >= 1000m to unit=1 (0.1 km units, rounded to tenths with carry) prevents saturation
- * while keeping < 1000m in meters and non-metric units untouched.
- *
- * Off-switch: persist.gen5w.hud.distkm.off=1 reverts to exact previous behavior.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
 public final class HudDist {
     static final String P_OFF = "persist.gen5w.hud.distkm.off";
-    static final int MAX_INT = 0xfff; // 4095
+    static final int MAX_INT = 0xfff;
 
     interface Prop {
         String get(String key);
@@ -44,10 +44,10 @@ public final class HudDist {
         }
     }
 
-    /**
-     * Returns {unit, dec, intPart} for updateTBTSubInfo2C, or null when distance/unit is invalid.
-     * Never throws.
-     */
+
+
+
+
     public static int[] pack(float distance, int unit) {
         try {
             return pack(distance, unit, isOff());

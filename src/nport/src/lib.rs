@@ -1,11 +1,3 @@
-//! nport: native (no VM) deodexer for KitKat Dalvik odex files, a DEX 035 writer, and the rule engine that ports an app
-//! with them (step 1: deodex + DEX writer; step 2: rule files).
-//!
-//! Failure policy: every failure is a `Result` carried up to `main`, which prints one reason and exits 10 (cannot do
-//! this one, leave the app stock) or 1 (tool error). The lints below keep panicking constructs out of the crate:
-//! no `unwrap`/`expect`/`panic!`, no `a[i]` or `a[i..j]`, no unchecked `+ - * /`, no truncating `as`. The few places
-//! that are allowed again say why on the line above. `panic=abort` and `overflow-checks` in the release profile stay
-//! as the last net and are not expected to fire.
 #![forbid(unsafe_code)]
 #![deny(
     clippy::unwrap_used,

@@ -1,33 +1,3 @@
-//! Deodexer: puts every optimized (odex only) instruction of the app back into its plain form.
-//!
-//! dexopt replaced field and method references by raw numbers: the byte offset of the field in the object, the slot of
-//! the method in the receiver's vtable, an index into the VM's inline table. Taking them back needs the static type of
-//! the receiver register, which is found by a type dataflow over each method that has such instructions:
-//!
-//!   - one type per register before and after every instruction; an instruction's "before" is the join of the "after"
-//!     of its predecessors; registers an instruction does not write flow through it, even before it has been analyzed;
-//!   - an instruction covered by a try gives its *predecessors* an edge to every handler (the state before it is what
-//!     the handler sees);
-//!   - an optimized instruction whose receiver is the null constant cannot be resolved; the instructions after it are
-//!     reached only if another path leads there.
-//!
-//! The analysis is the one baksmali/dexlib2 does when it deodexes (the oracle this tool is checked against, class by
-//! class): same edges, same join, same order of merging. That matters because the join of two classes decides which
-//! class a restored `invoke-virtual` names.
-//!
-//! What cannot be proven is never guessed: any inconsistency ends the run with "cannot do this one" (exit 10).
-//! One documented choice: an optimized instruction that stays unresolved at the end (receiver always null, or the
-//! instruction is only reached through such an instruction) is replaced by `throw vReceiver`, as baksmali prints it.
-//! The receiver is null there (or the code is dead), so the instruction could only ever have thrown
-//! NullPointerException, which is what `throw null` does.
-//!
-//! `throw` is one code unit, the instruction it stands for was two or three. The VM porter sends a class with such an
-//! instruction through text (baksmali, then the smali assembler), and the assembler writes the method as the text
-//! says: shorter. So the method is laid out anew here as well (`relayout`): the units after each throw go, and the
-//! branches, the tries, the handlers, `outs` and the positions of the debug info follow, by the assembler's rules.
-//! What those rules were not measured on is refused (exit 10, the VM porter then does the app): see `relayout` and
-//! `text_debug`. Before a method laid out anew is kept, `check_relayout` compares it with the method it came from by
-//! instruction number, without the address map the layout was made with.
 use crate::bail;
 use crate::dexfile::{ACC_PRIVATE, ACC_PUBLIC, ACC_STATIC};
 use crate::err::Res;
@@ -39,27 +9,26 @@ use crate::util::{add, mul, sub, to_u16, to_u32, us, Get, NO_INDEX};
 
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Stats {
-    /// methods that had optimized instructions
+
     pub methods: u32,
-    /// instructions put back
+
     pub restored: u32,
-    /// unresolvable instructions replaced by throw
+
     pub throws: u32,
-    /// methods laid out anew because of them
+
     pub relaid: u32,
-    /// type-analysis steps (merges and instruction visits) of the costliest method
+
     pub max_work: u64,
 }
 
-// ---- register types, 4 bytes each ----
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct T(u32);
 const UNKNOWN: T = T(0);
-/// never written, or two things that do not go together
+
 const CONFLICT: T = T(1);
-/// the constant 0: null, or the number
+
 const NULL: T = T(2);
-/// any 32-bit primitive
+
 const PRIM: T = T(3);
 const WLO: T = T(4);
 const WHI: T = T(5);
@@ -105,7 +74,7 @@ impl Bits {
     fn get(&self, i: usize) -> bool {
         self.w.get(i / 64).is_some_and(|w| (w >> (i % 64)) & 1 != 0)
     }
-    /// a bit past the end is not kept (callers only use bits below the size given to `new`)
+
     fn set(&mut self, i: usize) {
         if let Some(w) = self.w.get_mut(i / 64) {
             if (*w >> (i % 64)) & 1 == 0 {
@@ -125,7 +94,7 @@ impl Bits {
     fn is_empty(&self) -> bool {
         self.cnt == 0
     }
-    /// the first set bit at or after `from`
+
     fn next(&self, from: usize) -> Option<usize> {
         let first = from / 64;
         let mut mask = u64::MAX << (from % 64);
@@ -140,7 +109,6 @@ impl Bits {
     }
 }
 
-// ---- the VM's inline table (KitKat, dalvik/vm/InlineNative.cpp gDvmInlineOpsTable): execute-inline's index ----
 const STATIC: u8 = 0;
 const DIRECT: u8 = 1;
 const VIRTUAL: u8 = 2;
@@ -195,7 +163,6 @@ static INLINE: [Inl; 29] = [
     inl(STATIC, SMATH, b"sqrt", &[b"D"], b"D"),
 ];
 
-/// argument words of a method: the receiver if any, plus its parameters
 fn arg_words<'x>(receiver: bool, params: impl Iterator<Item = &'x [u8]>) -> u32 {
     params.fold(u32::from(receiver), |n, p| n.saturating_add(desc_words(p)))
 }
@@ -210,33 +177,32 @@ fn desc_words(d: &[u8]) -> u32 {
 #[derive(Clone, Copy)]
 enum Resolved {
     None,
-    /// class the reference names, class that declares the field, the field
+
     Field(ClsId, ClsId, IField),
-    /// class the reference names, the vtable entry (name and prototype)
+
     Method(ClsId, VEntry),
     Inline(usize),
-    /// only the opcode changes
+
     Plain,
 }
 
 struct Node {
     addr: u32,
-    /// current opcode: the original, or what it was restored to
+
     op: u8,
     orig: u8,
     payload: bool,
-    /// an invoke-direct family instruction whose method is <init>
+
     init: bool,
     res: Resolved,
 }
 
-/// Everything shared by the methods of one run.
 struct Ctx<'a> {
     m: &'a Model,
     cp: &'a mut ClassPath,
-    /// model type index -> class id (+1; 0 = not looked up yet)
+
     tcls: Vec<u32>,
-    /// inline table entries checked against the boot classes: 0 not yet, 1 ok
+
     inl_ok: [u8; 29],
 }
 
@@ -272,7 +238,6 @@ impl Ctx<'_> {
         }
     }
 
-    /// this.merge(other)
     fn merge(&mut self, this: T, other: T) -> Res<T> {
         if this == other {
             return Ok(this);
@@ -308,7 +273,6 @@ impl Ctx<'_> {
         }
     }
 
-    /// a class can use a class that is public or in its package
     fn can_access(&mut self, accessor: ClsId, accessee: ClsId) -> Res<bool> {
         if self.cp.c(accessee)?.kind != Kind::Class {
             bail!("{} is not on the class path", self.name_of(accessee));
@@ -349,7 +313,6 @@ impl Ctx<'_> {
     }
 }
 
-/// One change to the code of a method, decided by the analysis and applied afterwards.
 enum Edit {
     Field { addr: usize, op: u8, ref_cls: ClsId, dex: u32, fidx: u32 },
     Method { addr: usize, op: u8, ref_cls: ClsId, e: VEntry },
@@ -364,7 +327,7 @@ struct An<'a, 'b> {
     code: &'a MCode,
     insns: &'a [u16],
     regs: usize,
-    /// instructions; nodes are 1..=n, node 0 is the start of the method
+
     n: usize,
     nodes: Vec<Node>,
     idx_at: Vec<u32>,
@@ -378,16 +341,15 @@ struct An<'a, 'b> {
     work: u64,
 }
 
-const MAX_CELLS: usize = 8 << 20; // (instructions + 1) * registers: 64 MiB of register types at most
+const MAX_CELLS: usize = 8 << 20;
 const MAX_WORK: u64 = 400_000_000;
 
 fn is_odex(opc: u8) -> bool {
     op_info(opc).flags & op::ODEX != 0
 }
 
-/// the plain opcode for a field of this type, or None when the optimized opcode does not fit the type
 fn field_opcode(odex: u8, tc: u8) -> Option<u8> {
-    // class of the type: 0 = I/F, 1 = wide, 2 = object, 3 = boolean, 4 = byte, 5 = char, 6 = short (the opcode order)
+
     let k: u8 = match tc {
         b'I' | b'F' => 0,
         b'J' | b'D' => 1,
@@ -398,24 +360,24 @@ fn field_opcode(odex: u8, tc: u8) -> Option<u8> {
         b'S' => 6,
         _ => return None,
     };
-    let cat = if k >= 3 { 0 } else { k }; // the optimized opcodes know 32-bit, wide, object
+    let cat = if k >= 3 { 0 } else { k };
     let (base, want): (u8, u8) = match odex {
-        0xf2 => (0x52, 0), // iget-quick
+        0xf2 => (0x52, 0),
         0xf3 => (0x52, 1),
         0xf4 => (0x52, 2),
-        0xf5 => (0x59, 0), // iput-quick
+        0xf5 => (0x59, 0),
         0xf6 => (0x59, 1),
         0xf7 => (0x59, 2),
-        0xe3 => (0x52, 0), // iget-volatile
+        0xe3 => (0x52, 0),
         0xe8 => (0x52, 1),
         0xe7 => (0x52, 2),
-        0xe4 => (0x59, 0), // iput-volatile
+        0xe4 => (0x59, 0),
         0xe9 => (0x59, 1),
         0xfc => (0x59, 2),
-        0xe5 => (0x60, 0), // sget-volatile
+        0xe5 => (0x60, 0),
         0xea => (0x60, 1),
         0xfd => (0x60, 2),
-        0xe6 => (0x67, 0), // sput-volatile
+        0xe6 => (0x67, 0),
         0xeb => (0x67, 1),
         0xfe => (0x67, 2),
         _ => return None,
@@ -440,7 +402,7 @@ impl An<'_, '_> {
     fn fmt(&self, x: usize) -> Res<Fmt> {
         Ok(op_info(self.node(x)?.op).fmt)
     }
-    /// register A (the destination of every instruction that writes one)
+
     fn ra(&self, x: usize) -> Res<usize> {
         let u0 = self.unit(x, 0)?;
         Ok(match self.fmt(x)? {
@@ -459,7 +421,7 @@ impl An<'_, '_> {
             _ => 0,
         })
     }
-    /// (argument word count, first argument register) of an invoke-like instruction
+
     fn invoke_args(&self, x: usize) -> Res<(u32, usize)> {
         Ok(match self.fmt(x)? {
             Fmt::F35c | Fmt::F35ms | Fmt::F35mi => (u32::from(self.unit(x, 0)? >> 12), usize::from(self.unit(x, 2)? & 0xf)),
@@ -472,7 +434,7 @@ impl An<'_, '_> {
             Err(_) => String::new(),
         }
     }
-    /// index of (instruction, register) in the type tables
+
     fn cell(&self, x: usize, r: usize) -> Res<usize> {
         if r >= self.regs {
             bail!("register v{} out of range {}", r, self.where_(x));
@@ -486,7 +448,6 @@ impl An<'_, '_> {
         self.post.v(self.cell(x, r)?)
     }
 
-    // ---- control flow graph ----
     fn node_at(&self, addr: i64) -> Res<usize> {
         let x = usize::try_from(addr).ok().and_then(|a| self.idx_at.get(a)).copied().unwrap_or(0);
         if x == 0 {
@@ -506,12 +467,12 @@ impl An<'_, '_> {
             let preds = self.pred.at_mut(s)?;
             match preds.binary_search(&p32) {
                 Ok(_) => continue,
-                Err(at) => preds.insert(at, p32), // binary_search gives a position within 0..=len
+                Err(at) => preds.insert(at, p32),
             }
             self.succ.at_mut(p0)?.push(to_u32(s)?);
             todo.set(s);
             if let Some(li) = handlers.v(s)? {
-                // the state before a throwing instruction is what its handlers see
+
                 let l = self.code.lists.at(li)?;
                 let mut hs: Vec<usize> = Vec::with_capacity(l.pairs.len().saturating_add(1));
                 for &(_, a) in &l.pairs {
@@ -530,7 +491,7 @@ impl An<'_, '_> {
 
     fn build_cfg(&mut self) -> Res<()> {
         let n = self.n;
-        // handlers of each instruction that can throw inside a try
+
         let mut handlers: Vec<Option<usize>> = vec![None; add(n, 1)?];
         let mut tries = self.code.tries.iter().peekable();
         for x in 1..=n {
@@ -578,7 +539,7 @@ impl An<'_, '_> {
                     bail!("switch at {} has no matching payload", addr);
                 }
                 let size = usize::from(self.insns.v(add(pa, 1)?)?);
-                // targets: after ident, size and first_key (packed), or after ident, size and the keys (sparse)
+
                 let tbase = if opc == op::PACKED_SWITCH { add(pa, 4)? } else { add(add(pa, 2)?, mul(2, size)?)? };
                 for i in 0..size {
                     let at = add(tbase, mul(2, i)?)?;
@@ -595,18 +556,16 @@ impl An<'_, '_> {
         Ok(())
     }
 
-    // ---- propagation ----
     fn is_invoke_init(&self, x: usize) -> Res<bool> {
         Ok(self.node(x)?.init && self.flags(x)? & op::INIT != 0)
     }
 
-    /// does the instruction write this register (so that the type before it does not flow through)
     fn sets_register(&self, x: usize, r: usize) -> Res<bool> {
         if x == 0 || self.node(x)?.payload {
             return Ok(false);
         }
         if self.is_invoke_init(x)? {
-            // a constructor call turns its uninitialized receiver, and every copy of it, into an initialized reference
+
             let (_, obj) = self.invoke_args(x)?;
             if obj >= self.regs {
                 return Ok(false);
@@ -614,7 +573,7 @@ impl An<'_, '_> {
             let pd = self.pre_of(x, obj)?;
             let pr = self.pre_of(x, r)?;
             if pd == UNKNOWN && pr.is_uninit() {
-                // the receiver is not known yet: this could be a copy of it, so it does not pass for now
+
                 return Ok(true);
             }
             if !pd.is_uninit() {
@@ -674,7 +633,6 @@ impl An<'_, '_> {
         Ok(())
     }
 
-    /// Sets the type of a register after an instruction and carries the change forward.
     fn set_post(&mut self, x: usize, r: usize, t: T) -> Res<()> {
         let (mut r, mut t) = (r, t);
         loop {
@@ -705,12 +663,10 @@ impl An<'_, '_> {
         self.set_post(x, a, t)
     }
 
-    // ---- references of the instruction as it is now ----
     fn ref_index(&self, x: usize) -> Res<u32> {
         Ok(u32::from(self.unit(x, 1)?))
     }
 
-    /// the type a move-result after this instruction receives
     fn result_type(&mut self, x: usize) -> Res<T> {
         let m = self.cx.m;
         match self.node(x)?.res {
@@ -747,7 +703,6 @@ impl An<'_, '_> {
         }
     }
 
-    /// a constructor call on an uninitialized receiver: the receiver and every copy of it become initialized
     fn init_call(&mut self, x: usize, obj: usize) -> Res<()> {
         let u = self.pre_of(x, obj)?;
         if !u.is_uninit() {
@@ -766,8 +721,6 @@ impl An<'_, '_> {
         Ok(())
     }
 
-    // ---- one instruction ----
-    /// false: an optimized instruction that cannot be resolved (yet): its receiver is the null constant
     fn analyze(&mut self, x: usize) -> Res<bool> {
         if self.node(x)?.payload {
             return Ok(true);
@@ -825,7 +778,7 @@ impl An<'_, '_> {
                 self.set_dest(x, T::reference(c))?;
             }
             0x1f | 0x23 => {
-                // check-cast (register A), new-array
+
                 let t = self.cx.t_of_type(self.ref_index(x)?)?;
                 self.set_dest(x, t)?;
             }
@@ -843,7 +796,7 @@ impl An<'_, '_> {
             0x2d..=0x31 => self.set_dest(x, PRIM)?,
             0x44 | 0x47..=0x4a => self.set_dest(x, PRIM)?,
             0x45 => {
-                // aget-wide: a long[] or double[], or the null constant
+
                 let at = self.pre_of(x, self.rb(x)?)?;
                 if at != NULL {
                     let ok = at.is_ref() && {
@@ -857,7 +810,7 @@ impl An<'_, '_> {
                 self.set_dest(x, WLO)?;
             }
             0x46 => {
-                // aget-object: the element type, or null from the null constant
+
                 let at = self.pre_of(x, self.rb(x)?)?;
                 if at == NULL {
                     self.set_dest(x, NULL)?;
@@ -889,13 +842,13 @@ impl An<'_, '_> {
                 let t = if self.flags(x)? & op::WIDE != 0 { WLO } else { PRIM };
                 self.set_dest(x, t)?;
             }
-            // everything else that is not optimized writes no register
+
             _ if !is_odex(opc) => {
                 if op_info(opc).fmt == Fmt::None {
                     bail!("unknown opcode {}", self.where_(x));
                 }
             }
-            // ---- optimized instructions ----
+
             0xe3..=0xeb | 0xfc..=0xfe => {
                 let m = self.cx.m;
                 let tc = match m.fields.get(us(self.ref_index(x)?)) {
@@ -910,7 +863,7 @@ impl An<'_, '_> {
                     }
                     None => bail!("the field type does not fit the instruction {}", self.where_(x)),
                 }
-                // the plain instruction: a get writes its register with the field's type, a put writes nothing
+
                 if op_info(self.node(x)?.op).flags & op::REG != 0 {
                     let t = self.field_type(x)?;
                     self.set_dest(x, t)?;
@@ -927,7 +880,7 @@ impl An<'_, '_> {
                 let nd = self.nodes.at_mut(x)?;
                 nd.op = if start < 16 { op::INVOKE_DIRECT } else { op::INVOKE_DIRECT_RANGE };
                 nd.res = Resolved::Plain;
-                // as invoke-direct {vStart}: the receiver is that register in either form
+
                 if is_init {
                     self.init_call(x, usize::from(start))?;
                 }
@@ -985,8 +938,7 @@ impl An<'_, '_> {
         };
         let mut ref_cls = decl;
         if !self.cx.can_access(self.this_cls, decl)? {
-            // the declaring class cannot be named from here: name the field through the first class, from the receiver's
-            // type upwards, that can
+
             let mut fc = rc;
             while !self.cx.can_access(self.this_cls, fc)? {
                 fc = match self.cx.cp.sup_of(fc)? {
@@ -1011,7 +963,7 @@ impl An<'_, '_> {
             }
             None => bail!("the field at offset {} does not fit the instruction {}", off, self.where_(x)),
         }
-        // the plain instruction: a get writes its register with the field's type
+
         if op_info(self.node(x)?.op).flags & op::REG != 0 {
             let t = self.field_type(x)?;
             self.set_dest(x, t)?;
@@ -1034,7 +986,7 @@ impl An<'_, '_> {
         }
         let rc = t.cls();
         let from = if is_super {
-            // invoke-super is about the superclass of the class the method is in
+
             self.cx.cp.sup_of(self.this_cls)?.unwrap_or(self.this_cls)
         } else {
             rc
@@ -1063,7 +1015,7 @@ impl An<'_, '_> {
         if self.cx.cp.is_unknown(ref_cls) || self.cx.cp.c(ref_cls)?.kind == Kind::Prim {
             bail!("the method cannot be named {}", self.where_(x));
         }
-        // the call must fit the method it was resolved to: same number of argument words
+
         let want = arg_words(true, self.cx.cp.ve_proto(&e)?.1.iter().copied());
         if want != cnt {
             bail!(
@@ -1128,7 +1080,7 @@ impl An<'_, '_> {
                         }
                         let nd = self.nodes.at_mut(x)?;
                         if is_odex(nd.orig) {
-                            // more may be known now than when it was resolved before
+
                             nd.op = nd.orig;
                             nd.res = Resolved::None;
                         }
@@ -1158,7 +1110,6 @@ impl An<'_, '_> {
         Ok(())
     }
 
-    /// The changes to make, after the analysis has ended.
     fn edits(&mut self, st: &mut Stats) -> Res<Vec<Edit>> {
         let m = self.cx.m;
         let mut out = Vec::new();
@@ -1173,7 +1124,7 @@ impl An<'_, '_> {
             let addr = us(self.node(x)?.addr);
             let ofmt = op_info(orig).fmt;
             if is_odex(cur) {
-                // never resolved: the receiver is null on every path, or the instruction is not reached
+
                 match ofmt {
                     Fmt::F10x => out.push(Edit::Op { addr, op: op::RETURN_VOID }),
                     Fmt::F21c | Fmt::F22c => {
@@ -1232,7 +1183,6 @@ impl An<'_, '_> {
         Ok(out)
     }
 
-    /// a move-result after a restored call must be of the kind the method returns
     fn check_result(&self, x: usize, ret: &[u8]) -> Res<()> {
         if let Some(next) = self.nodes.get(x.saturating_add(1)) {
             let ok = match (next.payload, next.orig) {
@@ -1248,9 +1198,6 @@ impl An<'_, '_> {
         Ok(())
     }
 
-    /// invoke-object-init/range is `invoke-direct {vC}, Object.<init>` whose opcode byte was replaced: read as a range
-    /// instruction its count byte is 0x10 (from the 35c form, register in the low nibble of the third unit) or 1 (from the
-    /// range form). Anything else is not something dexopt writes.
     fn obj_init(&self, x: usize) -> Res<Edit> {
         let cnt = self.unit(x, 0)? >> 8;
         let start = self.unit(x, 2)?;
@@ -1264,7 +1211,7 @@ impl An<'_, '_> {
 fn analyze_method(cx: &mut Ctx, code: &MCode, this_cls: ClsId, is_static: bool, is_ctor: bool, params: &[u32], st: &mut Stats) -> Res<Vec<Edit>> {
     let insns = code.insns.as_slice();
     let m = cx.m;
-    // instruction list; node 0 stands for the start of the method
+
     let mut nodes: Vec<Node> = vec![Node { addr: 0, op: 0, orig: 0, payload: false, init: false, res: Resolved::None }];
     let mut idx_at = vec![0u32; insns.len()];
     let mut at = 0;
@@ -1324,16 +1271,14 @@ fn fit16(v: u32, what: &str) -> Res<u16> {
     }
 }
 
-/// replaces the opcode byte of a code unit
 fn with_op(unit: u16, o: u8) -> u16 {
     (unit & 0xff00) | u16::from(o)
 }
 
-/// Makes the changes. Answers the instructions that became a throw, in the order of their addresses: (address, width).
 fn apply(m: &mut Model, cp: &ClassPath, ci: usize, edits: Vec<Edit>) -> Res<Vec<(usize, usize)>> {
     let mut sites = Vec::new();
     for e in edits {
-        // the reference to write, if any
+
         let (addr, o, idx): (usize, u8, Option<u16>) = match e {
             Edit::Field { addr, op: o, ref_cls, dex, fidx } => {
                 let (name, ty) = {
@@ -1372,7 +1317,7 @@ fn apply(m: &mut Model, cp: &ClassPath, ci: usize, edits: Vec<Edit>) -> Res<Vec<
             }
             Edit::ObjInit { addr, start } => {
                 let ins = &mut m.codes.at_mut(ci)?.insns;
-                // one argument: {vC} in the 35c form, a range of one otherwise
+
                 let u = if start < 16 { 0x1000 | u16::from(op::INVOKE_DIRECT) } else { 0x0100 | u16::from(op::INVOKE_DIRECT_RANGE) };
                 ins.put_at(addr, u)?;
                 ins.put_at(add(addr, 2)?, start)?;
@@ -1398,11 +1343,8 @@ fn apply(m: &mut Model, cp: &ClassPath, ci: usize, edits: Vec<Edit>) -> Res<Vec<
     Ok(sites)
 }
 
-// ---- a method with an instruction that became a throw is laid out anew ----
-
 const NO_ADDR: u32 = u32::MAX;
 
-/// The branch offset of the instruction at `at` (not a payload), None when its format has none.
 fn branch_off(insns: &[u16], at: usize) -> Res<Option<i64>> {
     let u = insns.v(at)?;
     Ok(match info(u).fmt {
@@ -1416,7 +1358,6 @@ fn branch_off(insns: &[u16], at: usize) -> Res<Option<i64>> {
     })
 }
 
-/// Writes the branch offset of the instruction at `at`; an offset its format cannot hold is refused.
 fn set_branch_off(insns: &mut [u16], at: usize, off: i64) -> Res<()> {
     let u = insns.v(at)?;
     match info(u).fmt {
@@ -1440,7 +1381,6 @@ fn set_branch_off(insns: &mut [u16], at: usize, off: i64) -> Res<()> {
     }
 }
 
-/// The new address of an old one, which must be the start of an instruction (`end`: or the end of the code).
 fn moved(map: &[u32], addr: i64, end: bool, what: &str) -> Res<u32> {
     let last = map.len().saturating_sub(1);
     match usize::try_from(addr).ok().and_then(|a| map.get(a).map(|&n| (a, n))) {
@@ -1449,8 +1389,6 @@ fn moved(map: &[u32], addr: i64, end: bool, what: &str) -> Res<u32> {
     }
 }
 
-/// `outs` as dexlib2's DexWriter sets it: the most argument words of a method an instruction names (its parameters,
-/// and the receiver unless the instruction is invoke-static or invoke-static/range).
 fn outs_of(m: &Model, insns: &[u16]) -> Res<u16> {
     let mut best: u32 = 0;
     let mut at = 0;
@@ -1473,12 +1411,6 @@ fn outs_of(m: &Model, insns: &[u16]) -> Res<u16> {
     to_u16(best)
 }
 
-/// The debug info of a method of a class the VM porter sends through text, when the assembler writes it again as it
-/// is: `None` when the method has none. Refused (the VM porter then does the app): an item with anything but line
-/// numbers and the prologue end; one whose bytes are not what the assembler's rule gives for its own positions; a
-/// header the assembler writes otherwise (the first line, one name slot per parameter); an item with nothing in it
-/// (the assembler writes none); a line number before the prologue end at one address (the text has them the other way
-/// round).
 fn text_debug(m: &Model, code: &MCode, nparams: usize) -> Res<Option<DebugPlain>> {
     if code.debug_own.is_some() {
         bail!("a method was laid out twice");
@@ -1516,8 +1448,6 @@ fn text_debug(m: &Model, code: &MCode, nparams: usize) -> Res<Option<DebugPlain>
     Ok(Some(item))
 }
 
-/// A method of such a class that keeps its code: the assembler keeps its debug info only when every position is the
-/// start of an instruction.
 fn text_debug_stays(m: &Model, code: &MCode, nparams: usize) -> Res<()> {
     let item = match text_debug(m, code, nparams)? {
         Some(i) => i,
@@ -1537,7 +1467,6 @@ fn text_debug_stays(m: &Model, code: &MCode, nparams: usize) -> Res<()> {
     Ok(())
 }
 
-/// What `relayout` made of a method.
 struct Relaid {
     insns: Vec<u16>,
     tries: Vec<MTry>,
@@ -1546,25 +1475,10 @@ struct Relaid {
     debug: Option<DebugPlain>,
 }
 
-/// Lays a method out anew after `apply` wrote a throw and nop padding over each instruction of `sites`: the padding
-/// goes, everything that holds an address follows. This is what the smali assembler makes of baksmali's text of the
-/// method (the VM porter's way with such a class):
-///   1. old address -> new address for every instruction start and for the end of the code;
-///   2. branches (10t, 20t, 21t, 22t, 30t): the new offset is new[target] - new[self], within the format's range;
-///   3. tries: start and end through the map, the handlers (typed and catch-all) through the map;
-///   4. `outs` by the writer's rule (`outs_of`): the calls that became a throw no longer count;
-///   5. debug info (`debug`: what `text_debug` read): each position through the map, one inside an instruction to the
-///      next instruction start (where the text has it); the caller writes it again by the assembler's rule
-///      (`trans::debug_plain_bytes`).
-///
-/// Refused, because no held app shows what the assembler does there, or because it does something else: a switch or
-/// array payload, or a switch / fill-array-data instruction, in the method (the assembler aligns payloads anew); a
-/// branch target, try bound or handler that is not an instruction start; two tries in a row with the same handlers (the
-/// writer joins them); debug info `text_debug` refuses, or a position at or past the end of the code.
 fn relayout(m: &Model, code: &MCode, sites: &[(usize, usize)], debug: Option<&DebugPlain>) -> Res<Relaid> {
     let old = code.insns.as_slice();
     let n = old.len();
-    // 1. the address map; `slots`: (old address, new address, is a site)
+
     let mut map = vec![NO_ADDR; add(n, 1)?];
     let mut out: Vec<u16> = Vec::with_capacity(n);
     let mut slots: Vec<(usize, usize, bool)> = Vec::new();
@@ -1576,7 +1490,7 @@ fn relayout(m: &Model, code: &MCode, sites: &[(usize, usize)], debug: Option<&De
         let w = match next_site.peek() {
             Some(&(a, w)) if a == at => {
                 next_site.next();
-                // what `apply` wrote: the throw and the padding
+
                 if w < 2 || is_payload(u) || opcode(u) != op::THROW_OP || old.span(add(at, 1)?, sub(w, 1)?)?.iter().any(|&x| x != u16::from(op::NOP)) {
                     bail!("an instruction that cannot be restored is not where it was written");
                 }
@@ -1600,7 +1514,7 @@ fn relayout(m: &Model, code: &MCode, sites: &[(usize, usize)], debug: Option<&De
         bail!("an instruction that cannot be restored is not where it was written");
     }
     map.put_at(n, to_u32(out.len())?)?;
-    // 2. branches
+
     for &(oa, na, site) in &slots {
         if site {
             continue;
@@ -1610,7 +1524,7 @@ fn relayout(m: &Model, code: &MCode, sites: &[(usize, usize)], debug: Option<&De
             set_branch_off(&mut out, na, sub(i64::from(target), i64::try_from(na).unwrap_or(i64::MAX))?)?;
         }
     }
-    // 3. tries and handlers
+
     let mut lists = Vec::with_capacity(code.lists.len());
     for l in &code.lists {
         let mut pairs = Vec::with_capacity(l.pairs.len());
@@ -1641,13 +1555,13 @@ fn relayout(m: &Model, code: &MCode, sites: &[(usize, usize)], debug: Option<&De
         prev = Some((end, t.list));
         tries.push(MTry { start: ns, count, list: t.list });
     }
-    // 4. outs
+
     let outs = outs_of(m, &out)?;
-    // 5. debug info
+
     let debug = match debug.cloned() {
         Some(mut item) => {
             for ev in item.events.iter_mut() {
-                // the next instruction start at or after the position
+
                 let mut a = us(ev.0);
                 if a >= n {
                     bail!("a debug info position past the code of a method with an instruction that cannot be restored");
@@ -1664,7 +1578,6 @@ fn relayout(m: &Model, code: &MCode, sites: &[(usize, usize)], debug: Option<&De
     Ok(Relaid { insns: out, tries, lists, outs, debug })
 }
 
-/// One instruction: (address, width).
 fn insn_list(insns: &[u16], sites: &[(usize, usize)]) -> Res<Vec<(usize, usize)>> {
     let mut v = Vec::new();
     let mut k = 0;
@@ -1683,7 +1596,6 @@ fn insn_list(insns: &[u16], sites: &[(usize, usize)]) -> Res<Vec<(usize, usize)>
     Ok(v)
 }
 
-/// The number of the instruction that starts at `addr`; the number of instructions for the end of the code.
 fn insn_no(list: &[(usize, usize)], len: usize, addr: i64) -> Res<usize> {
     let a = match usize::try_from(addr) {
         Ok(a) => a,
@@ -1698,11 +1610,6 @@ fn insn_no(list: &[(usize, usize)], len: usize, addr: i64) -> Res<usize> {
     }
 }
 
-/// The check of `relayout`, by instruction number and without its address map: the new method is the old one,
-/// instruction for instruction, but for the units behind each throw; every branch reaches the instruction of the same
-/// number as before; tries and handlers stand at the same instruction numbers; every debug info position is the
-/// instruction that started at or first after the old position, and says what it said. Any difference: the method is
-/// not kept (exit 10).
 fn check_relayout(m: &Model, code: &MCode, sites: &[(usize, usize)], old_debug: Option<&DebugPlain>, r: &Relaid) -> Res<()> {
     let fail = |what: &str| -> Res<()> { Err(crate::err::Error::cant(format!("the check of a method laid out anew failed: {}", what))) };
     let (old, new) = (code.insns.as_slice(), r.insns.as_slice());
@@ -1730,7 +1637,7 @@ fn check_relayout(m: &Model, code: &MCode, sites: &[(usize, usize)], old_debug: 
                 }
             }
             (Some(x), Some(y)) => {
-                // the opcode and registers are the same; the target is the same instruction
+
                 let same_head = match info(old.v(oa)?).fmt {
                     Fmt::F10t => opcode(old.v(oa)?) == opcode(new.v(na)?),
                     _ => ou.first() == nu.first(),
@@ -1746,7 +1653,7 @@ fn check_relayout(m: &Model, code: &MCode, sites: &[(usize, usize)], old_debug: 
     if site_no != sites.len() {
         return fail("not every instruction that cannot be restored was met");
     }
-    // tries and handlers
+
     if code.tries.len() != r.tries.len() {
         return fail("another number of tries");
     }
@@ -1765,11 +1672,11 @@ fn check_relayout(m: &Model, code: &MCode, sites: &[(usize, usize)], old_debug: 
             }
         }
     }
-    // registers: only `outs` may differ, and it is what the instructions of the new method say
+
     if r.outs != outs_of(m, new)? {
         return fail("outs");
     }
-    // debug info
+
     match (old_debug, &r.debug) {
         (None, None) => {}
         (Some(a), Some(b)) => {
@@ -1777,7 +1684,7 @@ fn check_relayout(m: &Model, code: &MCode, sites: &[(usize, usize)], old_debug: 
                 return fail("the debug info has another header or length");
             }
             for (&(oa, oe), &(na, ne)) in a.events.iter().zip(b.events.iter()) {
-                // the first old instruction that starts at or after the old position
+
                 let first = lo.partition_point(|&(at, _)| at < us(oa));
                 if oe != ne || first >= lo.len() || insn_no(&ln, new.len(), i64::from(na))? != first {
                     return fail("a debug info position stands at another instruction");
@@ -1800,7 +1707,6 @@ fn has_odex(insns: &[u16]) -> Res<bool> {
     Ok(false)
 }
 
-/// the error with the class and the method it is about in front
 fn named(m: &Model, cls_type: u32, method: u32, mut e: crate::err::Error) -> crate::err::Error {
     let cn = m.type_desc(cls_type).map(|d| String::from_utf8_lossy(d).into_owned()).unwrap_or_default();
     let mn = m.methods.get(us(method)).and_then(|me| m.str_data(me.name).ok()).map(|d| String::from_utf8_lossy(d).into_owned()).unwrap_or_default();
@@ -1808,14 +1714,13 @@ fn named(m: &Model, cls_type: u32, method: u32, mut e: crate::err::Error) -> cra
     e
 }
 
-/// Restores every optimized instruction of the model. `cp` holds the boot class path followed by the app's own dex.
 pub fn deodex(m: &mut Model, cp: &mut ClassPath) -> Res<Stats> {
     let mut st = Stats::default();
     let mut tcls = vec![0u32; m.types.len()];
     let mut inl_ok = [0u8; 29];
     let mut done = vec![false; m.codes.len()];
     for k in 0..m.classes.len() {
-        // the code items of this class that were laid out anew
+
         let mut relaid: Vec<usize> = Vec::new();
         for pass in 0..2 {
             let cnt = {
@@ -1863,7 +1768,7 @@ pub fn deodex(m: &mut Model, cp: &mut ClassPath) -> Res<Stats> {
                 let sites = apply(m, cp, ci, edits)?;
                 tcls.resize(m.types.len(), 0);
                 if !sites.is_empty() {
-                    // the assembler's form of the method (see `relayout`), kept only when the check agrees
+
                     let made = (|| -> Res<(Relaid, Option<Vec<u8>>)> {
                         let code = m.codes.at(ci)?;
                         let before = text_debug(m, code, m.protos.at(us(m.methods.at(us(em.idx))?.proto))?.params.len())?;
@@ -1894,8 +1799,7 @@ pub fn deodex(m: &mut Model, cp: &mut ClassPath) -> Res<Stats> {
         if relaid.is_empty() {
             continue;
         }
-        // the VM porter sends the whole class through text: the methods that keep their code must have debug info the
-        // assembler writes again as it is
+
         let c = m.classes.at(k)?;
         for em in c.dm.iter().chain(c.vm.iter()) {
             let ci = match em.code {
@@ -1908,7 +1812,7 @@ pub fn deodex(m: &mut Model, cp: &mut ClassPath) -> Res<Stats> {
             }
         }
     }
-    // nothing optimized may be left
+
     for c in &m.codes {
         if has_odex(&c.insns)? {
             bail!("an optimized instruction was left behind");

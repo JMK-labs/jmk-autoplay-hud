@@ -1,7 +1,4 @@
-"""aaver-test.py <aaver.bin>: jmk-autoplay-hud (AGPL-3.0). The reader alone in Unicorn (ARM, Thumb): the state the stock Controller::sendVersionRequest leaves
-before its six stores (r0 = r4 = the buffer, r5 = 0, r8 = this, r9-r11 the caller's), the open / read / close system calls answered by a fake file table, the log
-stub reading its arguments. Checked per case: the six bytes, r1 = buffer and r2 = 6, r6 = minor and r7 = major, r4 r5 r8 r9 r10 r11 and sp as they came, the way
-back to ver+0x24 (Thumb), the one log line. Needs the unicorn module (pip); without it: SKIP (exit 0)."""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import struct, sys
 try:
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_INTR, UC_HOOK_CODE
@@ -9,7 +6,7 @@ try:
 except ImportError:
     print('SKIP  aaver: no unicorn module'); sys.exit(0)
 code = open(sys.argv[1], 'rb').read()
-BASE_OFF = code.index(b'/data/local/tmp/jmk-autoplay/aa-version') - 8   # the two link words sit right before the path
+BASE_OFF = code.index(b'/data/local/tmp/jmk-autoplay/aa-version') - 8
 CODE, STACK, BUF, RET, LOGP = 0x100000, 0x300000, 0x400000, 0x500000, 0x600000
 PATH = '/data/local/tmp/jmk-autoplay/aa-version'
 def cstr(mu, a):
@@ -22,9 +19,9 @@ def run(files):
     mu = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
     for a in (CODE, STACK, BUF, RET, LOGP): mu.mem_map(a, 0x10000)
     c = bytearray(code)
-    struct.pack_into('<i', c, BASE_OFF, (RET | 1) - (CODE + BASE_OFF))     # ret -> ver+0x24 (Thumb)
-    struct.pack_into('<i', c, BASE_OFF + 4, LOGP - (CODE + BASE_OFF))     # logp -> the stub (ARM)
-    mu.mem_write(CODE, bytes(c)); mu.mem_write(LOGP, b'\x1e\xff\x2f\xe1')  # bx lr (ARM)
+    struct.pack_into('<i', c, BASE_OFF, (RET | 1) - (CODE + BASE_OFF))
+    struct.pack_into('<i', c, BASE_OFF + 4, LOGP - (CODE + BASE_OFF))
+    mu.mem_write(CODE, bytes(c)); mu.mem_write(LOGP, b'\x1e\xff\x2f\xe1')
     mu.mem_write(BUF, b'\xee' * 8)
     regs = {UC_ARM_REG_R0: BUF, UC_ARM_REG_R4: BUF, UC_ARM_REG_R5: 0, UC_ARM_REG_R8: 0x8888, UC_ARM_REG_R9: 0x9999, UC_ARM_REG_R10: 0xaaaa,
             UC_ARM_REG_R11: 0xbbbb, UC_ARM_REG_SP: STACK + 0x8000, UC_ARM_REG_LR: 0x12345, UC_ARM_REG_R6: 0x66, UC_ARM_REG_R7: 0x77}

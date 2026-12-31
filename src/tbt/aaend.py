@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.4 (AGPL-3.0, as this package). Counting lines for the ends of an Android Auto guidance in an HKMC_GPM result (no behaviour changes).
-
-    src/tbt/aaend.py <smali tree of an HKMC_GPM result that already holds com/jmk/hud/AaEnd and EvtLine>
-
-com/google/android/projection/sink/navigation/GpmNaviTBTManager: at the entry of onStatus(I) (AaEnd.status(this, status)), of releaseGuidance() (AaEnd.release(this))
-and of stop() (AaEnd.stop(this)). Each place is found exactly once; otherwise nothing is written and the exit status is 1.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import sys
 
@@ -33,7 +27,7 @@ for head, call in (
     if s.count(pat) != 1:
         die('%s was found %d times (want 1)' % (head, s.count(pat)))
     i = s.index(pat) + len(pat)
-    j = s.index('\n', i)            # the .registers line
+    j = s.index('\n', i)
     if not s[i:j].strip().startswith('.registers'):
         die('%s has no .registers line first' % head)
     s = s[:j + 1] + '\n' + call + s[j + 1:]

@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# 0.3.21: "the cluster and the HUD show the same thing": a 0.3.20 result dex of HKMC_GPM (every profile's) or of the HKMC_DiPO bridge build -> the same build with the 0.3.21 changes:
-#   src/tbt/c47.sh gpm  <result dex> <out dex>     Android Auto: rule C, the HUD twin / blank of an id under 64, the HUD list frame again for a new distance, one text for both units,
-#                                                  the road name with the update's decision, the frame record and its checks, AaEnd.stop -> the session end
-#       classes Near Trig Turns TurnsOut Word AaEnd replaced, Out HudList Words added (the 0.3.20 sources of the CarPlay-only changes come along; nothing of them runs for Android Auto);
-#       hook out.py gpm.
-#   src/tbt/c47.sh dipo <result dex> <out dex>     CarPlay, the bridge build only: the end funnel ends the cluster's turn-by-turn too, the HUD twin / blank, one text for both units, the frame
-#       record and its checks, an end counted only when something was showing, the stock mode values before e/b.N(); classes Near TurnsOut Word EndLog Evt HudList replaced, Out added;
-#       hook out.py dipo. A turn-by-turn-only DiPO build (no HudList hook, no jmkShown) is refused (exit 3): it keeps its result.
-# Exit 3: the base build is not the expected one, or a hook does not fit. Steps and tools as c46.sh: javac (Java 7, android-19; -encoding UTF-8), the Android SDK's d8 (--min-api 19),
-# baksmali / smali 2.5.2 (-a 19, one thread: the same input gives the same bytes). Then every call into com/jmk/hud of the result is checked against the methods the result has.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 3 ] && { [ "$1" = gpm ] || [ "$1" = dipo ]; } || { sed -n 2,12p "$0"; exit 2; }

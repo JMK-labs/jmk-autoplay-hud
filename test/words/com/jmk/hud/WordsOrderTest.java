@@ -5,10 +5,10 @@ import java.io.FileOutputStream;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * jmk-autoplay-hud 0.3.19.4: the fleet line "EVT cp-desc ... w= r=" through the real Word.cp: the masks are those of the SAME message's description and road name
- * (0.3.19.3 wrote the previous message's, and none on the first line). The word list here is the test's own.
- */
+
+
+
+
 public final class WordsOrderTest {
     static int ok, bad;
     static int[] facts;

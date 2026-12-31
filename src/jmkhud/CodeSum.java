@@ -1,24 +1,24 @@
-/*
- * jmk-autoplay-hud: CodeSum (0.1.3). Copyright JMK. AGPL-3.0, as the rest of this package (LICENSE).
- *
- *   CLASSPATH=tools/codesum.jar app_process /system/bin jmkhud.CodeSum <app.odex>...
- *   CLASSPATH=tools/codesum.jar app_process /system/bin jmkhud.CodeSum extract <app.odex> <code.dex>   (0.1.4)
- *   CLASSPATH=tools/codesum.jar app_process /system/bin jmkhud.CodeSum apkdex <app.apk>                (0.1.23)
- *
- * Prints one line, "<App>.code=<md5>" per argument (space separated; "none" when the file is not a Dalvik odex): the
- * md5 of the dex inside the odex, i.e. the bytes its "dey" header points at (dexOffset at 8, dexLength at 12, both
- * little-endian). Cars whose apps run the same code have that same dex inside different .odex files (the odex header and
- * its dependency list carry their framework's checksums), so this is what tells whether a patch set made for one car's
- * code fits another car. It is the same value gen5w-Evergreen's `lpatch odexdex` reports and keys its universal patches
- * with. Only read: nothing is written.
- *
- * extract (0.1.4): writes that dex to <code.dex> and prints "code=<md5>", or "code=none" (and no file) when the odex is
- * not one; the legacy install rebuilt an app's modified code from it with lpatch delta.
- *
- * apkdex (0.1.23, CARCODE4, Casper Korea, 2026-11-22): prints "dex=<md5>" of the classes.dex inside the apk (an apk
- * we built: the car's own stock apk with our result dex added), or "dex=none". The .apk around our dex differs from car to
- * car, so only the dex tells our own build apart from a foreign file.
- */
+/* jmk-autoplay-hud: CodeSum (0.1.3). Copyright JMK. AGPL-3.0, as the rest of this package (LICENSE). */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 package jmkhud;
 
 import java.io.File;
@@ -52,12 +52,12 @@ public final class CodeSum {
 
     static String sum(String path) { return copy(path, null); }
 
-    /** The md5 of the dex inside the odex at path, written to out when out is not null; null when it is no odex. */
+
     static String copy(String path, String out) {
         RandomAccessFile f = null;
         java.io.FileOutputStream o = null;
         File outFile = out == null ? null : new File(out);
-        if (outFile != null) outFile.delete();   // never an older file left where the caller looks
+        if (outFile != null) outFile.delete();
         try {
             f = new RandomAccessFile(path, "r");
             byte[] h = new byte[40];
@@ -76,7 +76,7 @@ public final class CodeSum {
             long left = len - 4;
             while (left > 0) {
                 int r = f.read(buf, 0, (int)Math.min(buf.length, left));
-                if (r < 0) throw new java.io.EOFException(path);   // the catch removes the partial file
+                if (r < 0) throw new java.io.EOFException(path);
                 md.update(buf, 0, r);
                 if (o != null) o.write(buf, 0, r);
                 left -= r;
@@ -96,7 +96,7 @@ public final class CodeSum {
         }
     }
 
-    /** The md5 of the apk's classes.dex, or null (no such entry, not a zip). */
+
     static String apkDex(String path) {
         java.util.zip.ZipFile z = null;
         try {

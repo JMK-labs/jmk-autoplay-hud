@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# The jmk patches' unit tests (lp/porter/test/*Test.java, package porter): each built against the porter of its patch level (build-porter.sh). JMK_PORTER_LIBS as build-porter.sh.
 here="$(cd "$(dirname "$0")" && pwd)"; W=$(mktemp -d "${TMPDIR:-/tmp}/jmk-portertest.XXXXXX"); trap 'rm -rf "$W"' EXIT
 rc=0
 while read -r level test; do

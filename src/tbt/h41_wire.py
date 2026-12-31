@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-"""h41 final hook wiring for HKMC_GPM, HKMC_DiPO.bridge, and HKMC_DiPO.tbt.
-
-Applies the cross-worker integration hooks (MainOwner, AaStopCleanup, HudF2Nul,
-CpTurn, CpJunction, CpNavBridge) onto the already-merged Worker 1/2/4 packs,
-verifies with linkcheck + smali + dex_access_check.py (--fw-all), repacks with
-NEMESIS porter `pack --fp`, updates ours.txt / jmk.meta / jmk/*.ctx / packs/INDEX,
-and verifies `porter device` on stock NEEV V039 and V040 samples.
-
-0.7.1: the HUD switch (PROCESS-FLOWS 6w): PhoneGate + TbtClear are copied into all three packs and
-wire_phone_gate_gpm / wire_phone_gate_dipo add the guards on every phone send our Java does not pass.
-"""
 import hashlib
 import os
 import re
@@ -98,12 +87,10 @@ def copy_smali_classes(src_dir, dst_dir, prefixes):
     return copied
 
 
-# the client of the local JMK service (src/callout), in both DiPO packs: the classes edited since the base packs were made (test_class_lists.py pins the rest)
 LINK_CLASSES = ('HookClient', 'android/LocalSockets')
 
 
 def copy_link_classes(src_dir, dst_dir):
-    """each of LINK_CLASSES with its inner classes takes the place of the pack's; a pack without it, or with other inner classes, stops the wiring"""
     for c in LINK_CLASSES:
         rel = Path('jmkhud/link') / c
         def both(root):
@@ -125,16 +112,11 @@ def ndz_to_dex(dz_path, dex_path):
     Path(dex_path).write_bytes(dex)
 
 
-# ---------------------------------------------------------------------------------------------- 0.7.1: the HUD switch (PhoneGate, PROCESS-FLOWS 6w)
-# Every send of the phone's guidance that our Java does not pass gets an early way out when com.jmk.hud.PhoneGate says the switch is off. The main send of
-# an update (GPM Out.aaGo, DiPO.bridge TurnsOut.cpFar: Java; DiPO.tbt: the hook below) asks off(), which also clears once; the others ask offNoClear().
-# Each edit expects its lines once (exit otherwise) and is skipped when its label is already there (a pack wired before).
 PG = 'Lcom/jmk/hud/PhoneGate;'
 _REG = re.compile(r'    \.registers (\d+)\n')
 
 
 def _param_regs(sig):
-    """registers the parameters of a .method line take (this included)"""
     m = re.match(r'\.method ([a-z\- ]*?)[\w$<>]+\((.*?)\)', sig)
     if not m:
         raise SystemExit(f'h41_wire: cannot read {sig!r}')
@@ -144,13 +126,11 @@ def _param_regs(sig):
     return n
 
 
-# one PhoneGate guard at a method's head, as pg_head puts it there (_ret, the destination one, the label one), with whatever label the assembler gave it
 _PG_HEAD = re.compile(r'\n*    invoke-static \{[^}\n]*\}, Lcom/jmk/hud/PhoneGate;->\w+\([^)\n]*\)Z\n\n    move-result v0\n\n    if-eqz v0, :(\w+)\n\n'
                       r'(?:    (?!:)[^\n]*\n\n)*?    :\1\n')
 
 
 def pg_head(text, sig, body, label):
-    """body right after the .registers line of the one method <sig> (needs one local register: v0)"""
     if text.count(sig + '\n') != 1:
         raise SystemExit(f'h41_wire: {label}: expected the method once, got {text.count(sig + chr(10))}')
     i = text.find(sig + '\n')
@@ -160,9 +140,6 @@ def pg_head(text, sig, body, label):
         raise SystemExit(f'h41_wire: {label}: no .registers line')
     if int(m.group(1)) - _param_regs(sig) < 1:
         raise SystemExit(f'h41_wire: {label}: no free local register')
-    # (set h46) idempotent. A run starts from the pack the last run made, whose labels the assembler renamed (cond_jmk_pg_* -> cond_a ...),
-    # so a marker label is never there again: before, every run put one more guard at the head (h45 GPM: two in five methods). Every PhoneGate guard already at
-    # the head goes first (any label), then exactly one is put back.
     rest, n = text[m.end():], 0
     while True:
         g = _PG_HEAD.match(rest)
@@ -173,7 +150,6 @@ def pg_head(text, sig, body, label):
 
 
 def pg_body(text, sig):
-    """(start, end) of the one method <sig>"""
     if text.count(sig + '\n') != 1:
         raise SystemExit(f'h41_wire: method {sig!r}: expected once, got {text.count(sig + chr(10))}')
     i = text.find(sig + '\n')
@@ -181,7 +157,6 @@ def pg_body(text, sig):
 
 
 def pg_sub(text, pattern, repl, label):
-    """one regex replacement, exactly one match"""
     n = len(re.findall(pattern, text))
     if n != 1:
         raise SystemExit(f'h41_wire: {label}: expected 1 match, got {n}')
@@ -203,10 +178,8 @@ def _ret(reg, label, ret='return-void'):
 
 
 def pg_label_guide(smali_dir, label):
-    """Leafia's remaining-distance label of the phone roles ("aa" / "cp"): off = the label goes off (labelOff), no new value"""
     gf = Path(smali_dir) / 'com/leafia/kr/LeafiaGuide.smali'
     gs = gf.read_text(encoding='utf-8')
-    # no marker check (the label never survives the assembler); pg_head is idempotent now
     gs = pg_head(gs, '.method static label(Lcom/leafia/kr/LeafiaGuide$Label;Ljava/lang/Object;ILjava/lang/String;)V',
                  f'    invoke-static {{p3}}, {PG}->offFor(Ljava/lang/String;)Z\n\n'
                  '    move-result v0\n\n'
@@ -221,10 +194,8 @@ def wire_phone_gate_gpm(smali_dir):
     f = Path(smali_dir) / 'com/google/android/projection/sink/navigation/GpmNaviTBTManager.smali'
     s = f.read_text(encoding='utf-8')
     M = 'Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;'
-    if True:   # was "if 'cond_jmk_pg_lanes' not in s" (the label never survives the assembler); pg_head is idempotent now
-        # G2 lanes (ev 0x22): no Leafia lane bookkeeping, no updateLaneInfo; mLaneKey stays (the clear set it to "": the next lane message after "on" sends)
+    if True:
         s = pg_head(s, '.method private sendLanes(Ljava/lang/String;)V', _ret('v0', 'cond_jmk_pg_lanes'), 'GPM sendLanes PhoneGate')
-        # G3 the destination: not sent, and forgotten (mDestName null) so the first destination message after "on" goes out
         s = pg_head(s, '.method private sendDestName()V',
                     f'    invoke-static {{}}, {PG}->offNoClear()Z\n\n'
                     '    move-result v0\n\n'
@@ -233,15 +204,11 @@ def wire_phone_gate_gpm(smali_dir):
                     f'    iput-object v0, p0, {M}->mDestName:Ljava/lang/String;\n\n'
                     '    return-void\n\n'
                     '    :cond_jmk_pg_dest\n', 'GPM sendDestName PhoneGate')
-        # G4 the ahead list (updateTPTurnList)
         s = pg_head(s, '.method private sendClusterAhead(I)V', _ret('v0', 'cond_jmk_pg_ahead'), 'GPM sendClusterAhead PhoneGate')
-        # G5 trip / remaining (updateTBTSubInfo; its unit tick is scheduled at its end, so the tick stops too and the next onTrip after "on" starts it)
         s = pg_head(s, '.method public updateTBTSubInfo()V', _ret('v0', 'cond_jmk_pg_sub'), 'GPM updateTBTSubInfo PhoneGate')
-        # G6 the stock destination send of the handler (access$300)
         s = pg_head(s, '.method private updateTPFlexibleDestinationName(Ljava/lang/String;)V', _ret('v0', 'cond_jmk_pg_fdest'),
                     'GPM updateTPFlexibleDestinationName PhoneGate')
         f.write_text(s, encoding='utf-8')
-    # G7 Leafia's rich lanes (LeafiaNavBridge.render -> send by reflection): neither sent nor recorded as sent
     bf = Path(smali_dir) / 'com/leafia/kr/LeafiaNavBridge.smali'
     bs = bf.read_text(encoding='utf-8')
     if 'PhoneGate;->offNoClear' not in bs:
@@ -256,15 +223,7 @@ def wire_phone_gate_gpm(smali_dir):
                       lambda m: m.group(1) + _skip('v3', m.group(3)) + m.group(2),
                       'GPM LeafiaNavBridge.render PhoneGate')
         bf.write_text(bs[:i] + body + bs[e:], encoding='utf-8')
-    # G8 the remaining-distance label
     pg_label_guide(smali_dir, 'GPM LeafiaGuide.label PhoneGate')
-    # G9 single-owner AA updateRemainDis (Issue #83 / PROCESS-FLOWS 6y.9):
-    # while StockLaneDist (HKMC_Navi_ExSL) owns AA lane distance (slanes.on=1 AND ldist.off!=1),
-    # GPM LeafiaGuide.flushLabel suppresses remain=off ONLY when AA is live with NO phone lanes
-    # (AA.live==1 && !AA.shown && !AA.richBlocked && !p0.pendingSet). Phone's own lanes, claim(),
-    # richClaim(), end0(), slanes OFF, and CarPlay ("cp") are untouched.
-    # Also in LeafiaGuide.sent(): when AA phone lanes take over (!wasShown -> shown) with no phone
-    # lane distance (laneMeters < 0), set pendingClear=true so any prior StockLaneDist distance is cleared.
     gf = Path(smali_dir) / 'com/leafia/kr/LeafiaGuide.smali'
     gs = gf.read_text(encoding='utf-8')
     if 'Lcom/jmk/hud/Out;->aaRemainOwnedByNavi()Z' not in gs:
@@ -293,7 +252,6 @@ def wire_phone_gate_gpm(smali_dir):
                      '    iput-boolean v0, p0, Lcom/leafia/kr/LeafiaGuide$Label;->on:Z\n\n'
                      '    return-void\n\n'
                      '    :cond_jmk_ldist_gpm\n', 'GPM LeafiaGuide.flushLabel StockLaneDist single-owner')
-        # G9b in LeafiaGuide.sent(): force clear of prior StockLaneDist distance when AA phone lanes take over without a distance
         si, se = pg_body(gs, '.method static sent(Lcom/leafia/kr/LeafiaGuide$Pub;Ljava/lang/Object;I)V')
         sbody = gs[si:se]
         sbody = pg_sub(sbody,
@@ -327,14 +285,12 @@ AK = f'    iget-object v0, p0, {U}->Ak:Lcom/hkmc/cluster/NavigationCluster;\n\n'
 
 
 def wire_phone_gate_dipo(smali_dir, tbt):
-    """DiPO.bridge (tbt=False; the frame is TurnsOut.cpFar's) and DiPO.tbt (tbt=True; the frame gets the off() hook here)"""
     uf = Path(smali_dir) / 'com/daudio/app/dipo/e/u.smali'
     us = uf.read_text(encoding='utf-8')
     if 'PhoneGate;->' in us:
         return
     i, e = pg_body(us, '.method private declared-synchronized a(Ljava/lang/Integer;Ljava/lang/Object;)V')
     body = us[i:e]
-    # D2 the destination (route state 6) and D3 the road name: skipped
     body = pg_sub(body,
                   re.escape(AK) + r'    if-eqz v0, (:cond_\w+)\n\n' + re.escape(AK) +
                   r'    invoke-virtual \{v0, v1\}, Lcom/hkmc/cluster/NavigationCluster;->updateTPFlexibleDestinationName\(',
@@ -344,13 +300,11 @@ def wire_phone_gate_dipo(smali_dir, tbt):
                   r'    (:cond_\w+)\n',
                   lambda m: _skip('v0', m.group(1)) + m.group(0), 'DiPO u.a road name PhoneGate')
     if tbt:
-        # T1 the frame and every send after it (updateTBTInfo, sendHud, sendHudDist, sendTrip, sendAhead): off() drops them and clears once
         body = pg_sub(body,
                       r'(    :cond_\w+\n)(' + re.escape(AK) + r'    if-eqz v0, (:cond_\w+)\n\n    if-eqz v1, \3\n)',
                       lambda m: m.group(1) + f'    invoke-static {{}}, {PG}->off()Z\n\n    move-result v0\n\n    if-nez v0, {m.group(3)}\n\n' + m.group(2),
                       'DiPO.tbt u.a frame PhoneGate.off')
     us = us[:i] + body + us[e:]
-    # D4 the lanes: the decode keeps its state (RawLanes / CpNavBridge on the bridge build), the Leafia lane bookkeeping and updateLaneInfo are skipped
     i, e = pg_body(us, '.method public static applyLanes(Ljava/lang/Object;)V')
     send = (r'    invoke-virtual \{v0, v2\}, Lcom/hkmc/cluster/NavigationCluster;->updateLaneInfo\(\[B\)V\n' if tbt else
             r'    invoke-static \{v2, v10, v11, v12, v13\}, Lcom/leafia/kr/LeafiaLane;->cp\(')
@@ -362,14 +316,11 @@ def wire_phone_gate_dipo(smali_dir, tbt):
         pg_label_guide(smali_dir, 'DiPO LeafiaGuide.label PhoneGate')
 
 
-# ---------------------------------------------------------------------------------------------- the reconnect guard (AaReady, PROCESS-FLOWS 6z.1)
 AA_READY = 'Lcom/jmk/hud/AaReady;->unanswered(Ljava/lang/Object;Ljava/lang/String;)Z'
 _AA_WE = 'Lcom/google/android/projection/protocol/WirelessExplorer;'
 
 
 def wire_aa_ready(smali_dir):
-    """WirelessExplorer.connectWireless (head) and handleStartRequest (after its own ready check): a phone that has not answered the version request yet is left alone.
-    Both stock methods must be there once, else the wiring stops; a method that asks AaReady already stays as it is (the assembler renames labels, so the call is the mark)."""
     f = Path(smali_dir) / 'com/google/android/projection/protocol/WirelessExplorer.smali'
     s = f.read_text(encoding='utf-8')
     sig = '.method public connectWireless(Ljava/lang/String;)V'
@@ -394,9 +345,6 @@ def wire_aa_ready(smali_dir):
 
 
 def wire_gpm_bt_rereg(smali_dir):
-    """Issue #61 4b (PROCESS-FLOWS 6z.11): idempotent BT HFP callback re-registration on BTCM_HFP_STATE_CHANGED CONNECTED.
-    Fails loud on every wiring step if an anchor is missing (never silently skips)."""
-    # 1) BroadcastReceiver logging "ACTION_BTCM_HFP_STATE_CHANGED :: CONNECTED" (sink/e/e.smali)
     rx_files = [p for p in Path(smali_dir).rglob('*.smali')
                 if 'ACTION_BTCM_HFP_STATE_CHANGED :: CONNECTED' in p.read_text(encoding='utf-8', errors='ignore')]
     if len(rx_files) != 1:
@@ -420,7 +368,6 @@ def wire_gpm_bt_rereg(smali_dir):
                f'    invoke-static {{{reg}, p1}}, Lcom/jmk/hud/GpmBtRereg;->onHfpConnected(Ljava/lang/Object;Landroid/content/Context;)V\n')
         rs = rs[:m.end()] + inj + rs[m.end():]
         rf.write_text(rs, encoding='utf-8')
-    # 2) Callback confirmation + idle trigger on call status (onMobisBTCallStatus) — fail loud if missing
     cb_files = [p for p in Path(smali_dir).rglob('*.smali')
                 if re.search(r'(?m)^\.method [^\n]*\bonMobisBTCallStatus\(II\)V$', p.read_text(encoding='utf-8', errors='ignore'))]
     if len(cb_files) != 1:
@@ -441,7 +388,6 @@ def wire_gpm_bt_rereg(smali_dir):
             raise RuntimeError(f'GPM wire_gpm_bt_rereg: missing return-void in onMobisBTCallStatus ({cf})')
         cs = cs[:i] + body + cs[e:]
         cf.write_text(cs, encoding='utf-8')
-    # 3a) Real AA session end (GalConnectionSession.finalizeGal after clearSession) — audit H2/M2, fail loud
     sf = Path(smali_dir) / 'com/google/android/projection/service/GalConnectionSession.smali'
     if not sf.is_file():
         raise RuntimeError(f'GPM wire_gpm_bt_rereg: missing {sf}')
@@ -457,7 +403,6 @@ def wire_gpm_bt_rereg(smali_dir):
         )
         ss = ss[:i] + body + ss[e:]
         sf.write_text(ss, encoding='utf-8')
-    # 3b) Real GPM status exit from state 6 (GalReceiverService.setGpmStatus) — audit H2/M2, fail loud
     grf = Path(smali_dir) / 'com/google/android/projection/service/GalReceiverService.smali'
     if not grf.is_file():
         raise RuntimeError(f'GPM wire_gpm_bt_rereg: missing {grf}')
@@ -476,7 +421,6 @@ def wire_gpm_bt_rereg(smali_dir):
 
 
 def _strip_first_play(smali_dir):
-    """Strip any FirstPlay hooks and FirstPlay*.smali so JMK_NO_FIRST_PLAY=1 is idempotent even on an already-wired pack."""
     hud_dir = Path(smali_dir) / 'com/jmk/hud'
     if hud_dir.is_dir():
         for p in list(hud_dir.glob('FirstPlay*.smali')):
@@ -501,7 +445,6 @@ def _strip_first_play(smali_dir):
 
 
 def _head_once_in_method(text, sig, inject, label):
-    """154412 [5]: check idempotency strictly INSIDE the target method body text[i:e], never file-wide."""
     if text.count(sig + '\n') != 1:
         raise SystemExit(f'h41_wire: {label}: expected {sig!r} once, got {text.count(sig + chr(10))}')
     i = text.find(sig + '\n')
@@ -517,7 +460,6 @@ def _head_once_in_method(text, sig, inject, label):
 
 
 def wire_first_play_gpm(smali_dir):
-    """1.0.4 (2026-12-29; 154412): Root-cause '처음 연결 시 음악 재생 끄기' hooks for HKMC_GPM (all head-inserts)."""
     if os.environ.get('JMK_NO_FIRST_PLAY') == '1':
         _strip_first_play(smali_dir)
         return
@@ -539,7 +481,6 @@ def wire_first_play_gpm(smali_dir):
                              f'    invoke-static {{p2}}, {fp}->aaPlay(Z)Z\n\n    move-result p2\n\n', 'GPM FirstPlay onStartMusicCommand')
     grf.write_text(s, encoding='utf-8')
 
-    # GalReceiverService$4.onModeChanged(I)V (anchored by string, not inner class number) -> disarm on leaving AA (0x74)
     mc_files = [p for p in Path(smali_dir).rglob('*.smali')
                 if '"Not Gpm Mode, AA TOP OSD Cancel!"' in p.read_text(encoding='utf-8', errors='ignore')]
     if len(mc_files) != 1:
@@ -549,7 +490,6 @@ def wire_first_play_gpm(smali_dir):
                                f'    invoke-static {{p1}}, {fp}->aaModeChanged(I)V\n\n', 'GPM FirstPlay onModeChanged')
     mc_files[0].write_text(mcs, encoding='utf-8')
 
-    # AudioFocusManager.onAudioFocusRequest(I)V -> disarm on phone GAIN(1)
     afm = Path(smali_dir) / 'com/google/android/projection/sink/audio/AudioFocusManager.smali'
     if not afm.is_file():
         raise SystemExit(f'h41_wire: wire_first_play_gpm missing {afm}')
@@ -558,7 +498,6 @@ def wire_first_play_gpm(smali_dir):
                                f'    invoke-static {{p1}}, {fp}->aaPhoneFocus(I)V\n\n', 'GPM FirstPlay onAudioFocusRequest')
     afm.write_text(afs, encoding='utf-8')
 
-    # RemoteCommandHandler.handleMessage(Message) (anchored by string, not inner class name) -> disarm on user media key
     rc_files = [p for p in Path(smali_dir).rglob('*.smali')
                 if '"RemoteCommandHandler has msg is null"' in p.read_text(encoding='utf-8', errors='ignore')]
     if len(rc_files) != 1:
@@ -570,13 +509,11 @@ def wire_first_play_gpm(smali_dir):
 
 
 def wire_first_play_dipo(smali_dir):
-    """1.0.4 (2026-12-29; 154412): Root-cause '처음 연결 시 음악 재생 끄기' hooks for HKMC_DiPO (all head-inserts, anchor-matched)."""
     if os.environ.get('JMK_NO_FIRST_PLAY') == '1':
         _strip_first_play(smali_dir)
         return
     fp = 'Lcom/jmk/hud/FirstPlay;'
 
-    # 1. e/m.smali: session start/end lifecycle (method-scoped idempotency fixes skipped onSessionFinalized)
     mf = Path(smali_dir) / 'com/daudio/app/dipo/e/m.smali'
     if not mf.is_file():
         raise SystemExit(f'h41_wire: wire_first_play_dipo missing {mf}')
@@ -589,17 +526,10 @@ def wire_first_play_dipo(smali_dir):
                               f'    invoke-static {{}}, {fp}->cpSessionEnd()V\n\n', 'DiPO FirstPlay onSessionFinalized')
     mf.write_text(ms, encoding='utf-8')
 
-    # 2. DipoService.smali:
-    #   (a) onStartCommand(Intent,int,int) -> cpStartCommand(p1) (shortcut/restore reason)
-    #   (b) onMode_changed methods ("onMode_changed() : changedMode = ", 2 hits: a/d, p1 is Intent) -> cpModeChangedIntent(p1)
-    #   (c) k(Z)V ("play() isImmediatelyPlay : ", .registers 5, v0 free) -> cpBlockPlay(p1) (replaces play()V hook!)
-    #   (d) onMediaReceivePlayStatus ("onMediaReceivePlayStatus() invalid sourceTYpe : ") -> cpPlayStatus(p1)
-    #   (e) user Play button (CarPlayConsumer;->Play + Thread;->sleep) -> cpUserPlay()
     df = Path(smali_dir) / 'com/daudio/app/dipo/service/DipoService.smali'
     if not df.is_file():
         raise SystemExit(f'h41_wire: wire_first_play_dipo missing {df}')
     ds = df.read_text(encoding='utf-8')
-    # Strip any legacy cpBlockModePlay hook from play()V if re-wiring an already-wired pack
     if 'FirstPlay;->cpBlockModePlay' in ds:
         ds = re.sub(
             r'\n*    invoke-static \{\}, Lcom/jmk/hud/FirstPlay;->cpBlockModePlay\(\)Z\n\n'
@@ -608,7 +538,6 @@ def wire_first_play_dipo(smali_dir):
     ds = _head_once_in_method(ds, '.method public onStartCommand(Landroid/content/Intent;II)I',
                               f'    invoke-static {{p1}}, {fp}->cpStartCommand(Landroid/content/Intent;)V\n\n',
                               'DiPO FirstPlay onStartCommand')
-    # (b) onMode_changed methods (both a(DipoService,Intent) and d(Intent) have Intent in p1)
     mc_hits = [m for m in re.finditer(r'\.method [^\n]+\n.*?\n\.end method', ds, re.S)
                if '"onMode_changed() : changedMode = "' in m.group(0)]
     if not mc_hits:
@@ -623,7 +552,6 @@ def wire_first_play_dipo(smali_dir):
             raise SystemExit('h41_wire: DiPO FirstPlay onMode_changed: no .registers')
         body2 = body[:mr.end()] + '\n' + inj_mc + body[mr.end():]
         ds = ds[:mm.start()] + body2 + ds[mm.end():]
-    # (c) k(Z)V ("play() isImmediatelyPlay : ") -> cpBlockPlay(p1)
     k_hits = [m for m in re.finditer(r'\.method [^\n]+\(Z\)V\n.*?\n\.end method', ds, re.S)
               if '"play() isImmediatelyPlay : "' in m.group(0)]
     if len(k_hits) != 1:
@@ -641,7 +569,6 @@ def wire_first_play_dipo(smali_dir):
             raise SystemExit('h41_wire: DiPO FirstPlay k(Z)V: no .registers')
         body2 = body[:mr.end()] + '\n' + inj_k + body[mr.end():]
         ds = ds[:mm.start()] + body2 + ds[mm.end():]
-    # (d) onMediaReceivePlayStatus
     ps_hits = [m for m in re.finditer(r'\.method [^\n]+\n.*?\n\.end method', ds, re.S)
                if '"onMediaReceivePlayStatus() invalid sourceTYpe : "' in m.group(0)]
     if len(ps_hits) != 1:
@@ -655,7 +582,6 @@ def wire_first_play_dipo(smali_dir):
             raise SystemExit('h41_wire: DiPO FirstPlay onMediaReceivePlayStatus: no .registers')
         body2 = body[:mr.end()] + '\n' + inj_ps + body[mr.end():]
         ds = ds[:mm.start()] + body2 + ds[mm.end():]
-    # (e) user Play button
     up_hits = [m for m in re.finditer(r'\.method [^\n]+\n.*?\n\.end method', ds, re.S)
                if 'CarPlayConsumer;->Play' in m.group(0) and 'Ljava/lang/Thread;->sleep(J)V' in m.group(0)]
     if not up_hits:
@@ -670,8 +596,6 @@ def wire_first_play_dipo(smali_dir):
             raise SystemExit('h41_wire: DiPO FirstPlay userPlay: no .registers')
         body2 = body[:mr.end()] + '\n' + inj_up + body[mr.end():]
         ds = ds[:mm.start()] + body2 + ds[mm.end():]
-    # (f) CarPlay VR "play music" (190936 #5: live static synthetic runVRMediaCommand called by VR receiver w.smali -> cpUserPlay();
-    # skip the uncalled duplicate private dr()V whose body differs on older V034 builds)
     vr_hits = [m for m in re.finditer(r'\.method static synthetic [^\n]+\n.*?\n\.end method', ds, re.S)
                if '"runVRMediaCommand mDipoPlayer is null"' in m.group(0)]
     if len(vr_hits) != 1:
@@ -687,7 +611,6 @@ def wire_first_play_dipo(smali_dir):
         ds = ds[:mm.start()] + body2 + ds[mm.end():]
     df.write_text(ds, encoding='utf-8')
 
-    # 3. bb.onModeChanged(I)V (anchored by "onModeChanged modeType is :") -> cpModeChanged(p1)
     bb_files = [p for p in Path(smali_dir).rglob('*.smali')
                 if '"onModeChanged modeType is :"' in p.read_text(encoding='utf-8', errors='ignore')]
     if len(bb_files) != 1:
@@ -701,21 +624,21 @@ def wire_first_play_dipo(smali_dir):
 def wire_gpm(smali_dir, new_smali_dir):
     copied = copy_smali_classes(new_smali_dir, smali_dir, (
         'MainOwner', 'AaStopCleanup', 'HudF2Nul', 'Out', 'Turns', 'Near', 'CpDist', 'Release', 'AaProto',
-        'TurnsOut', 'Word', 'Facility',   # h44 (HUD 0.7.1): near pair / ring switches, toll / rest area pictures, the long name
-        'HudList',   # h44 (HUD 0.7.1): the 0xF2 keepalive (opt-in hud_f2ka); before 0.7.1 HudList was not copied (its 0.3.21 class came with the older sets)
-        'PhoneGate', 'TbtClear',          # 0.7.1: the HUD switch (6w)
-        'LaneStale',   # 0.7.1 late: LaneStale.u() for Release's clear
-        'CpJunction',  # 0.7.1 (hud_aape14): TurnsOut.aaJunction uses the CarPlay PE14 rule on Android Auto
-        'SlanesNext',  # 0.8.0 6y.4: the turn now and the next for StockLanes' recommended lane (GPM only)
-        'AaReady',     # 6z.1: the reconnect guard (GPM only)
-        'AaNavLive',   # GitHub #74: opt-in mNavLive promotion for pre-started AA nav (GPM only)
-        'GpmBtRereg',  # Issue #61 4b: idempotent BT HFP callback re-registration on BTCM_HFP_STATE_CHANGED CONNECTED (GPM only)
-        'Alive', 'Bar', 'BarOut',   # hud_ev (6z.6): the process of a record or a bar; Bar and BarOut came with the older sets
-        'PhoneKey', 'Trig',   # 0.8.5 (audit D-09, D-08): both came with the older sets and no wire compiled them: an edit of theirs reached no car
-        'TextLog',     # 0.8.5: the text compare's false diff lines; as Trig
-        'TurnWait', 'FrameWait',   # 0.8.5 (6z.7): the owners of the two waits; Out and Near name them in both packs
-        'EffectCheck',   # porter redesign 4.9: report-only guidance effect telemetry (hud_effcheck)
-        'FirstPlay',     # 1.0.4 (6z.13): 처음 연결 시 음악 재생 끄기
+        'TurnsOut', 'Word', 'Facility',
+        'HudList',
+        'PhoneGate', 'TbtClear',
+        'LaneStale',
+        'CpJunction',
+        'SlanesNext',
+        'AaReady',
+        'AaNavLive',
+        'GpmBtRereg',
+        'Alive', 'Bar', 'BarOut',
+        'PhoneKey', 'Trig',
+        'TextLog',
+        'TurnWait', 'FrameWait',
+        'EffectCheck',
+        'FirstPlay',
     ))
     if os.environ.get('JMK_NO_FIRST_PLAY') == '1':
         copied = [c for c in copied if not c.startswith('FirstPlay')]
@@ -728,7 +651,6 @@ def wire_gpm(smali_dir, new_smali_dir):
     f = Path(smali_dir) / 'com/google/android/projection/sink/navigation/GpmNaviTBTManager.smali'
     s = f.read_text(encoding='utf-8')
 
-    # 1. clearHudExtras: guard cluster writes with MainOwner.canClear(ROLE_AA=1)
     if 'MainOwner;->canClear(I)Z' not in s:
         s = replace_once(
             s,
@@ -745,7 +667,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             'GPM clearHudExtras canClear',
         )
 
-        # 2. releaseGuidance: canClear before cluster writes
         s = replace_once(
             s,
             '    invoke-static {}, Lcom/jmk/hud/BarOut;->end()V\n\n'
@@ -761,7 +682,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             'GPM releaseGuidance canClear',
         )
 
-        # 3. sendHudBlank: guard cluster blank with MainOwner.canClear(1)
         s = replace_once(
             s,
             '    iput-object v1, p0, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->mHudRoad:Ljava/lang/String;\n\n'
@@ -790,7 +710,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             'GPM releaseGuidance commitCleared',
         )
 
-    # 4. sendHudList: optional trailing NUL 00 00 via HudF2Nul.padFrame (default OFF)
     if 'HudF2Nul;->padFrame' not in s:
         s = replace_once(
             s,
@@ -803,7 +722,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             'GPM sendHudList HudF2Nul',
         )
 
-    # 5. updateTBTInfo: commitSent(ROLE_AA=1) + AaStopCleanup.onGuidanceActive(this)
     if 'AaStopCleanup;->onGuidanceActive' not in s:
         s = replace_once(
             s,
@@ -819,7 +737,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             'GPM updateTBTInfo commitSent',
         )
 
-    # 6. stop(): AaStopCleanup silent-disconnect cleanup
     if 'AaStopCleanup;->shouldInvokeInactive' not in s:
         s = replace_once(
             s,
@@ -841,7 +758,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             'GPM stop AaStopCleanup',
         )
 
-    # 5b. updateTBTInfo: Release.seenAa(this) in front of Release.seen(cluster): the manager whose own sendHudBlank is the HUD part of Release's clear
     if 'Release;->seenAa' not in s:
         s = replace_once(
             s,
@@ -851,8 +767,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             'GPM updateTBTInfo Release.seenAa',
         )
 
-    # 6a. onStatus(I)V entry (after aaend.py's AaEnd.status): TurnsOut.aaStatus clears the turn picture once at status 3 (rerouting), only with
-    #     persist.gen5w.hud.reclr.on (server flag hud_reclr, opt-in); off: the call returns before touching the manager
     if 'TurnsOut;->aaStatus' not in s:
         s = replace_once(
             s,
@@ -861,7 +775,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             '    invoke-static {p0, p1}, Lcom/jmk/hud/TurnsOut;->aaStatus(Ljava/lang/Object;I)V\n',
             'GPM onStatus TurnsOut.aaStatus (hud_reclr)',
         )
-    #    (HUD 0.8.0 6y.4) right after it: SlanesNext.status(status): anything but ACTIVE (rerouting, inactive) clears the two keys of StockLanes
     if 'SlanesNext;->status' not in s:
         s = replace_once(
             s,
@@ -870,7 +783,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             '    invoke-static {p1}, Lcom/jmk/hud/SlanesNext;->status(I)V\n',
             'GPM onStatus SlanesNext.status',
         )
-    #    (GitHub #74) AaNavLive: opt-in mNavLive promotion when AA connects mid-navigation (default OFF: persist.gen5w.hud.aanav.on)
     if 'AaNavLive;->onStatus' not in s:
         s = replace_once(
             s,
@@ -897,7 +809,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             '    invoke-direct {p0, p1, p2, p3}, Lcom/google/android/projection/sink/navigation/GpmNaviTBTManager;->setDistanceValue(III)V\n',
             'GPM onNextTurnDistance AaNavLive.onDist (#74)',
         )
-    #    (HUD 0.8.0 6y.4) releaseGuidance entry, right after aaend.py's AaEnd.release: SlanesNext.release() clears the two keys
     if 'SlanesNext;->release' not in s:
         s = replace_once(
             s,
@@ -906,7 +817,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             '    invoke-static {}, Lcom/jmk/hud/SlanesNext;->release()V\n',
             'GPM releaseGuidance SlanesNext.release',
         )
-    #    (HUD 0.8.0 6y.4) updateTBTInfo, right after LeafiaGuide.aaTbt (the hint's bt = mDisplayType): SlanesNext.cur(this), the turn now (mEvent, mTurnSide, mDisplayType)
     if 'SlanesNext;->cur' not in s:
         s = replace_once(
             s,
@@ -916,9 +826,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             'GPM updateTBTInfo SlanesNext.cur',
         )
 
-    # 6a2. (0.8.5) updateTBTInfo: Leafia's hint (aaTbt) and SlanesNext.cur after LeafiaTurn.standard, where rule C has decided, and only when Out.aaKeep says the update is shown:
-    #      an update that rule C drops, or a turn that waits for its distance, is not told to the other processes either. v0 v1 v4 v7 still hold the frame's values there, v5 is standard's
-    #      result (not touched), v6 is set again right after by Out.aaGo.
     if 'Out;->aaKeep' not in s:
         s = replace_once(
             s,
@@ -938,8 +845,7 @@ def wire_gpm(smali_dir, new_smali_dir):
             '    :cond_jmk_keep\n',
             'GPM updateTBTInfo Out.aaKeep',
         )
-    # 6a3. (0.8.5) the same frame, right before BarOut.aa: the error and the bar of a turn that has no distance (the stock's own values for "no distance"); its distance itself (aaDist, v4) is
-    #      taken in 6a2, before Leafia's hint is written from it: never the metres of the turn before
+    # AGPL-3.0 (see LICENSE and NOTICE.md).
     if 'Out;->aaDistErr(I)I' not in s:
         s = replace_once(
             s,
@@ -952,7 +858,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             'GPM updateTBTInfo Out.aaDistErr / aaDistBar',
         )
 
-    # 6b. setTurnDisplayType(II)V: hook TurnsOut.aaFar so AA_MERGE (ev=10) LEFT/RIGHT updates far/HUD icon (matching aaNear)
     m_st = '.method private setTurnDisplayType(II)V'
     st_i = s.find(m_st)
     if st_i >= 0:
@@ -971,8 +876,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             )
             s = s[:st_i] + st_body2 + s[st_e:]
 
-    # 7. (HUD 0.7.1) the third picture of the HUD list frame (opt-in hud_slot3; HudList.frame gives the frame back as it is when the switch is off)
-    #    sendClusterAhead: where the stock sets mHudNext from ahead entry 0, HudList.aa3 gets the picture of ahead entry 1 (0 when the phone gave none)
     if 'HudList;->aa3' not in s:
         s = replace_once(
             s,
@@ -998,7 +901,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             '    :cond_113\n',
             'GPM sendClusterAhead HudList.aa3',
         )
-    #    sendHudList: the frame passes HudList.frame right before HudF2Nul.padFrame
     if 'HudList;->frame' not in s:
         s = replace_once(
             s,
@@ -1011,8 +913,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             'GPM sendHudList HudList.frame',
         )
 
-    # 8. (HUD 0.7.1) the next maneuver's distance as point 2 of the HUD distance frame 0x2C (opt-in hud_dist2; d2u / d2f / d2i give 0 0 0, the frame as it is, when off)
-    #    sendClusterAhead: ahead entry 0's metres (the entry mHudNext comes from) -> HudList.aaNext, next to HudList.aa3
     if 'HudList;->aaNext' not in s:
         s = replace_once(
             s,
@@ -1026,8 +926,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             '    invoke-static {v2}, Lcom/jmk/hud/HudList;->aaNext(I)V\n',
             'GPM sendClusterAhead HudList.aaNext',
         )
-    #    (HUD 0.8.0 6y.4) right after it: SlanesNext.ahead(this) reads ahead entry 0 (mAheadEv / mAheadSide / mAheadMeters [0]) by name and writes it
-    #    for StockLanes in the Navi pack (nothing unless persist.gen5w.hud.slanes.rec is 1). Registers untouched.
     if 'SlanesNext;->ahead' not in s:
         s = replace_once(
             s,
@@ -1036,8 +934,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             '    invoke-static {p0}, Lcom/jmk/hud/SlanesNext;->ahead(Ljava/lang/Object;)V\n',
             'GPM sendClusterAhead SlanesNext.ahead',
         )
-    #    and where the stock tests ahead entry 0 (v2 = its ok flag, right after :cond_104): SlanesNext.list(ok0); no entry 0 = no next turn: our next value is cleared,
-    #    nothing written, so a next turn of an earlier list is never taken for this one
     if 'SlanesNext;->list' not in s:
         s = replace_once(
             s,
@@ -1052,8 +948,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             '    if-eqz v2, :cond_137\n',
             'GPM sendClusterAhead SlanesNext.list',
         )
-    #    the two other ways a list has no next turn: sendClusterAhead's early return when no entry is ok (v2 = the count of ok
-    #    entries) and onAheadEnd with a count of 0 or less (it never calls sendClusterAhead): SlanesNext.list(count) clears our next value there too. Registers untouched.
     if s.count('SlanesNext;->list(I)V') < 3 and 'SlanesNext;->list(I)V\n\n    if-nez v2, :cond_19' not in s:
         s = replace_once(
             s,
@@ -1078,7 +972,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             '    if-lez p1, :cond_9\n',
             'GPM onAheadEnd SlanesNext.list',
         )
-    #    sendHudDist: point 2 (v4 v5 v6, the stock 0 0 0) from HudList for point 1's unit v1
     if 'HudList;->d2u' not in s:
         s = replace_once(
             s,
@@ -1097,9 +990,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             'GPM sendHudDist HudList.d2u',
         )
 
-    # 9. (HUD 0.7.1) the 0xF2 keepalive without a phone update (opt-in hud_f2ka): onUnitTick, the stock cluster handler's message 8 (every 250 ms while mTripMeters >= 0;
-    #    the thread of updateTBTInfo / sendHudList) asks HudList.kaTick(mHudType); a frame back (switch on, a frame shown, 2500 ms since it went out) goes through
-    #    HudF2Nul.padFrame to the manager's own mClusterService, then HudList.kaSent. A throw is caught here; the tick goes on as the stock one (scheduleUnitTick).
     if 'HudList;->kaTick' not in s:
         s = replace_once(
             s,
@@ -1137,11 +1027,6 @@ def wire_gpm(smali_dir, new_smali_dir):
             'GPM onUnitTick HudList.kaTick',
         )
 
-    # 10. (HUD 0.7.1, opt-in hud_aape14) the CarPlay PE14 junction picture rule on Android Auto (PROCESS-FLOWS 6v item 17). Three calls, all static, no stock line changed:
-    #     a. sendLanes, right before its updateLaneInfo (the frame that goes out, after LeafiaLane.aa / aaGate): TurnsOut.aaLanes(frame) keeps its lanes (switch off: none);
-    #     b. updateTBTInfo, after AaStopCleanup.onGuidanceActive (the turn frame went out): TurnsOut.aaJunction(cluster) -> CpJunction.evaluate -> updateCluDataNew_14;
-    #     c. clearHudExtras (sendHudBlank's clear), after its blank 0xF1: TurnsOut.aaJunctionClear(cluster) clears our picture if one is shown.
-    #     Each expects its anchor once inside its method; skipped when the call is already there.
     if 'TurnsOut;->aaLanes([B)V' not in s:
         a, e = pg_body(s, '.method private sendLanes(Ljava/lang/String;)V')
         body = replace_once(
@@ -1163,7 +1048,7 @@ def wire_gpm(smali_dir, new_smali_dir):
         )
         s = s[:a] + body + s[e:]
     if 'TurnsOut;->aaJunctionClear(Ljava/lang/Object;)V' not in s:
-        a, e = pg_body(s, '.method private clearHudExtras()V')   # the body ends at its last return-void (pg_body stops before '\n.end method')
+        a, e = pg_body(s, '.method private clearHudExtras()V')
         body = replace_once(
             s[a:e],
             '    invoke-virtual {v0, v1}, Lcom/hkmc/cluster/NavigationCluster;->updateLaneInfo([B)V\n\n'
@@ -1177,7 +1062,6 @@ def wire_gpm(smali_dir, new_smali_dir):
 
     f.write_text(s, encoding='utf-8')
 
-    # 7. LeafiaNavBridge.turnPassed -> Out.aaTurnMatches; LeafiaNavBridge.invalidate -> Out.aaStepClear
     bf = Path(smali_dir) / 'com/leafia/kr/LeafiaNavBridge.smali'
     if bf.is_file():
         bs = bf.read_text(encoding='utf-8')
@@ -1212,11 +1096,9 @@ def wire_gpm(smali_dir, new_smali_dir):
         if changed_b:
             bf.write_text(bs, encoding='utf-8')
 
-    # 8. LeafiaTurn.decide & LeafiaTurn.in: currentMain priority pass AFTER disarm guards (splitOn/noflip/starve)
     tf = Path(smali_dir) / 'com/leafia/kr/LeafiaTurn.smali'
     if tf.is_file():
         ts = tf.read_text(encoding='utf-8')
-        # Relocate any early aaIsCurrentMainSig block before splitOn() so splitOn/noflip/starve disarm checks always run first
         early_pat = re.compile(
             r'    invoke-static \{p1\}, Lcom/jmk/hud/Out;->aaIsCurrentMainSig\(I\)Z\n\n'
             r'    move-result v0\n\n'
@@ -1268,27 +1150,27 @@ def wire_gpm(smali_dir, new_smali_dir):
                 ts = ts[:in_i] + in_body2 + ts[in_e:]
         tf.write_text(ts, encoding='utf-8')
 
-    wire_phone_gate_gpm(smali_dir)   # 0.7.1: the HUD switch (6w)
+    wire_phone_gate_gpm(smali_dir)
 
 
 def wire_dipo(smali_dir, new_smali_dir):
     copied = copy_smali_classes(new_smali_dir, smali_dir, (
         'CpTurn', 'CpJunction', 'CpNavBridge', 'HudF2Nul', 'MainOwner',
         'Out', 'Turns', 'Near', 'CpDist', 'RawLanes', 'Evt', 'Release',
-        'TurnsOut', 'Word', 'Facility',   # h44 (HUD 0.7.1): as wire_gpm
-        'LaneStale',   # 0.7.1 late: as wire_gpm
-        'Resub',   # h44: the route guidance trace (log only; RawLanes and Evt call it)
-        'HudList',   # h44 (HUD 0.7.1): as wire_gpm
-        'PhoneGate', 'TbtClear',          # 0.7.1: the HUD switch (6w)
-        'CpFields',   # h44: LeafiaCpStandard.field through the stock accessors (opt-in hud_v040facts; the V040 DiPO's renamed fields)
-        'Trig',       # 0.8.5 (audit D-08): as wire_gpm
-        'Alive', 'Bar', 'BarOut',   # hud_ev (6z.6): as wire_gpm
-        'TextLog',    # 0.8.5: as wire_gpm
-        'TurnWait', 'FrameWait',   # 0.8.5: as wire_gpm
-        'Lanes', 'StockLanes', 'StockHold', 'StockLaneDist', 'LaneEngineV2', 'CpShadow',  # 0.8.3: Path A CarPlay shadow + DiPO->Navi IPC; next batch: StockHold/StockLaneDist because StockLanes names them (never used here)
-        'EffectCheck',   # porter redesign 4.9: report-only guidance effect telemetry (hud_effcheck)
-        'CpSplitW', 'CpScale',   # 1.0.4 (6z.10, 6z.12): CarPlay split 1280 width fix + CarPlay smaller scaling
-        'FirstPlay',             # 1.0.4 (6z.13): 처음 연결 시 음악 재생 끄기
+        'TurnsOut', 'Word', 'Facility',
+        'LaneStale',
+        'Resub',
+        'HudList',
+        'PhoneGate', 'TbtClear',
+        'CpFields',
+        'Trig',
+        'Alive', 'Bar', 'BarOut',
+        'TextLog',
+        'TurnWait', 'FrameWait',
+        'Lanes', 'StockLanes', 'StockHold', 'StockLaneDist', 'LaneEngineV2', 'CpShadow',
+        'EffectCheck',
+        'CpSplitW', 'CpScale',
+        'FirstPlay',
     ))
     if os.environ.get('JMK_NO_FIRST_PLAY') == '1':
         copied = [c for c in copied if not c.startswith('FirstPlay')]
@@ -1297,7 +1179,6 @@ def wire_dipo(smali_dir, new_smali_dir):
     print(f'  DiPO copied smali: {copied}')
     copy_link_classes(new_smali_dir, smali_dir)
 
-    # 1. LeafiaCpStandard.smali: hook cpNear after nativeTurn (before TurnsOut.cpNear)
     lf = Path(smali_dir) / 'com/leafia/kr/LeafiaCpStandard.smali'
     ls = lf.read_text(encoding='utf-8')
     if 'CpNavBridge;->cpNear' not in ls:
@@ -1332,7 +1213,6 @@ def wire_dipo(smali_dir, new_smali_dir):
             'LeafiaCpStandard.format cpNear',
         )
         lf.write_text(ls, encoding='utf-8')
-    # 1b. (h44, HUD 0.7.1 #8) LeafiaCpStandard.format, last step: the finished near frame through TurnsOut.cpNearOut (opt-in hud_ring8*; off: the same array back)
     ls = lf.read_text(encoding='utf-8')
     if 'TurnsOut;->cpNearOut' not in ls:
         ls = replace_once(
@@ -1347,7 +1227,6 @@ def wire_dipo(smali_dir, new_smali_dir):
         )
         lf.write_text(ls, encoding='utf-8')
 
-    # 1c. (h44, HUD 0.7.1) LeafiaCpStandard.field: the stock names through CpFields first (opt-in hud_v040facts; null -> its own reflection as before)
     ls = lf.read_text(encoding='utf-8')
     if 'CpFields;->get' not in ls:
         ls = replace_once(
@@ -1375,11 +1254,9 @@ def wire_dipo(smali_dir, new_smali_dir):
         )
         lf.write_text(ls, encoding='utf-8')
 
-    # 2. e/u.smali
     uf = Path(smali_dir) / 'com/daudio/app/dipo/e/u.smali'
     us = uf.read_text(encoding='utf-8')
 
-    # 2a. CpTurn.projection
     if 'CpNavBridge;->cpProjection' not in us:
         us = replace_once(
             us,
@@ -1394,7 +1271,6 @@ def wire_dipo(smali_dir, new_smali_dir):
             'DiPO e/u cpProjection',
         )
 
-    # 2b. onTbtSent + onAfterSendAhead
     if 'CpNavBridge;->onTbtSent' not in us:
         us = replace_once(
             us,
@@ -1417,7 +1293,6 @@ def wire_dipo(smali_dir, new_smali_dir):
             'DiPO e/u onAfterSendAhead',
         )
 
-    # 2c. applyLanes: cache lanes for CpJunction
     if 'CpNavBridge;->onLanesDecoded' not in us:
         us = replace_once(
             us,
@@ -1435,7 +1310,6 @@ def wire_dipo(smali_dir, new_smali_dir):
             'DiPO e/u applyLanes',
         )
 
-    # 2d/2e/2g. MainOwner.canClear(2) guards in clearHudExtras, jmkRelease, sendHudBlank
     if 'MainOwner;->canClear(I)Z' not in us:
         us = replace_once(
             us,
@@ -1510,7 +1384,6 @@ def wire_dipo(smali_dir, new_smali_dir):
             'DiPO e/u clearHudExtras clearJunction',
         )
 
-    # 2f. sendHud: HudF2Nul.padFrame
     if 'HudF2Nul;->padFrame' not in us:
         us = replace_once(
             us,
@@ -1522,7 +1395,6 @@ def wire_dipo(smali_dir, new_smali_dir):
             '    invoke-virtual {v4, v7}, Lcom/hkmc/cluster/NavigationCluster;->updateTPTurnListNew([B)V',
             'DiPO e/u sendHud HudF2Nul',
         )
-    # 2h. Direct bytecode accessor jmkAm (porter-remappable on V040 where Am -> Ap)
     if '.method public static jmkAm(' not in us:
         us = us.rstrip() + (
             '\n\n.method public static jmkAm(Lcom/daudio/app/dipo/e/u;)Ljava/util/LinkedHashMap;\n'
@@ -1531,9 +1403,6 @@ def wire_dipo(smali_dir, new_smali_dir):
             '    return-object v0\n'
             '.end method\n'
         )
-    # 2i. (HUD 0.7.1) the third picture of the HUD list frame (opt-in hud_slot3; HudList.frame gives the frame back as it is when the switch is off)
-    #     sendHud: HudList.cp3Begin first; inside the stock next-picture block (list[1] with DistanceBetweenManeuver > 0), list[2] by the same rule -> HudList.cp3;
-    #     HudList.frame right before HudF2Nul.padFrame
     if 'HudList;->cp3Begin' not in us:
         us = replace_once(
             us,
@@ -1594,9 +1463,6 @@ def wire_dipo(smali_dir, new_smali_dir):
             '    invoke-static {v7}, Lcom/jmk/hud/HudF2Nul;->padFrame([B)[B\n',
             'DiPO e/u sendHud HudList.frame',
         )
-    # 2j. (HUD 0.7.1) the next maneuver's distance as point 2 of the 0x2C frame (opt-in hud_dist2; as wire_gpm step 8):
-    #     sendHud: in the stock next block, list[1]'s DistanceBetweenManeuver (v5, > 0) -> HudList.cpNext (cp3Begin clears it each update);
-    #     sendHudDist: point 2 (v4 v5 v6, the stock 0 0 0) from HudList for point 1's unit v1
     if 'HudList;->cpNext' not in us:
         us = replace_once(
             us,
@@ -1633,7 +1499,6 @@ def wire_dipo(smali_dir, new_smali_dir):
         )
     uf.write_text(us, encoding='utf-8')
 
-    # 3. e/c.smali: ad() -> CpNavBridge.onRouteReset() + direct jmkAr accessor (jmkBd already exists)
     cf = Path(smali_dir) / 'com/daudio/app/dipo/e/c.smali'
     cs = cf.read_text(encoding='utf-8')
     if 'CpNavBridge;->onRouteReset' not in cs:
@@ -1652,7 +1517,6 @@ def wire_dipo(smali_dir, new_smali_dir):
             '    return v0\n'
             '.end method\n'
         )
-    # 3c. (h44, HUD 0.7.1) direct accessor jmkBa (the route distance LeafiaCpStandard compares, its "ba"; porter-remappable on V040: ba -> bb)
     if '.method public static jmkBa(' not in cs:
         cs = cs.rstrip() + (
             '\n\n.method public static jmkBa(Lcom/daudio/app/dipo/e/c;)I\n'
@@ -1663,7 +1527,6 @@ def wire_dipo(smali_dir, new_smali_dir):
         )
     cf.write_text(cs, encoding='utf-8')
 
-    # 3b. e/v.smali: direct bytecode accessor jmkFields -> int[]{DM, DR, DS, DU, DV} (porter-remappable on V040)
     vf = Path(smali_dir) / 'com/daudio/app/dipo/e/v.smali'
     vs = vf.read_text(encoding='utf-8')
     if '.method public static jmkFields(' not in vs:
@@ -1690,8 +1553,6 @@ def wire_dipo(smali_dir, new_smali_dir):
             '    return-object v0\n'
             '.end method\n'
         )
-    # 3c. (h44, HUD 0.7.1 hud_side) e/v.smali: direct bytecode accessor jmkAngles -> the JunctionElementAngle items DT (int[], null when none; porter-remappable as jmkFields).
-    #     Read only by CpNavBridge.sideAngles with persist.gen5w.hud.side.on set; no stock method changes.
     if '.method public static jmkAngles(' not in vs:
         vs = vs.rstrip() + (
             '\n\n.method public static jmkAngles(Lcom/daudio/app/dipo/e/v;)[I\n'
@@ -1702,7 +1563,6 @@ def wire_dipo(smali_dir, new_smali_dir):
         )
     vf.write_text(vs, encoding='utf-8')
 
-    # 4. e/m.smali: onSessionFinalized -> CpNavBridge.onSessionEnd()
     mf = Path(smali_dir) / 'com/daudio/app/dipo/e/m.smali'
     if mf.is_file():
         ms = mf.read_text(encoding='utf-8')
@@ -1722,7 +1582,6 @@ def wire_dipo(smali_dir, new_smali_dir):
                 )
                 mf.write_text(ms[:idx] + body2 + ms[end:], encoding='utf-8')
 
-    # 5. com/ev6/cpwl/Bridge.smali: make sCp public so e/b.jmkReleaseMainAudio() avoids KitKat 0xed IllegalAccessError
     bf = Path(smali_dir) / 'com/ev6/cpwl/Bridge.smali'
     if bf.is_file():
         bs = bf.read_text(encoding='utf-8')
@@ -1735,15 +1594,13 @@ def wire_dipo(smali_dir, new_smali_dir):
             )
             bf.write_text(bs, encoding='utf-8')
 
-    wire_phone_gate_dipo(smali_dir, tbt=False)   # 0.7.1: the HUD switch (6w)
-    wire_cp_split_w(smali_dir)                   # next batch (6z.9): wireless CarPlay split-screen 1280 width fix
-    wire_cp_scale(smali_dir)                     # 1.0.4 (6z.12): CarPlay smaller scaling lifecycle + live split sync
-    wire_first_play_dipo(smali_dir)              # 1.0.4 (2026-12-29): CarPlay initial-connect auto-play suppression
+    wire_phone_gate_dipo(smali_dir, tbt=False)
+    wire_cp_split_w(smali_dir)
+    wire_cp_scale(smali_dir)
+    wire_first_play_dipo(smali_dir)
 
 
 def wire_cp_scale(smali_dir):
-    # 1. com/daudio/app/dipo/e/a/i.smali mU()/mV(): sync live split-screen boolean and DisplayMetrics w/h
-    #    into CpScale.syncSplit(ZII) without touching e/a/i.nb() (mX/mY/mZ/na stay 100% stock -> req #3).
     imf = Path(smali_dir) / 'com/daudio/app/dipo/e/a/i.smali'
     ims = imf.read_text(encoding='utf-8')
     if 'CpScale;->syncSplit' not in ims:
@@ -1756,7 +1613,6 @@ def wire_cp_scale(smali_dir):
             raise SystemExit(f'{imf}: expected 1 CarPlay split-width method for CpScale, found {len(hits)}')
         mm = hits[0]
         body = mm.group(0)
-        # Resolve DipoService singleton & split-screen boolean getter dynamically (works across V036/V039/V040)
         m_ss = re.search(
             r'invoke-static \{\}, Lcom/daudio/app/dipo/service/DipoService;->(\w+)\(\)Lcom/daudio/app/dipo/service/DipoService;\n\n'
             r'    move-result-object v0\n\n'
@@ -1782,7 +1638,6 @@ def wire_cp_scale(smali_dir):
             '    invoke-static {v3, v2, v0}, Lcom/jmk/hud/CpScale;->syncSplit(ZII)V\n\n'
             '    iget-object v0, p0, Lcom/daudio/app/dipo/e/a/i;->E:Lcom/daudio/app/dipo/i/e;\n\n'
         )
-        # Note: inject right BEFORE isSupportWirelessCarPlay() using existing v0/v2/v3 (reloading v0 right after)
         body2 = replace_once(
             body, pat,
             inject + pat,
@@ -1790,7 +1645,6 @@ def wire_cp_scale(smali_dir):
         )
         imf.write_text(ims[:mm.start()] + body2 + ims[mm.end():], encoding='utf-8')
 
-    # 2. com/daudio/app/dipo/e/m.smali: zero-register static hooks on CarPlay session lifecycle callbacks
     mf = Path(smali_dir) / 'com/daudio/app/dipo/e/m.smali'
     if mf.is_file():
         ms = mf.read_text(encoding='utf-8')
@@ -1819,13 +1673,9 @@ def wire_cp_scale(smali_dir):
 
 
 def wire_cp_split_w(smali_dir):
-    # com/daudio/app/dipo/e/a/i.smali mU() (V036: mV()): let CarPlay on carplay_wireless-enabled units fall through
-    # to the stock fy() && 1920 -> 1280 check ONLY when split physical mm != full physical mm (mX() != mY()) and
-    # kill-switch persist.gen5w.hud.cpsw.off != 1 (CpSplitW.wirelessSkip). Fails loud if pattern is missing in pack build.
     imf = Path(smali_dir) / 'com/daudio/app/dipo/e/a/i.smali'
     ims = imf.read_text(encoding='utf-8')
     if 'CpSplitW;->wirelessSkip' not in ims:
-        # Resolve exact active-mm (mX) and full-mm (mY) getters from stock nc() log anchors (works across V036/V039/V040)
         m_full = re.search(
             r'const-string v\d+, "getLCDPhysicalSize\(\) SS On : physical_width_ssoff : "\n.*?'
             r'invoke-virtual \{p0\}, Lcom/daudio/app/dipo/e/a/i;->(\w+)\(\)I',
@@ -1837,7 +1687,6 @@ def wire_cp_split_w(smali_dir):
         if not m_full or not m_cur:
             raise SystemExit(f'{imf}: missing physical_width getters (full={bool(m_full)}, cur={bool(m_cur)})')
         full_m, cur_m = m_full.group(1), m_cur.group(1)
-        # Find the width method (mU in V039/V040, mV in V036) by stock body anchor rather than hardcoded name
         hits = []
         for mm in re.finditer(r'\.method public final (\w+)\(\)I\n.*?\n\.end method', ims, re.S):
             mb = mm.group(0)
@@ -1867,7 +1716,6 @@ def wire_cp_split_w(smali_dir):
 
 
 def wire_star_popup(smali_dir):
-    """1.0.4 (2026-12-29, Issue #82): skip PhoneProjection GLOBAL_POPUP on ★ key when AA or CarPlay is already active."""
     pat_strip = re.compile(
         r'\n*    iget-object v0, p0, Lcom/daudio/app/phoneprojection/wireless/service/\w+;->\w+:Lcom/daudio/app/phoneprojection/wireless/service/WirelessPhoneProjectionService;\n\n'
         r'    invoke-static \{v0\}, Lcom/jmk/hud/StarPopup;->skip\(Landroid/content/Context;\)Z\n\n'
@@ -1897,7 +1745,6 @@ def wire_star_popup(smali_dir):
     s = jf.read_text(encoding='utf-8')
     if 'Lcom/jmk/hud/StarPopup;->skip(Landroid/content/Context;)Z' in s:
         return
-    # Anchor right before `new-instance v0, Landroid/content/Intent;` + `const-string v3, "com.daudio.app.PhoneProjection.Wireless.GLOBAL_POPUP"`
     pat_gp = (
         r'(    if-ne p1, v1, (:cond_\w+)\n\n)'
         r'(    new-instance v0, Landroid/content/Intent;\n\n'
@@ -1933,7 +1780,7 @@ def wire_pp(smali_dir, new_smali_dir):
 
 
 def wire_dipo_tbt(smali_dir, new_smali_dir):
-    copied = copy_smali_classes(new_smali_dir, smali_dir, ('Evt', 'PhoneGate', 'TbtClear', 'TextLog', 'Alive', 'CpSplitW', 'CpScale', 'FirstPlay'))   # 0.7.1: PhoneGate / TbtClear for the HUD switch (6w); 1.0.4: CpSplitW (6z.10), CpScale (6z.12), FirstPlay (6z.13)
+    copied = copy_smali_classes(new_smali_dir, smali_dir, ('Evt', 'PhoneGate', 'TbtClear', 'TextLog', 'Alive', 'CpSplitW', 'CpScale', 'FirstPlay'))
     if os.environ.get('JMK_NO_FIRST_PLAY') == '1':
         copied = [c for c in copied if not c.startswith('FirstPlay')]
         for p in list((Path(smali_dir) / 'com/jmk/hud').glob('FirstPlay*.smali')):
@@ -1951,7 +1798,6 @@ def repack_one(pack_name, app_name, wire_fn, new_smali_dir):
     pack_dir = PACKS / pack_name
     with tempfile.TemporaryDirectory(prefix=f'h41-{pack_name}-') as td:
         td = Path(td)
-        # 1. Run porter device on stock NEEV to obtain current pack's patched dex
         dz = td / 'base.dz'
         rep = td / 'base.json'
         r = c.porter('device', str(pack_dir), app_name, c.ODEX[app_name], c.stock_apk(app_name), str(dz), str(rep), c.FW)
@@ -1960,7 +1806,6 @@ def repack_one(pack_name, app_name, wire_fn, new_smali_dir):
         base_dex = td / 'base.dex'
         ndz_to_dex(dz, base_dex)
 
-        # 2. Disassemble, wire hooks, linkcheck, reassemble
         patched_smali = td / 'patched'
         subprocess.check_call(['java', '-jar', str(BAKSMALI_JAR), 'd', '-a', '19', str(base_dex), '-o', str(patched_smali)])
         wire_fn(patched_smali, new_smali_dir)
@@ -1969,7 +1814,6 @@ def repack_one(pack_name, app_name, wire_fn, new_smali_dir):
         out_dex = td / 'wired.dex'
         subprocess.check_call(['java', '-jar', str(SMALI_JAR), 'a', '-a', '19', '-j', '1', str(patched_smali), '-o', str(out_dex)])
 
-        # 3. Run pure-Python KitKat Dalvik AccessCheck (--fw-all); default to c.FW so it is never silently skipped
         fw_dir = os.environ.get('JMK_FW_DIR') or c.FW
         if not fw_dir or not os.path.isdir(fw_dir):
             raise SystemExit(f'{pack_name}: framework dir not found for dex_access_check: {fw_dir}')
@@ -1981,7 +1825,6 @@ def repack_one(pack_name, app_name, wire_fn, new_smali_dir):
         if r_dc.returncode != 0:
             raise SystemExit(f'{pack_name} dex_access_check failed:\n{r_dc.stdout}\n{r_dc.stderr}')
 
-        # 4. Prepare porter pack --fp inputs using exact pack.py layout (ref/stock/<App>_smali + ref/patched/<App>_smali)
         univ = td / 'univ'
         stock_dir = univ / 'ref/stock' / f'{app_name}_smali'
         patched_dir = univ / 'ref/patched' / f'{app_name}_smali'
@@ -1990,7 +1833,6 @@ def repack_one(pack_name, app_name, wire_fn, new_smali_dir):
         r_d1 = c.porter('deodex', c.ODEX[app_name], str(stock_dir), c.FW)
         if r_d1.returncode != 0:
             raise SystemExit(f'{pack_name} stock deodex failed:\n{r_d1.stdout}\n{r_d1.stderr}')
-        # Patched is raw dex: disassemble with baksmali into ref/patched/<App>_smali
         subprocess.check_call(['java', '-jar', str(BAKSMALI_JAR), 'd', '-a', '19', str(out_dex), '-o', str(patched_dir)])
 
         apkd = td / 'apks'
@@ -2004,7 +1846,6 @@ def repack_one(pack_name, app_name, wire_fn, new_smali_dir):
         if (new_pack / 'overrides').is_dir() and any((new_pack / 'overrides').rglob('*')):
             raise SystemExit(f'{pack_name}: overrides/ not empty!')
 
-        # 5. Update jmk.meta, ours.txt, and count jmk/<app>.ctx written by porter pack
         delta_path = new_pack / 'delta' / f'{app_name}.delta'
         delta_lines = delta_path.read_text(encoding='utf-8').splitlines()
         ours = sorted(l.split()[1] for l in delta_lines if l.startswith('N '))
@@ -2018,7 +1859,6 @@ def repack_one(pack_name, app_name, wire_fn, new_smali_dir):
         ctx_n = len({ ' '.join(l.split()[:2]) for l in ctx_path.read_text(encoding='utf-8').splitlines() if l.strip() }) if ctx_path.is_file() else 0
         print(f'  pack built: new_classes={len(ours)}, ctx_methods={ctx_n}')
 
-        # Preserve jmk.meta format
         old_meta = (pack_dir / 'jmk.meta').read_text(encoding='utf-8').splitlines()
         new_meta = []
         for l in old_meta:
@@ -2030,10 +1870,8 @@ def repack_one(pack_name, app_name, wire_fn, new_smali_dir):
                 new_meta.append(l)
         (new_pack / 'jmk.meta').write_text('\n'.join(new_meta) + '\n', encoding='utf-8')
 
-        # Validate pack rules
         pack_mod.check_delta(pack_name, app_name, str(new_pack))
 
-        # Verify porter device on NEEV stock + V040 stock!
         test_dz = td / 'verify.dz'
         test_rep = td / 'verify.json'
         r_ver = c.porter('device', str(new_pack), app_name, c.ODEX[app_name], c.stock_apk(app_name), str(test_dz), str(test_rep), c.FW)
@@ -2041,7 +1879,6 @@ def repack_one(pack_name, app_name, wire_fn, new_smali_dir):
         if r_ver.returncode != 0 or 'conflicts 0 refs_differ 0' not in r_ver.stdout:
             raise SystemExit(f'{pack_name} NEEV verify failed:\n{r_ver.stdout}\n{r_ver.stderr}')
 
-        # Copy updated pack files into repo pack_dir (keep existing fp zip if entries equal)
         for rel in [f'fp/{app_name}.zip', f'fp/{app_name}.ids', f'delta/{app_name}.delta',
                     f'ref/{app_name}.res', 'jmk.meta', 'ours.txt', f'jmk/{app_name}.ctx']:
             dst = pack_dir / rel
@@ -2072,8 +1909,6 @@ def update_index():
 
 
 def sync_hook_modules():
-    # the pack deltas changed: regenerate their hook modules (tools/jmk-autoplay-hud/porter/modules, PROCESS-FLOWS 6t "Hook modules"),
-    # then hud-flow-checks.sh / hook_modules.py check say whether each droppable module still drops alone
     subprocess.check_call(['python3', '-I', str(ROOT / 'tools/jmk-autoplay-hud/porter/hook_modules.py'), 'sync', '--all'])
 
 
@@ -2111,7 +1946,7 @@ def main():
             HUD / 'src/tbt/turns/com/jmk/hud/CpTurn.java',
             HUD / 'src/tbt/turns/com/jmk/hud/CpJunction.java',
             HUD / 'src/tbt/turns/com/jmk/hud/CpNavBridge.java',
-            HUD / 'src/tbt/bar/com/jmk/hud/PhoneGate.java',   # 0.7.1: the HUD switch (6w)
+            HUD / 'src/tbt/bar/com/jmk/hud/PhoneGate.java',
             HUD / 'src/tbt/com/jmk/hud/TbtClear.java',
             HUD / 'src/tbt/turns/com/jmk/hud/CpFields.java',
             HUD / 'src/tbt/com/jmk/hud/Lanes.java',

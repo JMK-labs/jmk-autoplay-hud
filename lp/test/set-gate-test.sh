@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# lp/set_gate.py --hud-zip <zip> --ap-zip <zip> [--release]: the HUD's patch set must be frozen (the frozen-tables folder) and listed in bin/hud-sets.txt of the AutoPlay zip that is signed with it,
-# whose NEMESIS.data says id=jmk-autoplay and the floor version of the HUD's depends. Both zips are named by the caller; the zips here are made on the spot.
 here="$(cd "$(dirname "$0")" && pwd)"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/jmk-sg-test.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
@@ -11,7 +9,7 @@ check() { local n=$1; shift; if "$@"; then ok "$n"; else fail "$n"; fi; }
 GATE="$here/../set_gate.py"
 PV=pri""vate; M=$WORK/main; mkdir -p "$M/$PV/hud-sets"; echo x > "$M/$PV/hud-sets/h24.txt"
 
-mkzip() {   # mkzip <zip> <name=content>...   ('-' content: the entry is left out)
+mkzip() {
     python3 - "$@" <<'PY'
 import sys, zipfile
 z = zipfile.ZipFile(sys.argv[1], 'w')
@@ -21,10 +19,10 @@ for kv in sys.argv[2:]:
 z.close()
 PY
 }
-hud() {   # hud <zip> <set> <floor> <version>
+hud() {
     mkzip "$1" "tools/p/set=$2\\n" "NEMESIS.data=id=jmk-autoplay-hud\\npackage-version=$4\\ndepends=\"jmk-autoplay@>=$3,usb-handler@>=1.17.1\"\\n"
 }
-ap() {   # ap <zip> <version> <hud-sets text or ->  [id]
+ap() {
     mkzip "$1" "NEMESIS.data=id=${4:-jmk-autoplay}\\npackage-version=$2\\n" "bin/hud-sets.txt=$3"
 }
 run() { OUT=$(JMK_MAIN_TREE=$M python3 "$GATE" "$@" 2>&1); RC=$?; }
@@ -56,12 +54,11 @@ OUT=$(JMK_AP_FLOOR_ZIP=/x JMK_MAIN_TREE=$M python3 "$GATE" --hud-zip "$WORK/hud.
 check "--release with JMK_AP_FLOOR_ZIP set: refused (the override is for tests)" test $RC = 1
 ap "$WORK/ap7.zip" 0.6.18 'h24\nh19'
 run --hud-zip "$WORK/hud.zip" --ap-zip "$WORK/ap7.zip"; check "no newline at the end of the list: read" test $RC = 0
-# release.sh with an AutoPlay zip that fails the gate: the zip it built is taken away again (nothing unjudged stays in dist/release); no --ap-zip: nothing is built at all
 REL="$here/../../release.sh"
 ap "$WORK/ap-bad.zip" 0.6.18 'h19\nh18\n'
 before=$(ls "$here/../../dist/release" 2>/dev/null | wc -l)
 (cd "$here/../../dist/release" 2>/dev/null && shasum -a 256 * 2>/dev/null) > "$WORK/rel.sums"
-OUT=$(JMK_LP_VERSION=9.9.9 JMK_MAIN_TREE=$M bash "$REL" --ap-zip "$WORK/ap-bad.zip" 2>&1); RC=$?   # a release version of its own: a test build of the tree (four numbers) is refused by the builder before the gate this case is about
+OUT=$(JMK_LP_VERSION=9.9.9 JMK_MAIN_TREE=$M bash "$REL" --ap-zip "$WORK/ap-bad.zip" 2>&1); RC=$?
 check "release.sh: a gate that fails stops the release (exit 1)" test $RC = 1
 check "  it says the staged zip was removed and dist/release untouched" has "dist/release untouched"
 check "  dist/release holds the same files as before (nothing new, nothing taken away)" test "$(ls "$here/../../dist/release" 2>/dev/null | wc -l)" = "$before"

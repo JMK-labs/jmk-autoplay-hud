@@ -1,6 +1,6 @@
 package com.leafia.kr;
 
-/** A LeafiaLane whose cpLane gives null (the hook must not trip over it): shadows the real class when it comes first on the class path. */
+
 public class LeafiaLane {
     public static void cp(byte[] f, int[] a, int[] b, int[] c, int[] d) { }
     public static byte[] cpGate(Object cluster, byte[] f) { return f; }

@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud (AGPL-3.0, JMK clean-room): hook HKMC_Navi_ExSL smali for:
-  1. StockClusterRestore snapshot cache & 1-time post-projection restore:
-     - com/mnsoft/navi/e/a.smali :: sendClusterData(I[I[D[Ljava/lang/String;[B)V
-     - com/mnsoft/navi/NativeCall.smali :: sendClusterParser([BI)V (:sswitch_57 0xF2)
-     - com/mnsoft/navi/message/a.smali :: b(I[I[D[Ljava/lang/String;)V
-  2. NaviJunctionGate 0x17e4 stock junction image intrusion blocker:
-     - com/mnsoft/navi/message/a.smali :: b(I[I[D[Ljava/lang/String;)V
-
-Usage: python3 apps/jmk-autoplay-hud/src/tbt/navi_owner.py <smali tree>
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys
@@ -46,7 +37,6 @@ def main():
         if not os.path.isfile(os.path.join(root, req)):
             die('missing %s in smali tree' % req)
 
-    # 1. com/mnsoft/navi/e/a.smali :: sendClusterData
     def hook_send_data(body):
         if 'Lcom/jmk/hud/StockClusterRestore;' in body:
             die('e/a.sendClusterData already hooked')
@@ -67,11 +57,9 @@ def main():
 
     patch_method(root, 'com/mnsoft/navi/e/a.smali', '.method public static sendClusterData(I[I[D[Ljava/lang/String;[B)V', hook_send_data)
 
-    # 2. com/mnsoft/navi/NativeCall.smali :: sendClusterParser (:sswitch_57 0xF2)
     def hook_parser(body):
         if 'Lcom/jmk/hud/StockClusterRestore;' in body:
             die('NativeCall.sendClusterParser already hooked')
-        # Match the 0xF2 early-return leafiaProjectionRoute() hook (returns void if proj)
         pat = re.compile(
             r'(    invoke-static \{\}, Lcom/mnsoft/navi/b/i;->leafiaProjectionRoute\(\)Z\n\n    move-result v0\n)(\n    if-eqz v0, :[A-Za-z0-9_]+\n\n    return-void\n)',
             re.M,
@@ -87,7 +75,6 @@ def main():
 
     patch_method(root, 'com/mnsoft/navi/NativeCall.smali', '.method public static sendClusterParser([BI)V', hook_parser)
 
-    # 3. com/mnsoft/navi/message/a.smali :: b(I[I[D[Ljava/lang/String;)V
     def hook_msg_b(body):
         if 'Lcom/jmk/hud/NaviJunctionGate;' in body or 'Lcom/jmk/hud/StockClusterRestore;' in body:
             die('message/a.b already hooked')

@@ -12,45 +12,45 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * jmk-autoplay-hud (AGPL-3.0, JMK clean-room): CarPlay smaller scaling controller inside HKMC_DiPO
- * (PROCESS-FLOWS 6z.12; 20261228-220908-cp-scale-design-ok-five-points.md, Audit B #1).
- *
- * <p>Architecture:
- * <ul>
- *   <li>Stock {@code e/a/i.nb()} (which sets {@code mX}/{@code mY}/{@code mZ}/{@code na}) is left 100% untouched,
- *       so {@code DipoService.useSSUpdateCPScreen()} compares stock physical widths and keeps split-screen
- *       ON -&gt; OFF -&gt; ON restart count identical to stock (req #3).</li>
- *   <li>Both {@code widthPhysical}/{@code heightPhysical} scaling and {@code viewAreas} injection happen inside
- *       {@code libCarPlayCore.so} ({@code AirPlayCopyServerInfo}, {@code carplay-core-scale.r2}) on every
- *       {@code GET /info} request, so changes take effect on the very next CarPlay connection with no reboot (req #4).</li>
- *   <li>This class syncs {@code /data/local/tmp/jmk-autoplay-hud/run/cp-scale} ({@code "<effPct> <split>\n"}) from
- *       system properties + live split state, consumes {@code cp-scale-hit} written by {@code libCarPlayCore.so},
- *       tracks per-scale end-to-end display success in {@code cp-scale-state}, and triggers count/outcome-only
- *       (zero timers) stock-probe + auto-revert (Audit B #1):
- *       if a scaled session ends before {@code onScreenStarted()}, the very next session runs at stock 100 once;
- *       if stock 100 reaches {@code onScreenStarted()}, a never-seen scale reverts immediately to stock 100 while a
- *       previously-seen scale gets one more try and reverts if that fails; if stock 100 also fails before
- *       {@code onScreenStarted()}, the failure is not caused by scaling so the chosen scale is restored.</li>
- *   <li>800-width head units are not blocked; every session emits an {@code EVT cp-scale} telemetry line carrying
- *       {@code w}, {@code h}, {@code pct}, {@code eff}, {@code split}, {@code res} (req #2).</li>
- * </ul>
- *
- * <p>Rule 14 hook properties:
- * (1) Looper: none required (synchronous property/file I/O only).
- * (2) Binder: none (all Throwables caught; never throws into DiPO callbacks).
- * (3) Transport: identical for wireless (USB dongle / stock Wi-Fi) and wired CarPlay — every session passes through
- *     {@code AirPlayCopyServerInfo} and {@code com.daudio.app.dipo.e.m} lifecycle callbacks.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class CpScale {
     private static final String TAG = "JMKHUD";
 
-    /** KitKat system property names (all <= 31 chars). */
-    public static final String PROP_OFF = "persist.gen5w.hud.cpscl.off";   // 27 chars: "1" when hud_cp_scale=0
-    public static final String PROP_PCT = "persist.gen5w.hud.cp.scale";    // 26 chars: "100" | "80" | "70" | "50"
-    public static final String PROP_GEN = "persist.gen5w.hud.cpscl.gen";   // 27 chars: user selection generation
 
-    /** Supported scale steps (req #5: centralized constants). */
+    public static final String PROP_OFF = "persist.gen5w.hud.cpscl.off";
+    public static final String PROP_PCT = "persist.gen5w.hud.cp.scale";
+    public static final String PROP_GEN = "persist.gen5w.hud.cpscl.gen";
+
+
     public static final int[] STEPS = {100, 80, 70, 50};
     public static final String[] LABELS = {"순정", "조금 작게", "작게", "더 작게"};
 
@@ -123,7 +123,7 @@ public final class CpScale {
                 out = null;
                 tmp.setReadable(true, false);
                 if (!tmp.renameTo(target)) {
-                    // Fallback direct write if rename across permissions fails
+
                     tmp.delete();
                     out = new FileOutputStream(target);
                     out.write(content.getBytes("UTF-8"));
@@ -174,7 +174,7 @@ public final class CpScale {
 
     private CpScale() { }
 
-    /** Normalize any configured scale percentage into {100, 80, 70, 50}; invalid/empty -> 100. */
+
     public static int normalizePct(String raw) {
         if (raw == null) return 100;
         String s = raw.trim();
@@ -184,7 +184,7 @@ public final class CpScale {
         return 100;
     }
 
-    /** Parse non-negative generation integer; invalid/empty -> 0. */
+
     public static int parseGen(String raw) {
         if (raw == null) return 0;
         String s = raw.trim();
@@ -203,7 +203,7 @@ public final class CpScale {
         boolean reverted;
         int revPct;
         int revGen;
-        // Audit B #1 (count/outcome-only, zero timers): next-connection stock probe and 1-shot retry for previously-seen scales
+
         int probePct;
         int probeGen;
         boolean probeSeen;
@@ -213,9 +213,9 @@ public final class CpScale {
         int lastH;
         int lastPct = 100;
         String lastRes = "none";
-        /** 1.0.4 (audit B10): boot_id active when cp-scale-hit was armed; different boot discards stale hit without counting as failure. */
+
         String hitBoot = "";
-        /** 1.0.4 (audit N3): consecutive finalized-without-display count at the same (pct, gen); 1st is forgiven (cable unplug), 2nd triggers probe/revert, any display success resets to 0. */
+
         int finCount;
         int finPct;
         int finGen;
@@ -354,7 +354,7 @@ public final class CpScale {
         return v;
     }
 
-    /** Compute effective scale percentage for libCarPlayCore.so given current properties, split state, and persisted state. */
+
     static int effectivePct(boolean killOff, int reqPct, int curGen, boolean split, State st) {
         if (killOff || split || reqPct == 100) return 100;
         if (st.reverted && st.revGen == curGen) return 100;
@@ -362,12 +362,12 @@ public final class CpScale {
         return reqPct;
     }
 
-    /**
-     * Called from {@code e/a/i.mU()} (and {@code useSSUpdateCPScreen} path) whenever DiPO evaluates display width /
-     * split-screen state. On the first call of a fresh DiPO process (before this process sends any {@code /info}),
-     * any leftover {@code cp-scale-hit} proves the previous DiPO process died after {@code /info} and before
-     * {@code onScreenStarted()}, so we evaluate the same 4 auto-revert conditions with zero timers (audit R1 #1).
-     */
+
+
+
+
+
+
     public static void syncSplit(boolean isSplit, int screenW, int screenH) {
         try {
             synchronized (LOCK) {
@@ -390,7 +390,7 @@ public final class CpScale {
         Hit hit = Hit.parse(e.readFile(FILE_HIT));
         if (hit == null) return;
         e.deleteFile(FILE_HIT);
-        // 1.0.4 (audit B10): power cut / reboot leaves cp-scale-hit on disk; compare boot_id (in hit or state) and discard if different boot.
+
         String curBoot = e.bootId();
         State st = State.parse(e.readFile(FILE_STATE));
         String hitBoot = hit.bootId.length() > 0 ? hit.bootId : st.hitBoot;
@@ -414,7 +414,7 @@ public final class CpScale {
         }
     }
 
-    /** Called from {@code com.daudio.app.dipo.e.m.onSessionCreated()}. */
+
     public static void onSessionBegin() {
         try {
             synchronized (LOCK) {
@@ -427,14 +427,14 @@ public final class CpScale {
         } catch (Throwable ignored) { }
     }
 
-    /**
-     * Called from {@code com.daudio.app.dipo.e.m.onScreenStarted()} when the CarPlay video stream actually starts.
-     * Records this scale once per session as proven-good in {@code ok_pcts}; subsequent {@code onScreenStarted()}
-     * calls in the same session (e.g. returning from rear camera / stock screen after {@code onScreenStopped()})
-     * are ignored unless a brand-new {@code cp-scale-hit} is present (audit R1 #2).
-     * Audit B #1: if this session was a stock-100 probe after a scaled failure, stock succeeding proves the scale
-     * caused the failure -> never-seen scale reverts immediately; previously-seen scale gets one retry.
-     */
+
+
+
+
+
+
+
+
     public static void onScreenStarted() {
         try {
             synchronized (LOCK) {
@@ -494,7 +494,7 @@ public final class CpScale {
                     st.probeSeen = false;
                     st.retryPct = 0;
                 }
-                // 1.0.4 (audit N3): any successful display resets consecutive finalized-without-display counter to 0
+
                 st.finCount = 0;
                 st.finPct = 0;
                 st.finGen = 0;
@@ -507,19 +507,19 @@ public final class CpScale {
         } catch (Throwable ignored) { }
     }
 
-    /** Zero-arg smali hook wrappers for {@code com.daudio.app.dipo.e.m}. */
+
     public static void onSessionFailed() { onSessionEnded("failed"); }
     public static void onSessionFinalized() { onSessionEnded("finalized"); }
 
-    /**
-     * Called from {@code com.daudio.app.dipo.e.m.onSessionFailed()} and {@code onSessionFinalized()}.
-     * Audit B #1 (count/outcome-only, zero timers):
-     * - Idempotent per session ({@code sessionEnded} avoids double-judging onSessionFailed + onSessionFinalized).
-     * - Scaled failure before {@code onScreenStarted()}: enters stock-100 probe for next connection (or reverts
-     *   immediately if this was already the 1-shot retry for a previously-seen scale).
-     * - Stock-100 probe failure before {@code onScreenStarted()}: not caused by scaling -> clears probe and restores
-     *   the user's chosen scale.
-     */
+
+
+
+
+
+
+
+
+
     public static void onSessionEnded(String why) {
         try {
             synchronized (LOCK) {
@@ -544,9 +544,9 @@ public final class CpScale {
                 }
 
                 if (hit != null) {
-                    // 1.0.4 (audit B10 + N3): 1st clean finalized-without-display is forgiven (cable unplug/normal disconnect),
-                    // but 2 consecutive finalized-without-display sessions at the same (pct, gen) enter stock-100 probe/auto-revert
-                    // so an incompatible scale cannot stay stuck forever. Any onScreenStarted() resets finCount to 0.
+
+
+
                     if ("finalized".equals(why)) {
                         int curGen = parseGen(e.getProp(PROP_GEN));
                         State st = State.parse(e.readFile(FILE_STATE));
@@ -575,7 +575,7 @@ public final class CpScale {
                     return;
                 }
 
-                // Stock-100 session ended before onScreenStarted(): if we were probing stock, stock also failed -> not scale's fault -> restore user's scale
+
                 boolean killOff = "1".equals(e.getProp(PROP_OFF));
                 int reqPct = normalizePct(e.getProp(PROP_PCT));
                 int curGen = parseGen(e.getProp(PROP_GEN));
@@ -648,11 +648,11 @@ public final class CpScale {
         int eff = effectivePct(killOff, reqPct, curGen, splitOn, st);
         String line = eff + " " + (splitOn ? "1" : "0") + "\n";
         if (eff == 100) {
-            // Ensure no stale non-100 hit marker survives when running stock 100
+
             e.deleteFile(FILE_HIT);
         }
-        // Audit R1 #3: compare against actual file contents (not an in-memory cache) so a concurrent
-        // lp-settings.sh write with stale split=0 is immediately overwritten back to the live state.
+
+
         String cur = e.readFile(FILE_CFG);
         if (force || !line.equals(cur)) {
             e.writeFile(FILE_CFG, line);
@@ -670,7 +670,7 @@ public final class CpScale {
                 + " seq=" + SEQ.incrementAndGet() + " pid=" + e.pid());
     }
 
-    /** Package-private reset for unit tests. */
+
     static void resetForTest() {
         synchronized (LOCK) {
             bootChecked = false;

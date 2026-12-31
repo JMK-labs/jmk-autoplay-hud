@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.12 (AGPL-3.0, as this package): the one smali hook of the passed-maneuver release (Android Auto).
-
-    src/tbt/release.py <smali tree of an HKMC_GPM result that already holds com/jmk/hud/Release>
-
-HKMC_GPM build: GpmNaviTBTManager.updateTBTInfo(), in front of the one NavigationCluster.updateTBTInfo(IIFFIIIII) call of that method (v0 holds the cluster object; the call takes v0 .. v9):
-    Release.seen(v0)         (the cluster object, kept weakly: what the release clears when the phone stops updating a passed maneuver)
-CarPlay needs no hook: the DiPO update instance already goes to LaneStale (Word.cp), and its field Ak is the cluster object.
-The place is found exactly once and must not be edited yet; otherwise nothing is written and the exit status is 1.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import sys
 

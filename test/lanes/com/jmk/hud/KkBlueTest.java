@@ -3,10 +3,10 @@ package com.jmk.hud;
 import java.util.Arrays;
 import java.util.Random;
 
-/**
- * hud_kkblue (Lanes.goodAsPreferred, PROCESS-FLOWS 6b): the 1 lanes of a message with 0 and 1 and no 2 drawn blue, only for the one app; on
- * as shipped (the property empty), "1" = off; the lane log keeps the app's own values; anything else byte for byte the frame without the switch.
- */
+
+
+
+
 public final class KkBlueTest {
     static int ok, bad;
 
@@ -28,7 +28,7 @@ public final class KkBlueTest {
         return f;
     }
 
-    /** the frame for the lanes, with the switch and the app given */
+
     static byte[] frame(boolean on, String app, int[] st, int[][] a, int[][] h) throws Exception {
         android.os.SystemProperties.set(Lanes.PROP_KKBLUE_OFF, on ? "" : "1");
         set("kkAt", Long.valueOf(Long.MIN_VALUE));
@@ -67,7 +67,7 @@ public final class KkBlueTest {
                 && "3,1,1,d".equals(colours(com.leafia.kr.LeafiaLane.after)));
         check("on: a lane that is neither 0 nor 1 keeps its white", "3,2,1".equals(colours(frame(true, KK, new int[] { 0, 1, -1 }, a, h))));
 
-        // the comparison (6y.5) reads the app's own values: the recommended and the usable lanes are its white ones, not blue
+
         android.os.SystemProperties.set(CpShadow.PROP_ON, "1");
         CpDist.onManeuverUpdate(1, 2, 900);
         CpDist.onRouteUpdate(1, 5000, 400, 1);
@@ -79,7 +79,7 @@ public final class KkBlueTest {
         android.os.SystemProperties.set(CpShadow.PROP_ON, "");
         set("shAt", Long.valueOf(Long.MIN_VALUE));
 
-        // every other message, app or switch: byte for byte the frame without the switch
+
         Random rnd = new Random(1224);
         String[] apps = { KK, "tmap", "x51ada357", "naver-maps", "x17c1fa81", "unknown", "?" };
         int same = 0, blue = 0, wrong = 0, glyph = 0;
@@ -106,7 +106,7 @@ public final class KkBlueTest {
                     if (want != (f1[3 + k] & 0xff)) wrong++;
                     f1[3 + k] = f0[3 + k];
                 }
-                if (!Arrays.equals(f0, f1)) glyph++;   // nothing but the colours
+                if (!Arrays.equals(f0, f1)) glyph++;
             } else if (Arrays.equals(f0, f1)) same++;
             else wrong++;
         }

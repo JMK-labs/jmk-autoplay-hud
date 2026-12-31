@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.22 (AGPL-3.0, as this package).
-
-    src/tbt/shown.py <smali tree of a DiPO bridge result that holds com/jmk/hud/EndLog with clusterLeft>
-
-HUD DiPO bridge, the end funnel (e/u.sendHudBlank): the stock-ns path and a changed route source name blank the HUD only and leave the cluster's picture on (EndLog.blank). The funnel
-then used to set "our last cluster frame was a picture" (jmkShown) to false; it now takes the value from EndLog.clusterLeft(), so the end of the phone's guidance that follows still
-clears the cluster. Exit status 1 when the site is not found exactly once.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys

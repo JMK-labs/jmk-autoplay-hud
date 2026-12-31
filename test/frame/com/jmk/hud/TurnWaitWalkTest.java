@@ -7,46 +7,46 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Random;
 
-/**
- * jmk-autoplay-hud 0.8.5 on the Mac JVM (test/jvm/run-jvm.sh runs it): TurnWait in its place, the real Out, Near and Word, through every order of what can happen to an Android Auto turn: turns of
- * three kinds with and without another road name, the arrival, the departure, metres, silence, the limit, the guidance's end, the HUD switch, a handler that takes no limit. After every step:
- * <pre>
- * a frame has the metres the phone told for the turn it shows, or none, on every way out (the frame, Leafia's hint, the bar, the HUD)
- * the road name on the cluster is the shown turn's (the arrival: the place's, without the last turn's word)
- * the arrow is the phone's turn, 2 s after the phone named it at the latest, whatever it says or does not say after that
- * nothing is told on that is not shown; one limit at most is under way, none without a wait, also after a reset, the departure, the end, switched off; the turn on the screen never waits
- * a limit that comes all the same (the handler could not take it off, a reset meets it) brings nothing out, and none comes before its 2 s
- * </pre>
- */
+
+
+
+
+
+
+
+
+
+
+
 public final class TurnWaitWalkTest {
     static final HashMap<String, String> P = new HashMap<String, String>();
     static final String[] EV = { "turn a", "turn b", "exit c", "arrival", "departure", "100 m", "900 m", "0.5 s", "2.5 s", "end", "HUD off", "HUD on", "no limits", "reset", "limits cannot be taken off", "aapair off", "aapair on", "a reset meets the limit" };
     static long steps, frames, alone, waits;
     static String wrong;
 
-    /** the stock's manager and its handler, and Leafia's turn (its metres go when event or side change) */
+
     static final class World {
         final Mgr mgr = new Mgr();
         int ev = -1, sd = -1, m = -1;
         long t = 1000000L;
         boolean hud = true, live = true;
         final NavigationCluster cluster = new NavigationCluster();
-        // the phone's words: the turn now, whether it is another than before, its metres (-1 none told), since when it is the turn
+
         String turn, name;
         int told = -1;
         long since;
-        // the screen
+
         String shown;
         int out;
 
         World() { mgr.mClusterHandler.w = this; NOW = this; }
 
-        /** updateTBTInfo as h41_wire.py leaves it */
+
         void update() {
             steps++;
             if (!live) return;
-            if (pair == null) pair = !P.containsKey(Out.P_PAIR_OFF);   // read once a guidance
-            if (!pair) {   // 0.8.4: the table is never asked
+            if (pair == null) pair = !P.containsKey(Out.P_PAIR_OFF);
+            if (!pair) {
                 float d = mgr.mChangedDistance;
                 if (d >= 0 && ev >= 0 && Near.aa(ev, sd, m) < 0 && m >= 0) bad("switched off, and Near gives no metres");
                 Out.aaKeep(mgr);
@@ -80,7 +80,7 @@ public final class TurnWaitWalkTest {
             if (!lost && name != null && !"departure".equals(turn) && !want().equals(c)) bad("the cluster has the road [" + c + "], the turn is [" + want() + "]");
         }
 
-        /** the manager's turn: it stays when Leafia forgets its own */
+
         String now() { return mgr.mEvent + "/" + mgr.mTurnSide + " " + name; }
 
         String want() { return mgr.mEvent == 4 ? "right " + name : name; }
@@ -110,21 +110,21 @@ public final class TurnWaitWalkTest {
                 case 0: turn("a", 4, 2, "A"); Out.aaName(want()); update(); break;
                 case 1: turn("b", 4, 2, "B"); Out.aaName(want()); update(); break;
                 case 2: turn("c", 8, 2, "C"); Out.aaName(want()); update(); break;
-                case 3: turn("arrival", 19, 3, "B"); update(); break;   // on the road of turn b
+                case 3: turn("arrival", 19, 3, "B"); update(); break;
                 case 4: turn("departure", 1, 3, "A"); mgr.mChangedDistance = -1f; update(); break;
                 case 5: metres(100); break;
                 case 6: metres(900); break;
                 case 7: pass(500); break;
                 case 8: pass(2500); break;
-                case 9:   // onStatus: the handler emptied, releaseGuidance; the manager's distance stays as it is
+                case 9:
                     mgr.mClusterHandler.q.clear();
                     reset();
-                    live = false;   // (the release does not take the road name off the cluster)
+                    live = false;
                     break;
                 case 10: hud = false; break;
                 case 11: hud = true; since = Math.max(since, t); break;
                 case 12: mgr.mClusterHandler.dead = !mgr.mClusterHandler.dead; break;
-                case 13: reset(); break;   // LeafiaTurn.reset alone: nobody empties the handler
+                case 13: reset(); break;
                 case 14: mgr.mClusterHandler.deaf = !mgr.mClusterHandler.deaf; break;
                 case 15: P.put(Out.P_PAIR_OFF, "1"); break;
                 case 16: P.remove(Out.P_PAIR_OFF); break;
@@ -132,13 +132,13 @@ public final class TurnWaitWalkTest {
             }
         }
 
-        /** read at the guidance's first update, null: not yet */
+
         Boolean pair;
-        /** a reset comes from another thread between the limit's look and its update */
+
         boolean meets;
-        /** this turn's road name was told to 0.8.4's rules (switched off), which may lose it with the HUD switch */
+
         boolean lost;
-        /** the wait that is open, and since when */
+
         int wait;
         long began;
 
@@ -176,7 +176,7 @@ public final class TurnWaitWalkTest {
             if (Out.aaWaiting() ? q != 1 : q != 0) bad(Out.aaWaiting() ? "a wait without a limit" : "a limit without a wait");
             if (Out.aaWaiting()) waits++;
             if (Out.aaWaiting() && told >= 0 && m >= 0 && now().equals(shown)) bad("the turn on the screen waits");
-            // the HUD switched on again: the phone's next message shows it, and here that is the next one of the phone's own
+
             if (live && hud && turn != null && t - since >= TurnWait.LIMIT_MS && shown != null && !shown.equals(now())) bad("the old arrow " + shown + " is still up, " + (t - since) + " ms after the phone named another turn");
         }
     }
@@ -192,9 +192,9 @@ public final class TurnWaitWalkTest {
 
     public static final class H {
         World w;
-        /** takes no limit; does not take one off */
+
         boolean dead, deaf;
-        /** those that should be off and are left */
+
         final List<Runnable> left = new ArrayList<Runnable>();
         int live() { int n = 0; for (Runnable r : q) if (!left.contains(r)) n++; return n; }
         final List<Runnable> q = new ArrayList<Runnable>();
@@ -228,12 +228,12 @@ public final class TurnWaitWalkTest {
 
     static World NOW;
 
-    /** the HUD switch as the car has it: the property, and the one clear of the manager's releaseGuidance */
+
     static final class Gate implements PhoneGate.Env, PhoneGate.Clear {
         long t = 1;
         public String getProp(String name) { return name.endsWith("user.off") && NOW != null && !NOW.hud ? "1" : ""; }
         public String readHead(String path, int max) { return null; }
-        public long nowMs() { return t += 2000L; }   // never the kept answer
+        public long nowMs() { return t += 2000L; }
         public long bootSec() { return 1765000000L; }
         public void log(String line) { }
         public boolean clear() {
@@ -247,7 +247,7 @@ public final class TurnWaitWalkTest {
 
     static void clock(long t) { Trig.clock = Near.clock = t; }
 
-    /** one order; the number of steps that were taken before something was wrong (or all) */
+
     static int run(int[] order, int n) {
         P.clear();
         NOW = null;
@@ -269,7 +269,7 @@ public final class TurnWaitWalkTest {
         return n;
     }
 
-    /** the same mistake with as few steps as leaving steps out gives */
+
     static String shorter(int[] o, int n) {
         int[] best = java.util.Arrays.copyOf(o, n);
         String what = wrong;
@@ -300,13 +300,13 @@ public final class TurnWaitWalkTest {
         Trig.sink = new StringBuilder();
         Guide.sink = new StringBuilder();
         Release.noTicker = true;
-        int bad = 0, depth = a.length > 0 ? Integer.parseInt(a[0]) : 4;   // 18 events: 111,000 orders, and the five that matter up to seven
+        int bad = 0, depth = a.length > 0 ? Integer.parseInt(a[0]) : 4;
         long orders = 0;
         int[] o = new int[60];
-        int[] all = new int[EV.length], few = { 0, 2, 5, 6, 8 };   // turn a, exit c, their metres, silence: where rule C holds one back it takes seven steps
+        int[] all = new int[EV.length], few = { 0, 2, 5, 6, 8 };
         for (int i = 0; i < all.length; i++) all[i] = i;
         for (int[] ev : new int[][] { all, few }) {
-            for (int n = 1; n <= (ev == all ? depth : depth + 3) && bad == 0; n++) {   // the shortest wrong order first
+            for (int n = 1; n <= (ev == all ? depth : depth + 3) && bad == 0; n++) {
                 int[] at = new int[n];
                 while (true) {
                     for (int i = 0; i < n; i++) o[i] = ev[at[i]];
@@ -325,8 +325,8 @@ public final class TurnWaitWalkTest {
             }
         }
         Random r = new Random(5);
-        for (int i = 0; i < 20000 && bad == 0; i++) {   // long ones
-            for (int j = 0; j < o.length; j++) o[j] = r.nextInt(i % 2 == 0 ? EV.length : 9);   // every second one: the phone and the time alone
+        for (int i = 0; i < 20000 && bad == 0; i++) {
+            for (int j = 0; j < o.length; j++) o[j] = r.nextInt(i % 2 == 0 ? EV.length : 9);
             int k = run(o, o.length);
             orders++;
             if (wrong != null) { System.out.println("FAIL  " + shorter(o, k)); bad++; }

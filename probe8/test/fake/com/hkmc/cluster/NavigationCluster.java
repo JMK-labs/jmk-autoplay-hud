@@ -1,6 +1,6 @@
 package com.hkmc.cluster;
 import java.io.FileOutputStream;
-/** test stand-in: every call is written to $FAKE_CALLS, one line each */
+
 public class NavigationCluster {
     static Object mService = new Object();
     public static class CrossroadName { public String name; }
@@ -11,7 +11,7 @@ public class NavigationCluster {
     public NavigationCluster(android.content.Context c) { rec("new"); }
     public void responseNaviAliveStatus(boolean b) { rec("alive " + b); }
     static int ops;
-    public void updateOperationStatus(int i) {   // $FAKE_FAIL_END names a flag file: while it is there, the second operation call of a process (the end's) fails once (the flag is taken)
+    public void updateOperationStatus(int i) {
         String f = System.getenv("FAKE_FAIL_END");
         if (++ops >= 2 && f != null && new java.io.File(f).delete()) { rec("op " + i + " FAILED"); throw new IllegalStateException("cluster refused"); }
         rec("op " + i);

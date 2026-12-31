@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# jmk-autoplay-hud 0.3.20: the TurnsOut glue test on the Mac JVM (Turns, TurnsOut, EvtLine, HudList, CpJunction, CpFields, Lanes real; Word, Near, Leafia's facts and the Android classes are stubs).
-#   bash test/turnsout/run-turnsout.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 src=$here/../../src/tbt

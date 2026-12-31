@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The nport files of the HUD package (PROCESS-FLOWS 6t "2c. nport"): src/nport is tools/nport's build files, TOP_FILES lists them, tools/nport/nport is the binary
-# nport.sha256 pins (md5 too), rules/INDEX names exactly the rule files (lp/nport/sync-nport.py --check); and build_lp_package.py's nport_gate refuses a zip whose
-# nport files disagree. JMK_NPORT_REPRO=1: also rebuild the ARM binary from src/nport in Docker and compare it with the pin (about a minute; needs docker).
 here="$(cd "$(dirname "$0")" && pwd)"; LP=$here/..
 PASS=0; FAILN=0
 ok() { echo "ok    $1"; PASS=$((PASS + 1)); }

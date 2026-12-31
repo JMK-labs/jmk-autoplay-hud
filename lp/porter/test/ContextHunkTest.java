@@ -5,10 +5,10 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 
-/**
- * jmk patch 3 (the context-hunk rule, Fp.contextHunks): its unit cases, in the style of NEMESIS's porter/test. The pack side's windows are made here the way methodOps makes them
- * (Merge.CTX lines each side, canon, labels shaped, hashed).
- */
+
+
+
+
 public final class ContextHunkTest {
     static int fails, oks;
 
@@ -21,7 +21,7 @@ public final class ContextHunkTest {
         return Fp.h(Py.join("\n", Smali.shapeAll(l.subList(Math.max(0, lo), Math.min(l.size(), hi)))));
     }
 
-    /** a stock body (canon, no .registers) with the hunk [i1, i2) replaced by repl: the Mod and the window line, as the pack writes them */
+
     static void setup(String key, List<String> a, int[][] hunks, String[][] repls, String rd) {
         Fp.CTX = new HashMap<String, List<String[]>>();
         List<String[]> v = new ArrayList<String[]>();
@@ -61,7 +61,7 @@ public final class ContextHunkTest {
         List<String> stock = new ArrayList<String>(Arrays.asList(def));
         stock.addAll(Arrays.asList(code));
         stock.add(".end method");
-        // the hunk: stock index 3 (const/16 v1, 0x3e7) -> 0x0 (indices of the canon body without .registers: 0 is the .method line)
+
         int[][] one = {{3, 4}};
         String[][] r0 = {{"const/16 v1, 0x0"}};
         setup("LX; check()V", stock, one, r0, "0");
@@ -81,7 +81,7 @@ public final class ContextHunkTest {
         check("an already-there lookalike: stock once AND ours once -> refused", Fp.contextHunks("LX;", "check()V", MOD, both) == null);
         List<String> none = m(def, "5", "invoke-virtual {p0}, LX;->step()I", "move-result v0", "const/16 v1, 0x3e8", "if-lt v0, v1, :cond_9", "return-void", ":cond_9", "return-void");
         check("neither window -> refused", Fp.contextHunks("LX;", "check()V", MOD, none) == null);
-        // two hunks: one fits, one does not -> the method refuses (a partial set is never written)
+
         String[] code2 = {"const/4 v2, 0x2", "invoke-static {v2}, LY;->a(I)V", "const/4 v2, 0x3", "invoke-static {v2}, LY;->b(I)V", "const/4 v2, 0x4", "invoke-static {v2}, LY;->c(I)V",
                 "const/4 v2, 0x5", "invoke-static {v2}, LY;->d(I)V", "return-void"};
         List<String> st2 = new ArrayList<String>(Arrays.asList(".method public static two()V"));
@@ -92,17 +92,17 @@ public final class ContextHunkTest {
                 "const/4 v2, 0x9", "invoke-static {v2}, LY;->z(I)V", "return-void");
         check("two hunks, the second's window is nowhere -> the method refuses (no partial set)", Fp.contextHunks("LY;", "two()V", MOD, half) == null);
         List<String> full = m(".method public static two()V", "3", "const/4 v2, 0x2", "invoke-static {v2}, LY;->a(I)V", "const/4 v2, 0x3", "invoke-static {v2}, LY;->b(I)V", "nop",
-                "const/4 v2, 0x4", "invoke-static {v2}, LY;->c(I)V", "const/4 v2, 0x5", "invoke-static {v2}, LY;->d(I)V", "return-void");   // another body: a line between the windows
+                "const/4 v2, 0x4", "invoke-static {v2}, LY;->c(I)V", "const/4 v2, 0x5", "invoke-static {v2}, LY;->d(I)V", "return-void");
         r = Fp.contextHunks("LY;", "two()V", MOD, full);
         check("two hunks, both windows once -> both applied", r != null && r.contains("invoke-static {v2}, LY;->a2(I)V") && r.contains("invoke-static {v2}, LY;->d2(I)V") && r.contains("nop"));
-        // the register proof
+
         setup("LX; check()V", stock, one, new String[][] {{"const/16 v7, 0x0"}}, "0");
         check("a local past the result's locals (v7, .registers 5, 1 in) -> refused", Fp.contextHunks("LX;", "check()V", MOD, other) == null);
         setup("LX; check()V", stock, one, new String[][] {{"invoke-static {p1}, LH;->x(I)V"}}, "0");
         check("a parameter past the signature (p1 of check()) -> refused", Fp.contextHunks("LX;", "check()V", MOD, other) == null);
         setup("LX; check()V", stock, one, new String[][] {{"const-string v1, \"v9 p7\""}}, "0");
         check("register names inside a string are not registers -> applied", Fp.contextHunks("LX;", "check()V", MOD, other) != null);
-        // a MARK outside the window
+
         setup("LX; check()V", stock, one, new String[][] {{"goto \u00026\u0003"}}, "0");
         check("a stock line reference outside the window -> refused", Fp.contextHunks("LX;", "check()V", MOD, other) == null);
         setup("LX; check()V", stock, one, new String[][] {{"goto \u00024\u0003"}}, "0");

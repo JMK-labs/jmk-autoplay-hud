@@ -2,7 +2,7 @@ package com.jmk.hud;
 
 import java.util.ArrayList;
 
-/** jmk-autoplay-hud 0.3.19: the text compare of TextLog (the HUD frame's road name against the cluster's) on the Mac JVM. No text may ever reach a log line. */
+
 public final class TextLogTest {
     static int ok, bad;
 
@@ -29,7 +29,7 @@ public final class TextLogTest {
     }
 
     public static void main(String[] a) {
-        // the same text on both
+
         fresh();
         TextLog.cross("서울로");
         t += 20;
@@ -38,7 +38,7 @@ public final class TextLogTest {
         eq("same: one line", 1, c.size());
         eq("same: shape", "EVT text-cmp res=same hl=3 cl=3 cap=0 hr=0 cr=0 hb=0 cb=0", c.size() > 0 ? c.get(0).replaceAll(" seq=[0-9]+ pid=4242$", "") : null);
 
-        // the maneuver word in front on the cluster side only
+
         fresh();
         TextLog.cross("우회전 예단포1로");
         t += 10;
@@ -47,7 +47,7 @@ public final class TextLogTest {
         eq("prefix: one line", 1, c.size());
         eq("prefix: shape", "EVT text-cmp res=prefix hl=5 cl=9 cap=0 hr=0 cr=0 hb=0 cb=0", c.size() > 0 ? c.get(0).replaceAll(" seq=[0-9]+ pid=4242$", "") : null);
 
-        // a different character in the middle (a hangul syllable with another vowel): index, count, code distance and kinds, no character
+
         fresh();
         TextLog.cross("천안IC");
         t += 5;
@@ -57,7 +57,7 @@ public final class TextLogTest {
         eq("diff: shape", "EVT text-cmp res=diff hl=4 cl=4 cap=0 hr=0 cr=0 hb=0 cb=0 at=0 sfx=3 d=1 dx=-112 ka=H kb=H", c.size() > 0 ? c.get(0).replaceAll(" seq=[0-9]+ pid=4242$", "") : null);
         for (String l : c) { eq("no Hangul in the line", false, l.matches(".*[\\uAC00-\\uD7A3].*")); }
 
-        // the end of the hud text doubled
+
         fresh();
         TextLog.cross("천안IC");
         t += 5;
@@ -65,7 +65,7 @@ public final class TextLogTest {
         c = cmp();
         eq("doubled end: shape", "EVT text-cmp res=diff hl=6 cl=4 cap=0 hr=1 cr=0 hb=0 cb=0 at=4 sfx=2 d=0 dx=0 ka=- kb=-", c.size() > 0 ? c.get(0).replaceAll(" seq=[0-9]+ pid=4242$", "") : null);
 
-        // one text is the start of the other (the last character is missing)
+
         fresh();
         TextLog.cross("예단포1로");
         t += 5;
@@ -73,7 +73,7 @@ public final class TextLogTest {
         c = cmp();
         eq("last char missing: shape", "EVT text-cmp res=diff hl=4 cl=5 cap=0 hr=0 cr=0 hb=0 cb=0 at=4 sfx=0 d=0 dx=0 ka=- kb=-", c.size() > 0 ? c.get(0).replaceAll(" seq=[0-9]+ pid=4242$", "") : null);
 
-        // a replacement character and a control character are told, the cap (more than 78 bytes before the cap) too
+
         fresh();
         TextLog.cross("a�b");
         t += 5;
@@ -81,14 +81,14 @@ public final class TextLogTest {
         c = cmp();
         eq("bad + cap: shape", "EVT text-cmp res=same hl=3 cl=3 cap=1 hr=0 cr=0 hb=1 cb=1", c.size() > 0 ? c.get(0).replaceAll(" seq=[0-9]+ pid=4242$", "") : null);
 
-        // the two texts too far apart are not compared
+
         fresh();
         TextLog.cross("가나다");
         t += TextLog.PAIR_MS + 1;
         TextLog.hud("가나다", 6);
         eq("far apart: no line", 0, cmp().size());
 
-        // a pair is compared once; the same result is not written twice; a new one is
+
         fresh();
         TextLog.cross("가나다");
         t += 5;
@@ -107,13 +107,13 @@ public final class TextLogTest {
         TextLog.hud("라마바사", 8);
         eq("a new shape is written", 2, cmp().size());
 
-        // null texts never throw
+
         fresh();
         TextLog.cross(null);
         TextLog.hud(null, -1);
         eq("null: no line", 0, cmp().size());
 
-        // the runaway guard
+
         fresh();
         for (int i = 0; i < TextLog.MAX_LINES + 50; i++) {
             StringBuilder b = new StringBuilder();

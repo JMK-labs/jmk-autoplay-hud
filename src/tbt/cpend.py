@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.2.5 (AGPL-3.0, as this package).
-HUD DiPO bridge: a local JMK service (`jmk.core`) decides how the route display proceeds.
-
-    src/tbt/cpend.py <smali tree of an HKMC_DiPO result that already holds com/jmk/hud/EndLog and com/jmk/hud/Keep>
-
-Each place is found exactly once; otherwise nothing is written and the exit status is 1.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys
@@ -32,13 +26,11 @@ cs = open(C).read()
 if 'Lcom/jmk/hud/EndLog;' in us:
     die('already done')
 
-# 4. the blank
 BLANK = re.compile(r'^(\.method private sendHudBlank\(\)V\n    \.registers \d+\n)', re.M)
 if len(BLANK.findall(us)) != 1:
     die('sendHudBlank found %d times (want 1)' % len(BLANK.findall(us)))
 us = BLANK.sub(lambda m: m.group(1) + '\n    invoke-static {}, Lcom/jmk/hud/EndLog;->blank()V\n', us, count=1)
 
-# 2. the state 0 branch
 ZERO = re.compile(r'(    invoke-static \{p2\}, Lcom/daudio/app/dipo/e/c;->a\(Lcom/daudio/app/dipo/e/c;\)I\n\n    move-result v3\n\n'
                   r'    if-nez v3, :cond_[0-9a-f]+\n\n)(    invoke-virtual \{p0\}, Lcom/daudio/app/dipo/e/u;->nS\(\)V\n\n    goto :(goto_[0-9a-f]+)\n)')
 zm = ZERO.findall(us)
@@ -47,13 +39,11 @@ if len(zm) != 1:
 us = ZERO.sub(lambda m: m.group(1) + '    invoke-static {p0}, Lcom/jmk/hud/Keep;->zero(Ljava/lang/Object;)I\n\n    move-result v3\n\n'
               '    if-nez v3, :%s\n\n' % m.group(3) + m.group(2), us, count=1)
 
-# 1. the state is stored
 STATE = re.compile(r'(    aget v0, v0, v2\n\n    iput v0, p0, Lcom/daudio/app/dipo/e/c;->aR:I\n)')
 if len(STATE.findall(cs)) != 1:
     die('the place the state is stored was found %d times (want 1)' % len(STATE.findall(cs)))
 cs = STATE.sub(lambda m: m.group(1) + '\n    invoke-static {v0}, Lcom/jmk/hud/Keep;->state(I)V\n', cs, count=1)
 
-# 3. the bridge build's check
 gs = body = newbody = None
 if os.path.isfile(G):
     gs = open(G).read()

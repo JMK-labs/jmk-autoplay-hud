@@ -3,7 +3,7 @@ package com.jmk.hud;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 
-/** AaEnd on the JVM: the counting lines of an Android Auto guidance end (no behaviour). */
+
 public final class AaEndTest {
     static int fails;
 
@@ -38,7 +38,7 @@ public final class AaEndTest {
         o = err(new Runnable() { public void run() { AaEnd.release(null); AaEnd.release(new Object()); } });
         check("a null or foreign manager: had=0, no exception", o.contains("had=0") && o.indexOf("had=1") < 0);
         check("lines of one process count up", o.indexOf("seq=") >= 0);
-        // 0.3.21: stop is the session's end: a live guidance at speed gives drop-moving (not end-moving)
+
         Trig.env = new Trig.Env() { public int kmh() { return 60; } public String prop(String k) { return null; } };
         Trig.clock = 100000L;
         Trig.update("aa", "left", 300, 4 * 16 + 1, -1, 4);

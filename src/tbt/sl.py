@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.14 (AGPL-3.0, as this package): the connector com/jmk/hud/Link replaces the earlier receiver of the CarPlay app in a baksmali HKMC_DiPO tree.
-
-    src/tbt/sl.py <smali tree>        (the DiPO bridge tree with Link.smali already added by sl.sh)
-
-The three call sites of the earlier receiver (three stock methods of the CarPlay app) call Link with the same arguments, and the earlier
-receiver's classes (com/jmk/x/) are removed. Every anchor must be found exactly once; otherwise nothing is written and the exit status is 1."""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import sys
 
@@ -37,7 +32,6 @@ for rel, pairs in PAIRS.items():
             sys.exit('sl: %s: anchor found %d times (want 1): %r' % (rel, c, old[:99]))
         s = s.replace(old, new)
     out[rel] = s
-# nothing of the earlier receiver may be left in any other file
 for d, _, fs in os.walk(root):
     for f in fs:
         p = os.path.join(d, f)

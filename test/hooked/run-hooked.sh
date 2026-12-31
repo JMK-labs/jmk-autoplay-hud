@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# HUD 0.3.3: the HOOKED u.applyLanes of the DiPO bridge result, run for real (ART on the Mac emulator, dalvikvm) with doubles for the iAP2 message and the cluster service.
-#   bash apps/jmk-autoplay-hud/test/hooked/run-hooked.sh [<hooked result dex> <0.3.2 result dex without the hook>]
-# The two dex files come as arguments or from JMK_HOOK_DEX and JMK_BASE_DEX (the 0.3.3 bridge result and the 0.3.2 one, as the delta maker built them). Needs adb with an
-# emulator and the Android SDK (platforms/android-19, build-tools 35 d8); without them or without the two files: "skip", exit 0.
-#   structured groups   the old path: the hooked dex gives the same frames as the 0.3.2 dex
-#   raw blobs           the same frame as the structured path for the same lanes (also with the param's own header in front)
-#   a bad blob          nothing sent, nothing thrown;  an empty message: as before;  cpLane giving null or throwing: nothing thrown, the lanes are still sent
 here="$(cd "$(dirname "$0")" && pwd)"
 HOOK=${1:-${JMK_HOOK_DEX:-}}; BASE=${2:-${JMK_BASE_DEX:-}}
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}; platform=$sdk/platforms/android-19/android.jar; d8=$sdk/build-tools/35.0.0/d8
@@ -24,7 +17,7 @@ T=/data/local/tmp/jmkhooked; adb -s "$dev" shell "mkdir -p $T" >/dev/null 2>&1
 for f in hook base testd nulld; do adb -s "$dev" push "$W/$f.jar" $T/$f.jar >/dev/null 2>&1; done
 PASS=0; FAILN=0
 ok() { echo "ok    $1"; PASS=$((PASS + 1)); }; fail() { echo "FAIL  $1"; FAILN=$((FAILN + 1)); }
-run() { adb -s "$dev" shell "CLASSPATH=$1 app_process /system/bin jmktest.HookTest $2 2>/dev/null" | tr -d '\r' | grep -E '^(FRAMES|FRAME |THROW)'; }   # run <class path> <scenario>
+run() { adb -s "$dev" shell "CLASSPATH=$1 app_process /system/bin jmktest.HookTest $2 2>/dev/null" | tr -d '\r' | grep -E '^(FRAMES|FRAME |THROW)'; }
 frames() { grep '^FRAME ' | sort; }
 for sc in structA structB structEmpty; do
     h=$(run $T/hook.jar:$T/testd.jar $sc); b=$(run $T/base.jar:$T/testd.jar $sc)

@@ -4,26 +4,26 @@ import java.util.HashMap;
 
 import android.util.Log;
 
-/**
- * jmk-autoplay-hud 0.2.2 (AGPL-3.0, as this package): one log line when the length of a text handed to the car's cluster interface
- * changes: the number of characters and the byte count (UTF-16 and UTF-8). The text itself is never written.
- *
- * 0.3.19: the road name of the HUD list frame is checked against the road name handed to the cluster in the same step (one "EVT text-cmp" line when the result
- * changes): are they the same string, does the cluster's one only carry the maneuver word in front, or do they differ, and where. Only numbers and classes are
- * written (lengths, the index of the first difference, the number of differing places, the code distance of the first differing pair, the kind of the characters
- * there, whether a text ends in a doubled block or holds a replacement or control character): never a character of the text.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
 public final class TextLog {
     private static final String TAG = "JMKHUD";
     private static final HashMap<String, String> LAST = new HashMap<String, String>();
-    /** the texts of the same step are looked at together when they come less than this far apart (ms) */
+
     static final long PAIR_MS = 3000L;
-    /** the list frame's text cap in bytes (UTF-16): a longer text is cut to this */
+
     static final int FRAME_CAP = 78;
-    /** at most this many compare lines in one process (a runaway guard) */
+
     static final int MAX_LINES = 400;
 
-    /** a test puts its own clock here */
+
     interface Clock {
         long now();
     }
@@ -46,7 +46,7 @@ public final class TextLog {
         pair(true, s, -1);
     }
 
-    /** The list frame: {@code bytes16} is the UTF-16 byte count before the frame's cap. */
+
     public static void hud(String s, int bytes16) {
         one("hud", s, bytes16);
         pair(false, s, bytes16);
@@ -69,16 +69,16 @@ public final class TextLog {
             }
             Log.i(TAG, "Text: " + site + " chars=" + chars + " utf16=" + u16 + " utf8=" + u8);
         } catch (Throwable t) {
-            // a log line is never worth a failure
+
         }
     }
 
-    // ------------------------------------------------------------------------------------------------ the compare (0.3.19)
-    /**
-     * One of the two texts of a step has come. 0.8.5: both apps hand the road name to the cluster first and make the list frame right after it, so a list frame is compared with the name before it,
-     * once, when that came less than PAIR_MS ago. A name alone is compared with nothing: before, it was held against the list frame of the update before it, and every change of the road name
-     * gave a false "diff" line (30,364 of them in the logs of 12-23).
-     */
+
+
+
+
+
+
     private static void pair(boolean isCross, String s, int bytes16) {
         try {
             if (s == null) return;
@@ -102,11 +102,11 @@ public final class TextLog {
             }
             compare(c, h, b16);
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
-    /** the kind of a character: H hangul syllable, J jamo, L latin letter, D digit, S space, P other ASCII, X any other, R replacement / control / lone surrogate */
+
     static char kind(String s, int i) {
         char ch = s.charAt(i);
         if (ch == 0xFFFD || ch < 0x20 || (ch >= 0x7F && ch < 0xA0)) return 'R';
@@ -121,13 +121,13 @@ public final class TextLog {
         return 'X';
     }
 
-    /** 1 when the text holds a replacement, a control or a lone surrogate */
+
     static int bad(String s) {
         for (int i = 0; i < s.length(); i++) if (kind(s, i) == 'R') return 1;
         return 0;
     }
 
-    /** 1 when the text ends in a doubled block of two or more characters ("...ICIC") */
+
     static int rep(String s) {
         int n = s.length();
         for (int k = 2; k * 2 <= n; k++) {
@@ -136,7 +136,7 @@ public final class TextLog {
         return 0;
     }
 
-    /** the compare line of two texts (h: the HUD frame's text, c: the cluster's road name, b16: the frame text's UTF-16 byte count before the cap, -1 unknown) */
+
     static String describe(String c, String h, int b16) {
         int cl = c.length(), hl = h.length();
         int cap = b16 > FRAME_CAP ? 1 : 0;
@@ -146,7 +146,7 @@ public final class TextLog {
         if (c.equals(h)) {
             res = "same";
         } else if (cl > hl && c.endsWith(h)) {
-            res = "prefix";   // the cluster's road name carries the maneuver word in front
+            res = "prefix";
         } else {
             res = "diff";
             int m = Math.min(cl, hl);
@@ -161,7 +161,7 @@ public final class TextLog {
                     d++;
                 }
             }
-            if (at < 0) at = m;   // one text is the start of the other
+            if (at < 0) at = m;
             while (sfx < m && c.charAt(cl - 1 - sfx) == h.charAt(hl - 1 - sfx)) sfx++;
         }
         StringBuilder b = new StringBuilder("EVT text-cmp res=").append(res).append(" hl=").append(hl).append(" cl=").append(cl).append(" cap=").append(cap)
@@ -182,7 +182,7 @@ public final class TextLog {
         Log.i(TAG, line + " seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
     }
 
-    /** a test starts from nothing */
+
     static void resetForTest() {
         synchronized (LAST) {
             LAST.clear();

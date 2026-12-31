@@ -1,6 +1,6 @@
 package com.tcc.iap2;
 
-/** Compile-only stand-in for the head unit's own classes of the same names (never in the dex; only the calls RawLanes makes). */
+
 public class Iap2NotiMsg {
     public Iap2ObjGroup getItemGroup() { return null; }
 

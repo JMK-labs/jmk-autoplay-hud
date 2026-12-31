@@ -1,6 +1,3 @@
-/* The HUD add-on's depends line in NEMESIS's own verdict (native/ini.c + native/meta.c, the steps of pkg.c as AutoPlay's NemesisDeps.c has them): a menu older than 3.9.3 refuses the
- * install or update (23, before the zip is extracted: nothing on the car is touched, the installed HUD stays); no menu = as before.
- * usage: HudMenuFloor <our NEMESIS.data> */
 #define main autoplay_main
 #include "NemesisDeps.c"
 #undef main
@@ -28,7 +25,7 @@ int main(int argc, char **argv) {
       meta_of(&n, &step); eq("this HUD installed: the menu's next update goes in", 0, install(&step, why, sizeof(why)), why);
       meta_of(&o, &step); eq("this HUD installed: the menu back to 3.9.2 is refused", 23, install(&step, why, sizeof(why)), why);
       eq("this HUD installed: the menu can still be removed", 0, uninstall("jmk-map-menu", why, sizeof(why)), why); }
-    /* the AutoPlay floor (HUD 1.0.4, set h57): below 2.0.4 the depends check itself refuses (22), and AutoPlay goes up first while the HUD of 0.8.4 stays */
+
     { static const char *aps[] = {"", "1.4.4", "1.4.5", "2.0.0", "2.0.1", "2.0.2", "2.0.3", "2.0.4", "2.0.10", "2.1.0"};
       static const int wa[] = {22, 22, 22, 22, 22, 22, 22, 0, 0, 0};
       for (i = 0; i < sizeof(wa) / sizeof(wa[0]); i++) {

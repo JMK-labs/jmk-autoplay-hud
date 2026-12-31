@@ -1,9 +1,3 @@
-//! The app dex as a model the deodexer edits and the writer serializes.
-//!
-//! Ids live in pools; an entry keeps its pool index for the whole run (new entries are appended), and the writer sorts the
-//! pools and remaps every index. Items the deodexer never touches (annotations, static values, debug info) stay as byte
-//! ranges of the source dex and are transcoded by the writer with the remapped indices. The one exception: the debug
-//! info of a method the deodexer lays out anew is kept with the code (`MCode::debug_own`).
 use crate::bail;
 use crate::dexfile::{tl_items, DexFile, CLASS_ISOPTIMIZED, CLASS_ISPREVERIFIED};
 use crate::err::Res;
@@ -13,19 +7,19 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 pub struct MStr {
-    /// MUTF-8 without the NUL
+
     pub data: Vec<u8>,
-    /// length in UTF-16 units
+
     pub utf16: u32,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct MProto {
-    /// string index of the shorty
+
     pub shorty: u32,
-    /// type index
+
     pub ret: u32,
-    /// type indices
+
     pub params: Vec<u32>,
 }
 
@@ -45,43 +39,42 @@ pub struct MMethod {
 
 #[derive(Clone)]
 pub struct MTry {
-    /// code units
+
     pub start: u32,
     pub count: u32,
-    /// index into MCode.lists
+
     pub list: usize,
 }
 
 #[derive(Clone)]
 pub struct MCatch {
-    /// offset of this list inside the source handler blob (maps try_item.handler_off)
+
     pub src_off: u32,
-    /// (exception type, handler address)
+
     pub pairs: Vec<(u32, u32)>,
     pub all: Option<u32>,
 }
 
 pub struct MCode {
-    /// offset in the source dex (identity of the item)
+
     pub src_off: u32,
     pub regs: u16,
     pub ins: u16,
     pub outs: u16,
-    /// offset of the debug_info_item in the source dex, 0 = none
+
     pub debug_off: u32,
-    /// a debug_info_item made here (the deodexer's re-layout of a method), in place of `debug_off` (which is then 0).
-    /// Its string indices are those of source file 0, which are the model's own for everything that was parsed.
+
     pub debug_own: Option<Vec<u8>>,
-    /// our own copy, edited in place by the deodexer
+
     pub insns: Vec<u16>,
     pub tries: Vec<MTry>,
     pub lists: Vec<MCatch>,
-    /// methods that point at this item
+
     pub users: u32,
 }
 
 impl MCode {
-    /// true when the method has a debug_info_item (one of the source, or one made here)
+
     pub fn has_debug(&self) -> bool {
         self.debug_off != 0 || self.debug_own.is_some()
     }
@@ -97,23 +90,21 @@ pub struct MEncField {
 pub struct MEncMethod {
     pub idx: u32,
     pub access: u32,
-    /// index into Model.codes
+
     pub code: Option<usize>,
 }
 
-/// One element of a static values array that is put together when the file is written.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SvItem {
-    /// element number of the array at `static_values_off`
+
     Src(u32),
-    /// the zero of a type (first character of the descriptor)
+
     Zero(u8),
 }
 
-/// Another dex that classes brought into this model still point into (debug info, annotations, static values).
 pub struct Extra {
     pub dex: Rc<DexFile>,
-    /// index in that dex -> pool index of this model; NO_INDEX = not brought over
+
     pub strs: Vec<u32>,
     pub types: Vec<u32>,
     pub protos: Vec<u32>,
@@ -121,8 +112,6 @@ pub struct Extra {
     pub methods: Vec<u32>,
 }
 
-/// Offsets of source items carry their file in the top four bits: 0 = the dex the model was parsed from, n = extra[n-1].
-/// A source file is at most 32 MiB, so an offset needs 25 bits.
 const SRC_SHIFT: u32 = 28;
 
 pub fn tag_off(src: usize, off: u32) -> Res<u32> {
@@ -135,7 +124,6 @@ pub fn tag_off(src: usize, off: u32) -> Res<u32> {
     }
 }
 
-/// (file, offset) of a tagged offset
 pub fn untag_off(t: u32) -> (usize, u32) {
     (us(t >> SRC_SHIFT), t & 0x0fff_ffff)
 }
@@ -147,10 +135,10 @@ pub struct MClass {
     pub sup: u32,
     pub source: u32,
     pub ifaces: Vec<u32>,
-    /// source offsets, 0 = none
+
     pub annotations_off: u32,
     pub static_values_off: u32,
-    /// when set, the static values array is these elements instead of the source array as it is
+
     pub static_plan: Option<Vec<SvItem>>,
     pub has_data: bool,
     pub sf: Vec<MEncField>,
@@ -161,12 +149,12 @@ pub struct MClass {
 
 #[derive(Default)]
 pub struct Model {
-    /// the source dex (None for a model built in memory)
+
     pub src: Option<Rc<DexFile>>,
-    /// further source files (see `Extra`)
+
     pub extra: Vec<Extra>,
     pub strs: Vec<MStr>,
-    /// string index of each type
+
     pub types: Vec<u32>,
     pub protos: Vec<MProto>,
     pub fields: Vec<MField>,
@@ -178,7 +166,7 @@ pub struct Model {
     ix_proto: Map<MProto, u32>,
     ix_field: Map<MField, u32>,
     ix_method: Map<MMethod, u32>,
-    /// pool sizes of the source (entries past these were added)
+
     pub nstr0: usize,
     pub ntype0: usize,
     pub nfield0: usize,
@@ -186,17 +174,15 @@ pub struct Model {
 }
 
 impl Model {
-    /// the descriptor of a type
+
     pub fn type_desc(&self, t: u32) -> Res<&[u8]> {
         self.str_data(self.types.v(us(t))?)
     }
 
-    /// the MUTF-8 bytes of a string
     pub fn str_data(&self, s: u32) -> Res<&[u8]> {
         Ok(&self.strs.at(us(s))?.data)
     }
 
-    /// the source file a tagged offset points into
     pub fn src_dex(&self, src: usize) -> Res<&DexFile> {
         let d = match src.checked_sub(1) {
             None => self.src.as_deref(),
@@ -208,7 +194,6 @@ impl Model {
         }
     }
 
-    // ---- lookups by name: the pool index of an entry that is already there ----
     pub fn find_str(&self, s: &[u8]) -> Option<u32> {
         self.ix_str.get(s).copied()
     }
@@ -219,14 +204,13 @@ impl Model {
         self.ix_field.get(&MField { cls, typ, name }).copied()
     }
     pub fn find_proto(&self, ret: u32, params: &[u32]) -> Option<u32> {
-        // the shorty follows from the types (see intern_proto), so equal types are the same prototype
+
         (0u32..).zip(self.protos.iter()).find(|(_, p)| p.ret == ret && p.params == params).map(|(i, _)| i)
     }
     pub fn find_method(&self, cls: u32, name: u32, proto: u32) -> Option<u32> {
         self.ix_method.get(&MMethod { cls, proto, name }).copied()
     }
 
-    // ---- interning: the pool index of an equal entry, or a new entry at the end ----
     pub fn intern_str(&mut self, s: &[u8]) -> Res<u32> {
         if let Some(&i) = self.ix_str.get(s) {
             return Ok(i);
@@ -273,14 +257,14 @@ impl Model {
             None => b'V',
         };
         let mut key = MProto { shorty: 0, ret: rt, params: pt };
-        // the shorty follows from the types, so it is part of the identity only formally: look up with the right one
+
         let mut sh = vec![short(ret)];
         sh.extend(params.iter().map(|p| short(p)));
         key.shorty = self.intern_str(&sh)?;
         if let Some(&i) = self.ix_proto.get(&key) {
             return Ok(i);
         }
-        // a source proto with the same types but another shorty would be a malformed file; treat equal types as equal
+
         if let Some(i) = self.protos.iter().position(|p| p.ret == key.ret && p.params == key.params) {
             return to_u32(i);
         }
@@ -315,9 +299,8 @@ impl Model {
         Ok(i)
     }
 
-    /// (Re)builds the interning indexes from the pools; call after filling the pools by hand.
     pub fn reindex(&mut self) {
-        // the pools hold fewer than 2^32 entries (they come from 32-bit counts, and interning checks)
+
         self.ix_str = (0u32..).zip(self.strs.iter()).map(|(i, s)| (s.data.clone(), i)).collect();
         self.ix_type = (0u32..).zip(self.types.iter()).map(|(i, &s)| (s, i)).collect();
         self.ix_proto = (0u32..).zip(self.protos.iter()).map(|(i, p)| (p.clone(), i)).collect();
@@ -329,7 +312,6 @@ impl Model {
         self.nmethod0 = self.methods.len();
     }
 
-    /// Strict parse of a dex035; anything malformed is an error (exit 10), never a panic.
     pub fn parse(d: Rc<DexFile>) -> Res<Model> {
         let name = d.name.clone();
         let mut m = Model::default();
@@ -424,7 +406,7 @@ impl Model {
             if ifaces.iter().any(|&t| t >= d.ntype) {
                 bail!("{}: class_def {} interface out of range", name, i);
             }
-            // an offset past the file is refused here, before its top bits could be read as the mark of another file
+
             if us(cd.annotations_off) >= d.size || us(cd.static_values_off) >= d.size {
                 bail!("{}: class_def {} points outside the file", name, i);
             }
@@ -473,19 +455,19 @@ fn parse_code(m: &Model, d: &DexFile, off: u32) -> Res<MCode> {
         .chunks_exact(2)
         .map(|c| match *c {
             [x, y] => u16::from_le_bytes([x, y]),
-            _ => 0, // chunks_exact(2) gives two bytes
+            _ => 0,
         })
         .collect();
     let mut at = 0;
     while at < n {
-        at = add(at, insn_width(&insns, at)?)?; // every instruction has a known width and stays inside
+        at = add(at, insn_width(&insns, at)?)?;
     }
     let mut tries = Vec::new();
     let mut lists = Vec::new();
     if ntries != 0 {
-        // tries start at the next 4-byte boundary after the instructions
+
         let insns_end = add(insns_at, mul(n, 2)?)?;
-        let toff = add(insns_end, insns_end % 4)?; // the end is even: 0 or 2 bytes of padding
+        let toff = add(insns_end, insns_end % 4)?;
         let hoff = add(toff, mul(8, ntries)?)?;
         if hoff >= d.size {
             bail!("{}: code item at {}: tries out of bounds", d.name, off);
@@ -502,7 +484,7 @@ fn parse_code(m: &Model, d: &DexFile, off: u32) -> Res<MCode> {
             if npairs > h.left() {
                 bail!("{}: code item at {}: bad handler count", d.name, off);
             }
-            let mut pairs = Vec::new(); // grows as entries are read: a count alone reserves nothing
+            let mut pairs = Vec::new();
             for _ in 0..npairs {
                 let t = h.uleb()?;
                 let a = h.uleb()?;
@@ -552,7 +534,7 @@ fn parse_class_data(m: &mut Model, d: &DexFile, k: &mut MClass, off: u32, code_a
     for pass in 0..2 {
         let n = if pass == 0 { nsf } else { nif };
         let mut idx: u32 = 0;
-        let mut f = Vec::new(); // grows as entries are read: a count alone reserves nothing
+        let mut f = Vec::new();
         for i in 0..n {
             let diff = c.uleb()?;
             if i != 0 && diff == 0 {
@@ -577,7 +559,7 @@ fn parse_class_data(m: &mut Model, d: &DexFile, k: &mut MClass, off: u32, code_a
     for pass in 0..2 {
         let n = if pass == 0 { ndm } else { nvm };
         let mut idx: u32 = 0;
-        let mut f = Vec::new(); // grows as entries are read: a count alone reserves nothing
+        let mut f = Vec::new();
         for i in 0..n {
             let diff = c.uleb()?;
             if i != 0 && diff == 0 {

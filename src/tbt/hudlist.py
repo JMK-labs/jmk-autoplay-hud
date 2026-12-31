@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.20 (AGPL-3.0, as this package): the one smali hook of the HUD list frame (CarPlay).
-
-    src/tbt/hudlist.py <smali tree of an HKMC_DiPO build that already holds com/jmk/hud/HudList>
-
-In com/daudio/app/dipo/e/u.smali, method sendHud(ILjava/lang/Integer;Lcom/daudio/app/dipo/e/c;)V: the stock code ends the method when the last frame it sent had the same maneuver type,
-the same next picture and the same road name. A call is put in front of that comparison:
-    HudList.force()Z      true once for each new distance of the route guidance update being handled (HudList: Near.cp tells it the distance)  ->  jump over the comparison to the code that builds the frame
-The place is found exactly once and must not be edited yet; otherwise nothing is written and the exit status is 1. The call uses v4, which the stock code sets again right after it.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys

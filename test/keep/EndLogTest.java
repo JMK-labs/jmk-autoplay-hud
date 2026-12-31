@@ -3,7 +3,7 @@ package com.jmk.hud;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 
-/** The count line of every blank: java com.jmk.hud.EndLogTest (one JVM, the cases in order). */
+
 public final class EndLogTest {
     static int fails;
 
@@ -11,7 +11,7 @@ public final class EndLogTest {
         if (!ok) { fails++; System.out.println("FAIL " + what); } else System.out.println("ok   " + what);
     }
 
-    /** A stand-in for the stock class: the funnel is sendHudBlank, called by a method with the stock's name. */
+
     static final class Fake {
         void sendHudBlank() { EndLog.blank(); }
         void disconnected() { sendHudBlank(); }
@@ -21,7 +21,7 @@ public final class EndLogTest {
         void somethingLong() { sendHudBlank(); }
     }
 
-    /** 0.3.21: the bridge's funnel with its state (u.jmkShown, u.Ak, u.mHudType) */
+
     static final class Fake2 {
         final Object ak;
         boolean shown;
@@ -37,7 +37,7 @@ public final class EndLogTest {
 
     public static final class Mode { final int v; Mode(int v) { this.v = v; } public int getTurnByTurn() { return v; } }
 
-    /** the stock mode service: mK() and its two DiPOMode fields */
+
     public static final class Au {
         Mode wL = new Mode(1), wM = new Mode(0);
         public St mK() { return St.DISABLE; }
@@ -77,7 +77,7 @@ public final class EndLogTest {
         check("other with the hook name: trig=silence", e.contains("why=other") && e.contains("trig=silence"));
         e = run(new Runnable() { public void run() { f.somethingLong(); } });
         check("a long unknown stock name is other, trig=other", e.contains("why=other") && e.contains("trig=other"));
-        // 0.3.21: the funnel ends the cluster's turn-by-turn too (when our last cluster frame was a picture), and counts only when something was showing
+
         final com.hkmc.cluster.NavigationCluster nc = new com.hkmc.cluster.NavigationCluster();
         final Fake2 g = new Fake2(nc);
         g.shown = true; g.hud = 67;
@@ -86,7 +86,7 @@ public final class EndLogTest {
                 com.hkmc.cluster.NavigationCluster.CALLS.toString().equals("[dest , tbt 8, sub]"));
         check("D1: counted, the out-end line says cluster cleared, HUD blank", all.contains("EVT tbt-end why=session-end proj=cp") && all.contains("EVT out-end proj=cp why=session-end cl=cleared hud=blank"));
         check("D1: a cleared cluster leaves no 'shown' for the funnel", !EndLog.clusterLeft());
-        // 0.3.22: stock-ns (the built-in navigation may be taking the cluster) and a changed route source blank the HUD only
+
         com.hkmc.cluster.NavigationCluster.CALLS.clear();
         g.shown = true; g.hud = 67;
         all = runAll(new Runnable() { public void run() { g.nS(); } });

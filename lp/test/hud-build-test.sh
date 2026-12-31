@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# lp/build_hud_build.py (the judge spec v3, AutoPlay and HUD; PROCESS-FLOWS 6x, owner 12-16 "3가"): tools/p/build = the build VALUES of a frozen set, no name in it. A model set here; every frozen set
-# too when JMK_HUD_SETS names their folder (tools/jmk-autoplay-hud/hud-lp-tests.sh: the private one). The checks: the skeleton (AutoPlay's side) joined with the values (fill
-# the dashes in order, the knob mask over the knobs line) gives the set back; the build is the three-line grammar and holds none of the set's names (profiles, apps, parts,
-# pieces, knobs, recipes, libraries, packs); a set value that is not hex is refused. AutoPlay's own join and splitter are its (its hudjudge gate); this is the HUD half.
 here="$(cd "$(dirname "$0")" && pwd)"
 exec python3 -I - "$here/../build_hud_build.py" "${JMK_HUD_SETS:-}" <<'PY'
 import sys, glob, os, importlib.util

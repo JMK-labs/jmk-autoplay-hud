@@ -1,22 +1,5 @@
 #!/usr/bin/env bash
-# HUD porter path (PROCESS-FLOWS 6t; design Z3-dex-porter-path): the PORTER SOURCE of one HUD build = its table result (the bytes the table path writes,
-# set h26) with the six fixes the NEMESIS porter needs, so that a fingerprint pack made from it ports to other builds:
-#   src/porter/pfix.sh <variant> <table result dex> <out dex>        variant: gpm | navi | dipo-tbt | dipo-bridge | iap2-tbt | iap2-bridge | pp-bridge
-#   F1 no 0x7f+6 hex constant in our code (porter reads every one as an app resource id and refuses: Names.java TOK): Keep.java computes Integer.MAX_VALUE (INT_CAP),
-#      LeafiaTurn.m returns it from 0x80000000 by not-int (pfix.py)
-#   F2 no reflection by an obfuscated stock name (porter does not translate strings): Stock.java (one per variant) calls the stock members directly; private members through
-#      accessors pfix.py adds to their own class (e/c.jmkBd, e/u.jmkAk, service/au.jmkWL / jmkWM); Navi's LeafiaLane.proj calls b/i.projectionRoute directly
-#   F3 no override file (it carries stock method bodies): pack.py refuses a pack with overrides/
-#   F4 none of our classes in a stock package: e/LeafiaRgRestart -> com/leafia/kr/LeafiaRgRestart (public), iap2server/Ev6BtTrigger -> com/ev6/cpwl/Ev6BtTrigger (public; the
-#      synthetic access$500/600/700 calls become the accessors jmkSerial / jmkConnect / jmkDisconnect pfix.py adds to Iap2Service)
-#   F5 the DiPO / Iap2 two outcomes stay two packs (dipo-tbt / dipo-bridge, iap2-tbt / iap2-bridge); hud-ask names the pack per car
-#   F6 no case added to a stock switch table (porter's label align duplicates a label, Merge.java:104-107): GPM navigation/a.handleMessage gets the stock table back and the
-#      unit tick (what 8) at the method head (pfix.py)
-# Classes of ours that change (F1, F2) are compiled again from this tree's Java sources (javac Java 7, android-19, d8 --min-api 19, as c48.sh) and replace the table's; everything else
-# of the table result is kept as it is (baksmali / smali 2.5.2 -a 19 -j 1: the round trip of an unchanged table result gives the same bytes). A variant with nothing to change
-# copies the table result unchanged (Iap2 guidance-only: the 1-line patch, never round-tripped).
-# JMK_PFIX_ONLY_ROUNDTRIP=1: no fix at all, only the round trip (the regression check: the output must be the table result byte for byte).
-# Exit 3: a fix does not fit the base (the table result is not the expected one), a 0x7f constant or an obfuscated reflected name is left, or a reference into our classes is missing.
+# AGPL-3.0 (see LICENSE and NOTICE.md).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 3 ] || { sed -n 2,20p "$0"; exit 2; }
@@ -31,7 +14,6 @@ jars=${SMALI_JARS:-$here/../../../../tools/bin}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 java -jar "$jars/baksmali-2.5.2.jar" d -a 19 "$base" -o "$work/tree"
-# the classes of ours this variant recompiles (only those the table result has) and its Stock source
 case "$variant" in
     gpm)         fam="Near CpDist LaneStale"; stock=gpm;;
     dipo-tbt)    fam="Keep"; stock=dipo-tbt;;
@@ -63,7 +45,7 @@ if [ "${JMK_PFIX_ONLY_ROUNDTRIP:-0}" != 1 ]; then
 fi
 python3 -I "$tbt/linkcheck.py" "$work/tree" >&2 || exit 3
 if [ -z "$fam" ] && [ -f "$work/tree/.pfix-none" ]; then
-    cp "$base" "$out"   # nothing changed: the table result as it is (no round trip)
+    cp "$base" "$out"
 else
     rm -f "$work/tree/.pfix-none"
     java -jar "$jars/smali-2.5.2.jar" a -a 19 -j 1 "$work/tree" -o "$out"

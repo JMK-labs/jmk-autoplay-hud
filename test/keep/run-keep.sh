@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# The Keep / EndLog / Evt (0.3.2) and RawLanes (0.3.3) JVM cases of HUD 0.3.2 on their own (the same ones test/check-scripts.sh runs): core absent / late / gated → the display stays;
-# the core's drop and the cause of each end; a restart asks once; the counting lines. Needs javac and java (Java 7 class level).
-# 0.6.0 (6t F2): the sources call Stock directly; test/stock-stub/com/jmk/hud/Stock.java is the test stand-in (reflection on the test doubles, as before F2).
-#   bash apps/jmk-autoplay-hud/test/keep/run-keep.sh
 here="$(cd "$(dirname "$0")" && pwd)"; P="$(cd "$here/../.." && pwd)"
 KT=$(mktemp -d "${TMPDIR:-/tmp}/jmk-hud-keep.XXXXXX"); trap 'rm -rf "$KT"' EXIT
 javac -source 7 -target 7 -Xlint:-options -encoding UTF-8 -sourcepath "$P/src/tbt/bar:$P/src/tbt/turns:$P/src/tbt:$P/src/tbt/stubs" -d "$KT" $(find "$here/stub" -name '*.java') $(find "$here/../jvm/stub/android/content" "$here/../frame/stub" -name '*.java') "$here/../jvm/stub/android/os/Bundle.java" "$here/../jvm/stub/android/os/IBinder.java" "$here/../jvm/stub/android/os/RemoteException.java" "$here/../jvm/stub/android/os/Binder.java" $(find "$P/src/callout/jmkhud/link" -name '*.java' | grep -v '/android/') \

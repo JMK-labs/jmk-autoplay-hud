@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.22 (AGPL-3.0, as this package).
-
-    src/tbt/wait.py <smali tree of a DiPO bridge result that holds com/jmk/hud/Callout with openThen>
-
-HUD DiPO bridge, the session start: where the bridge (on the SPP link coming up) sets its session flag and posts the session's runnable (Bridge$2) to its handler, the post is replaced by
-Callout.openThen(handler, runnable, address): the question to the local JMK service (wait=up) runs on a thread of its own and the runnable is posted afterwards, unless the service says not to
-open (the flag is rolled back then). The Bluetooth callback and the bridge's handler thread are never held. The runnable keeps its own owner check (LeafiaProjectionOwner.allowQueued) when it runs.
-Exit status 1 when the site is not found exactly once or does not look as expected.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys
@@ -32,7 +24,6 @@ src = open(F).read()
 if 'Lcom/jmk/hud/Callout;->openThen' in src:
     die('Bridge.smali already waits for the service')
 
-# the session start: the flag is set, then the session runnable is made and posted
 SITE = re.compile(
     r'(?P<flag>    sput-boolean (?P<fv>v\d+), Lcom/ev6/cpwl/Bridge;->sSession:Z\n)'
     r'(?P<mid>(?:\n|    \.line \d+\n)*)'
@@ -47,15 +38,12 @@ if len(found) != 1:
 m = found[0]
 if src.count('Lcom/ev6/cpwl/Bridge$2;-><init>') != 1:
     die('Bridge$2 is made in %d places (want 1)' % src.count('Lcom/ev6/cpwl/Bridge$2;-><init>'))
-# nothing may use the result of the post (invoke-virtual without a move-result follows)
 after = src[m.end():m.end() + 80]
 if after.lstrip().startswith('move-result'):
     die('the result of the post is used')
-# the registers of the three arguments must fit the 4-bit form of invoke-static
 for r in (m.group('h'), m.group('r'), m.group('a')):
     n = int(r[1:])
     if r[0] == 'p':
-        # p<n> = v(registers - params + n): needs the method's .registers; look it up
         head = src.rfind('.method', 0, m.start())
         rc = re.search(r'\.registers (\d+)', src[head:m.start()])
         sig = re.match(r'\.method [^\n]*\((.*?)\)', src[head:])

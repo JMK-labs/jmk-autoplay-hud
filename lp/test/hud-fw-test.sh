@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# next batch (12-23; PROCESS-FLOWS 6z.4): a firmware update took the HUD's targets down: one repair for that firmware (lp-status.sh fw_*, svc/hud.sh), on a fake car whose NEMESIS keeps the real
-# table format and compares at a boot as livepatch.c row_ok does. With JMK_AP_TREE=<a tree with Wireless AutoPlay's sops/FwRepair.java> (default: this one, when it has the wait) also the two
-# packages together: AutoPlay's real FwRepair class on the same car (test/FwJoint.java).
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/jmk-hud-fw.XXXXXX"); trap 'rm -rf "$WORK"' EXIT
 SH=${JMK_SH:-$(command -v mksh || echo sh)}
 PASS=0; FAILN=0
-# 12-25 (PROCESS-FLOWS 6z.9): JMK_NEM18=1 = the same car on a NEMESIS that keeps no copy of the stock file (1.18.0): no row for a target every step let through, only its note, and a copy's row of an older one is not mounted
 N18=${JMK_NEM18:-}; [ -z "$N18" ] || echo "NEMESIS as 1.18.0: no copies of the stock file"
 eq() { if [ "$2" = "$3" ]; then echo "ok    $1"; PASS=$((PASS + 1)); else echo "FAIL  $1"; echo "      want: $2"; echo "      got:  $3"; FAILN=$((FAILN + 1)); fi; }
 hash() { command md5 -q "$1" 2>/dev/null || { set -- $(md5sum "$1"); echo "$1"; }; }
@@ -20,7 +16,7 @@ ps() { echo "USER PID PPID VSIZE RSS WCHAN PC NAME"; command ps -A -o user=,pid=
 am() { :; }; pm() { :; }
 S
 printf '#!/bin/sh\nexit 0\n' > "$WORK/lpatch"; mkdir -p "$WORK/fast"; cp "$WORK/lpatch" "$WORK/fast/sleep"; chmod +x "$WORK/lpatch" "$WORK/fast/sleep"
-car() {   # car: a fresh car on firmware V039 with the add-on up and one good boot behind it; $T $P $ST
+car() {
     T=$(mktemp -d "$WORK/car.XXXXXX"); P=$T/data/nemesis/apps/jmk-autoplay-hud; ST=$T/data/nemesis/jmk-autoplay-hud
     mkdir -p "$P" "$ST" "$T/system/xbin" "$T/system/lib" "$T/system/app" "$T/proc/sys/kernel/random" "$T/data/nemesis/livepatch" "$T/data/local/tmp/jmk-autoplay-hud" "$T/data/nemesis/jmk-updates" "$T/dev"
     cp -R "$here/../package/scripts" "$here/../package/svc" "$here/../package/tools" "$P/"; printf 'id=jmk-autoplay-hud\npackage-version=9.9.9\n' > "$P/NEMESIS.data"
@@ -43,7 +39,7 @@ case "$1 $2" in
     "x build") build; exit 0 ;;
     "livepatch status") echo "wrapper=$(cat "$R/wrapper" 2>/dev/null || echo 1) safe=0"; while read -r t o s m k || [ -n "$t" ]; do grep -qx "$t" "$R/up" 2>/dev/null && echo "$t mounted" || echo "$t unmounted"; done < "$LP/table"; exit 0 ;;
     "livepatch repair") echo "run job=$NEMESIS_JOB" >> "$R/nem.log"
-        [ -z "$NEM_CUT" ] || { kill -9 "$(cat "$R/data/nemesis/jmk-autoplay-hud/svc.pid")"; exit 9; }
+        [ -z "$NEM_CUT" ] || { read -r _ sp _ < "$R/data/nemesis/jmk-autoplay-hud/svc.pid"; kill -9 "$sp"; exit 9; }
         [ -z "$NEM_LEFT" ] || { echo "$NEM_LEFT" > "$R/data/local/tmp/jmk-autoplay/status"; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do [ ! -f "$R/data/nemesis/jmk-autoplay-hud/repair-stop" ] || exit 1; /bin/sleep 0.5; done; }   # as a step of ours reads the mark. The driver switches off, or drives away, while it works
         [ -z "$NEM_RC" ] || exit "$NEM_RC"
         build; exit 0 ;;
@@ -55,7 +51,7 @@ N
     flash V039; JMK_HUD_TEST_ROOT=$T "$T/system/xbin/nemesis" x build; B=0; export JMK_PARK_WORD=p JMK_PARK_RC=0; unset NEM_CUT NEM_RC NEM_LEFT KEY; boot; svc
 }
 flash() { echo "$1" > "$T/fw"; for a in $APPS; do echo "stock $a $1" > "$T/system/app/$a.odex"; done; }
-boot() {   # as livepatch.c row_ok: the row's output is mounted only when the file is still the stock it was built from and the output is whole
+boot() {
     B=$((B + 1)); echo "boot-$B-abcdefgh" > "$T/proc/sys/kernel/random/boot_id"; : > "$T/up"
     while read -r t o s m k || [ -n "$t" ]; do [ -f "$T/n18" ] && [ "$s" = "$m" ] && continue; [ "$(hash "$T$t")" = "$s" ] && ! grep -qx "$t" "$T/broken" 2>/dev/null && echo "$t" >> "$T/up"; done < "$T/data/nemesis/livepatch/table"
 }
@@ -68,7 +64,7 @@ cnt() { [ -f "$ST/fw-repair" ] && { read -r _; read -r x; echo "$x"; } < "$ST/fw
 waitw() { grep '^state=' "$ST/fw-wait" 2>/dev/null; }
 why() { grep -o 'not taken as a firmware update: .*' "$T/data/nemesis/jmk-autoplay-hud.log" | tail -1 | cut -d: -f2-; }
 rep() { ls "$ST/outbox" 2>/dev/null | grep -c -- "$1"; }
-[ -z "$JMK_FW_LIB" ] || return 0   # the joint test takes the car from here
+[ -z "$JMK_FW_LIB" ] || return 0
 
 echo "---- a firmware update"
 car; eq "a good boot: its firmware word is written, nothing runs" "active V039 0" "$(st state) $(cat "$ST/good-fw") $(runs)"
@@ -92,7 +88,7 @@ car; flash V040; rm "$T/system/app/PhoneProjection.odex"; boot; svc; eq "a targe
 
 echo "---- down on purpose is no sign"
 car; printf '%s\n' $APPS > "$T/pass"; JMK_HUD_TEST_ROOT=$T "$T/system/xbin/nemesis" x build; flash V040; boot; svc
-eq "every target was passed through (stock on purpose): nothing" "failed 0 $([ -n "$N18" ] || echo " nothing of ours was in the targets that are down")" "$(st state) $(runs) $(why)"   # (1.18.0: no row, so nothing reads as down)
+eq "every target was passed through (stock on purpose): nothing" "failed 0 $([ -n "$N18" ] || echo " nothing of ours was in the targets that are down")" "$(st state) $(runs) $(why)"
 car; for a in $APPS; do echo "$a $(hash "$T/system/app/$a.odex") key 1 hit"; done > "$ST/ports-pass"; flash V040; boot; svc
 eq "every target had a canary hit on its old stock file: nothing" "failed 0" "$(st state) $(runs)"
 car; for a in $APPS; do echo "$a 0 pk 1 boot x y s1 - odex eng=nport+1"; done > "$T/data/nemesis/jmk-autoplay-hud.ports"; printf '# jmk flags seq=7\n%s\n' hud_nport=0 > "$T/data/nemesis/jmk-updates/flags"; flash V040; boot; svc
@@ -185,13 +181,13 @@ echo V040 > "$T/fw"; boot; svc; eq "  and that firmware is not written down as g
 
 echo "---- hud_ev (6z.6): P by Wireless AutoPlay's word"
 AS() { printf 'state=ready\npower=up\npark=%s\npid=%s\nboot=%s\n' "$1" "${2:-77}" "${3-$(cat "$T/proc/sys/kernel/random/boot_id")}" > "$T/data/local/tmp/jmk-autoplay/status"; }   # its daemon's status file; pid 77 is that daemon, 79 lives and is another
-pcar() { car; rm -f "$T/asks"; mkdir -p "$T/proc/77" "$T/proc/79"; printf 'app_process\0/system/bin\0jmkautoplay.AutoPlayDaemon\0' > "$T/proc/77/cmdline"; printf 'com.android.phone\0' > "$T/proc/79/cmdline"; flash V040; boot; export JMK_PARK_WORD=${1:-p} JMK_PARK_RC=${2:-0} JMK_PARK_COUNT=$T/asks; }   # pcar [what the menu's program says]
+pcar() { car; rm -f "$T/asks"; mkdir -p "$T/proc/77" "$T/proc/79"; printf 'app_process\0/system/bin\0jmkautoplay.AutoPlayDaemon\0' > "$T/proc/77/cmdline"; printf 'com.android.phone\0' > "$T/proc/79/cmdline"; flash V040; boot; export JMK_PARK_WORD=${1:-p} JMK_PARK_RC=${2:-0} JMK_PARK_COUNT=$T/asks; }
 asks() { [ -f "$T/asks" ] && grep -c x "$T/asks" || echo 0; }
 pcar; AS p; svc; eq "park=p: the repair runs; the menu's program is asked once, by the repair itself just before it begins" "reboot 1 asks 1" "$(st state) $(runs) asks $(asks)"
 pcar notp 1; AS p; svc; eq "park=p, but the menu's program says no at that last look: nothing runs, it waits on" "failed 0 state=wait" "$(st state) $(runs) $(waitw)"
 pcar; AS not; svc; eq "park=not: it waits and starts no program to ask" "failed 0 state=wait asks 0" "$(st state) $(runs) $(waitw) asks $(asks)"
 pcar; AS unknown; svc; eq "park=unknown (a model whose gear it cannot tell): the menu's program is asked while it waits too, as before" "reboot 1 asks 2" "$(st state) $(runs) asks $(asks)"
-nh() { pcar; eval "$2"; svc; eq "$1: not believed, the menu's program is asked" "reboot 1 asks 2" "$(st state) $(runs) asks $(asks)"; }   # park=not everywhere: a word that was believed would hold the repair
+nh() { pcar; eval "$2"; svc; eq "$1: not believed, the menu's program is asked" "reboot 1 asks 2" "$(st state) $(runs) asks $(asks)"; }
 prk() { env JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$T/shims" PKG="$P" "$SH" -c '. "$PKG/scripts/lp-common.sh"; . "$PKG/scripts/lp-status.sh"; ap_park; echo "${AP_PARK:-none}"' 2>/dev/null; }
 pcar; cp "$WORK/shims" "$T/shims"; AS p; a=$(prk); AS p 78; b=$(prk); AS p 79; c=$(prk); AS p 77 boot-before
 eq "park=p of this boot's daemon / of one that is gone / of an earlier boot, its pid another process's now / of an earlier boot, this one's daemon has the same pid" "p none none none" "$a $b $c $(prk)"
@@ -204,7 +200,6 @@ K
 env JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$T/shims" JMK_LPATCH="$WORK/lpatch" JMK_HUD_PKG="$P" JMK_HUD_EVT_CMD="sleep 1" JMK_HUD_ONCE= JMK_HUD_LOOPS=4 "$SH" "$P/svc/hud.sh" > "$T/out" 2>&1
 eq "waiting, then it comes to P: the repair runs in that very pass (before: at the next question, 30 or 60 s later)" "reboot 1 asks 1" "$(st state) $(runs) asks $(asks)"
 unset JMK_PARK_COUNT
-# power= by the same rule
 PW() { printf 'power=%s\npid=%s\nboot=%s\n' "$1" "$2" "${3-$(cat "$T/proc/sys/kernel/random/boot_id")}" > "$T/data/local/tmp/jmk-autoplay/status"; }
 pwr() { env JMK_HUD_TEST_ROOT="$T" JMK_LR_SHIMS="$T/shims" PKG="$P" "$SH" -c '. "$PKG/scripts/lp-common.sh"; . "$PKG/scripts/lp-status.sh"; ap_power; echo "${AP_POWER:-none}"' 2>/dev/null; }
 pcar; [ -f "$T/shims" ] || cp "$WORK/shims" "$T/shims"

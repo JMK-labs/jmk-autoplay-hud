@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.13: every property name the add-on reads or sets is at most 31 characters (Android 4.4's PROP_NAME_MAX is 32 with the NUL; a longer name can neither be set nor read, so
-its switch silently stays at the code default). Checks the full names written in the sources and scripts, and the names Trig.key builds from num(code, name) / off(code) calls (the short forms
-of Trig.SHORT and Trig.SHORT_OFF applied). Exit 1 with the list when a name is too long.
-    python3 test/propnames.py [app dir]"""
 import glob
 import os
 import re
@@ -16,7 +12,7 @@ def block(name):
     return dict(re.findall(r'\{"([a-z]+)", "([a-z]+)"\}', trig[i:trig.index('};', i)]))
 
 
-short_off = block('SHORT_OFF')   # the off switch's own short forms (audit D-08)
+short_off = block('SHORT_OFF')
 short = dict(re.findall(r'\{"([a-z]+)", "([a-z]+)"\}', trig[trig.index('SHORT = {'):trig.index('};', trig.index('SHORT = {'))]))
 names = {}
 files = glob.glob(os.path.join(root, 'src/tbt/**/*.java'), recursive=True) + glob.glob(os.path.join(root, 'lp/package/**/*.sh'), recursive=True) + glob.glob(os.path.join(root, 'package/**/*.sh'), recursive=True)
@@ -32,7 +28,7 @@ for f in files:
         for m in re.finditer(r'\boff\(\s*"([a-z-]+)"\s*\)', s):
             c = m.group(1).replace('-', '')
             names.setdefault('persist.gen5w.hud.tr.%s.off' % short_off.get(c, short.get(c, c)), f)
-        for m in re.finditer(r'\bfire\(\s*"([a-z-]+)"', s):   # audit D-08: every trigger that fires asks for its off switch (Trig.fire -> off(code)): the names no off("...") spells out
+        for m in re.finditer(r'\bfire\(\s*"([a-z-]+)"', s):
             c = m.group(1).replace('-', '')
             names.setdefault('persist.gen5w.hud.tr.%s.off' % short_off.get(c, short.get(c, c)), f)
 bad = sorted((len(n), n) for n in names if len(n) > MAXLEN)

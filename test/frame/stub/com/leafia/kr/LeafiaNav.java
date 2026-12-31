@@ -3,7 +3,7 @@ package com.leafia.kr;
 import java.util.ArrayList;
 import java.util.List;
 
-/** test stand-in of Leafia's LeafiaNav (the fields and the method Out.aaPrimary reads), made by the tests */
+
 public final class LeafiaNav {
     private LeafiaNav() {
     }

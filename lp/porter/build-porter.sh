@@ -1,18 +1,10 @@
 #!/usr/bin/env bash
-# The porter HUD ships (PROCESS-FLOWS 6t): NEMESIS 1.17.3's porter (vendor/_dl/hmg_nemesis "NEMESIS Source"/porter, git d154988, AGPL-3.0), source pinned by sha256
-# (SOURCE.sha256), with jmk-patch-1-nonres-constants.diff applied (JMK_PORTER_PATCH=0: the upstream source as it is), built as NEMESIS's own tools/build_porter.sh does:
-#   javac --release 8 -> porter-host.jar (Mac tests);  d8 --release --min-api 19 over porter + its libraries -> porter.jar (one classes.dex, for the car's dalvikvm)
-#   lp/porter/build-porter.sh <out dir>
-# Libraries (LIBS.sha1, Maven Central; checked by sha1 before use): smali / baksmali / dexlib2 / util 2.5.2, antlr-runtime 3.5.2, stringtemplate 3.2.1, and the two jars of the
-# porter tree (guava 27.1-android, failureaccess 1.0.1). JMK_PORTER_LIBS = the folder that holds the six Maven jars (required).
-# Writes <out>/porter.jar, <out>/porter-host.jar, <out>/porter-src/ (the exact source built, the patch, NOTICE; the licence is the package's own LICENSE, the same AGPL-3.0 text) and <out>/porter.id (sha256 of porter.jar + the patch level).
+# AGPL-3.0 (see LICENSE and NOTICE.md).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 1 ] || { sed -n 2,9p "$0"; exit 2; }
 out=$(mkdir -p "$1" && cd "$1" && pwd)
 main=${JMK_MAIN_TREE:-/Users/jmk/dev/ioniq5-dev}
-# the pinned source is git d154988; since 2026-12-10 the main copy (vendor/_dl/hmg_nemesis) is the official v1.17.3 tag 9a7a2cc, so d154988 has its own worktree
-# (vendor/_dl/hmg_nemesis-d154988, vendor/_dl/NEMESIS-COPIES.txt); the main copy stays the fallback (SOURCE.sha256 below decides either way)
 vend=${JMK_NEMESIS_SRC:-$main/vendor/_dl/hmg_nemesis-d154988/NEMESIS Source}
 [ -d "$vend" ] || vend="$main/vendor/_dl/hmg_nemesis/NEMESIS Source"
 libs=${JMK_PORTER_LIBS:?JMK_PORTER_LIBS: the folder with the LIBS.sha1 jars}
@@ -29,7 +21,6 @@ while read -r sha name url; do
 done < "$here/LIBS.sha1"
 mkdir -p "$work/src"
 cp -R "$vend/porter/src/porter" "$work/src/"
-# JMK_PORTER_PATCH: 0 = upstream, 1 = jmk patch 1 (the default), 2 = patches 1 and 2 (the head-insert rule), 3 = patches 1, 2 and 3 (the context-hunk rule), 4 = + paired-members priority (NEMESIS 1.18.0 Names.members)
 case "$patch" in 0|1|2|3|4) ;; *) echo "build-porter: JMK_PORTER_PATCH is 0, 1, 2, 3 or 4" >&2; exit 2 ;; esac
 for n in 1 2 3 4; do
     [ "$patch" -ge $n ] || continue

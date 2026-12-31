@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# jmk-autoplay-hud 0.6.5 test: build an HKMC_GPM result with src/tbt/c52.sh from a given h33 result dex, then run PrimaryRun on the API 19 emulator against it (dalvikvm).
-#   bash test/primary/run-primary.sh <h33 HKMC_GPM result dex> [emulator serial, default emulator-5584]
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); P=$(cd "$here/../.." && pwd)
 base=$1; dev=${2:-emulator-5584}

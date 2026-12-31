@@ -3,11 +3,11 @@ package com.jmk.hud;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * JVM unit tests for {@link GpmBtRereg} (Issue #61 4b: idempotent BT HFP callback re-registration).
- * Covers both orchestration logic ({@link FakeOps}) AND real {@link GpmBtRereg.AndroidOps} reflection
- * against a stock-ordered fake {@code BluetoothHfDevice} (Audit H1, H2, M1, M2, M3, LOW).
- */
+
+
+
+
+
 public final class GpmBtReregTest {
     private static int ok, bad;
 
@@ -16,37 +16,37 @@ public final class GpmBtReregTest {
         else { bad++; System.out.println("FAIL " + name + ": want=" + want + " got=" + got); }
     }
 
-    /** Fake IBinder with controllable liveness. */
+
     public static final class FakeBinder {
         final boolean alive;
         FakeBinder(boolean alive) { this.alive = alive; }
         public boolean isBinderAlive() { return alive; }
     }
 
-    /** Fake AIDL stub/proxy carrying asBinder(). */
+
     public static final class FakeIInterface {
         final FakeBinder binder;
         FakeIInterface(boolean alive) { this.binder = new FakeBinder(alive); }
         public FakeBinder asBinder() { return binder; }
     }
 
-    /** Fake Context recording unbindService calls. */
+
     public static final class FakeUnbindContext {
         final List<Object> unbound = new ArrayList<Object>();
         public void unbindService(Object conn) { unbound.add(conn); }
     }
 
-    /**
-     * Exact field declaration order of stock {@code com.broadcom.bt.hfdevice.BluetoothHfDevice}
-     * (com.broadcom.bt.jar L469..485):
-     *   mAdapter, mBluetoothStateChangeCallback (LOCAL binder — always alive!), mCallback,
-     *   mCallbackBroadCast, mConnection, mContext, mHfDeviceCallback, mService, mServiceListener.
-     * Also mirrors stock {@code closeProxy()} (L1975..2040): only unbinds mConnection when mService != null.
-     */
+
+
+
+
+
+
+
     @SuppressWarnings("unused")
     public static final class StockOrderedHfDevice {
         private final Object mAdapter = new Object();
-        private final FakeIInterface mBluetoothStateChangeCallback = new FakeIInterface(true); // ALWAYS ALIVE local binder!
+        private final FakeIInterface mBluetoothStateChangeCallback = new FakeIInterface(true);
         private final Object mCallback = null;
         private final Object mCallbackBroadCast = null;
         private final Object mConnection;
@@ -129,8 +129,8 @@ public final class GpmBtReregTest {
         Object exp = new Object();
         Object ctx = new Object();
 
-        // 1. Idle + alive proxy + handler -> registerHandler directly, logs rereg-sent;
-        //    real onCallStatus callback logs rereg-confirmed ONCE.
+
+
         GpmBtRereg.resetForTest();
         FakeOps o = new FakeOps();
         GpmBtRereg.ops = o;
@@ -147,7 +147,7 @@ public final class GpmBtReregTest {
         GpmBtRereg.onCallStatus(0);
         eq("second callback does not duplicate confirm", 2, o.logs.size());
 
-        // 2. Idle + hfDevice == null -> getProxy only (no closeProxy)
+
         GpmBtRereg.resetForTest();
         o = new FakeOps();
         o.hfDevice = null;
@@ -157,7 +157,7 @@ public final class GpmBtReregTest {
         eq("null proxy+idle: log action=rebind-requested", true,
                 o.logs.size() == 1 && o.logs.get(0).contains("action=rebind-requested"));
 
-        // 3. Idle + dead binder -> closeProxy FIRST, clearHfDevice, then getProxy
+
         GpmBtRereg.resetForTest();
         o = new FakeOps();
         o.binderAlive = false;
@@ -169,7 +169,7 @@ public final class GpmBtReregTest {
         eq("dead proxy+idle: log action=rebind-requested", true,
                 o.logs.size() == 1 && o.logs.get(0).contains("action=rebind-requested"));
 
-        // 4. Active AA session (gpmActive=true) -> deferred; onGpmStatus(6) ignored; onGpmStatus(0) posts to main Looper!
+
         GpmBtRereg.resetForTest();
         o = new FakeOps();
         o.gpmActive = true;
@@ -178,10 +178,10 @@ public final class GpmBtReregTest {
         eq("active AA: zero calls", "[]", o.calls);
         eq("active AA: deferred=true", true, GpmBtRereg.isDeferredForTest());
         eq("active AA: log defer-active", true, o.logs.get(0).contains("gpmActive=1") && o.logs.get(0).contains("action=defer-active"));
-        // State 6 (still active) does not even post
+
         GpmBtRereg.onGpmStatus(6);
         eq("onGpmStatus(6): no postMain", "[]", o.calls);
-        // State 0 (ended) posts to main Looper rather than running synchronously (Audit M2)
+
         o.gpmActive = false;
         GpmBtRereg.onGpmStatus(0);
         eq("onGpmStatus(0): queued via postMain, NOT run inline", "[postMain]", o.calls);
@@ -192,7 +192,7 @@ public final class GpmBtReregTest {
         eq("after main Looper runs: rereg executed", "[postMain, registerHandler]", o.calls);
         eq("after main Looper runs: deferred cleared", false, GpmBtRereg.isDeferredForTest());
 
-        // 5. Active call (btStatus != 0) -> deferred; onCallStatus(1) stays deferred; onCallStatus(0) posts to main Looper
+
         GpmBtRereg.resetForTest();
         o = new FakeOps();
         o.btStatus = 1;
@@ -209,7 +209,7 @@ public final class GpmBtReregTest {
         eq("after call ends on main: rereg executed", "[postMain, registerHandler]", o.calls);
         eq("after call ends on main: deferred cleared", false, GpmBtRereg.isDeferredForTest());
 
-        // 6. Kill-switch OFF (persist.gen5w.hud.gbtr.off=1) -> zero calls, clears deferred
+
         GpmBtRereg.resetForTest();
         o = new FakeOps();
         o.propVal = "1";
@@ -218,7 +218,7 @@ public final class GpmBtReregTest {
         eq("kill-switch OFF: zero calls", "[]", o.calls);
         eq("kill-switch OFF: log says action=off", true, o.logs.size() == 1 && o.logs.get(0).contains("action=off"));
 
-        // 7. Exception during registerHandler -> caught, logged, never thrown
+
         GpmBtRereg.resetForTest();
         o = new FakeOps();
         o.throwOnRereg = true;
@@ -227,7 +227,7 @@ public final class GpmBtReregTest {
         eq("throw in registerHandler: caught and logged err", true,
                 o.logs.size() == 1 && o.logs.get(0).contains("action=err:RuntimeException"));
 
-        // 8. DeadObject during getBtStatus -> falls back to closeProxy + clearHfDevice + getProxy cleanly
+
         GpmBtRereg.resetForTest();
         o = new FakeOps();
         o.throwOnBtStatus = true;
@@ -236,11 +236,11 @@ public final class GpmBtReregTest {
         eq("throw in getBtStatus: treated as dead binder -> close + clear + getProxy",
                 "[closeProxy, clearHfDevice, getProxy]", o.calls);
 
-        // 9. Property name length check (KitKat <= 31B)
+
         eq("prop name <= 31 bytes", true, GpmBtRereg.PROP_OFF.length() <= 31);
 
-        // 10. Audit H1 + M3: real AndroidOps.isBinderAlive inspects mService BY NAME,
-        //     NOT the earlier always-alive local mBluetoothStateChangeCallback!
+
+
         GpmBtRereg.AndroidOps realOps = new GpmBtRereg.AndroidOps();
         FakeUnbindContext uctx = new FakeUnbindContext();
         Object conn = new Object();
@@ -254,9 +254,9 @@ public final class GpmBtReregTest {
         StockOrderedHfDevice hfAliveSvc = new StockOrderedHfDevice(uctx, conn, new FakeIInterface(true));
         eq("AndroidOps.isBinderAlive(mService=alive) == true", true, realOps.isBinderAlive(hfAliveSvc));
 
-        // 11. Audit M1 + M3: real AndroidOps.closeProxy calls closeProxy() directly AND explicitly unbinds
-        //     mConnection when mService was already null (avoiding ServiceConnection leak), without double-unbind
-        //     when mService was non-null (stock closeProxy already unbinds).
+
+
+
         FakeUnbindContext uctxNull = new FakeUnbindContext();
         Object connNull = new Object();
         StockOrderedHfDevice hfForNullClose = new StockOrderedHfDevice(uctxNull, connNull, null);

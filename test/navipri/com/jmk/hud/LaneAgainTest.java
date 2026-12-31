@@ -9,11 +9,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Random;
 
-/**
- * jmk-autoplay-hud 1.0.1 (hud_slagain, GitHub 79; PROCESS-FLOWS 6y.8): the stock sends a junction's picture once, long before the turn; what is said about it is judged again on the way.
- * 1. the photo of the report · 2. the lines cars recorded, with the lanes their app recommended (test/navipri/lanes; never more wrong answers than 1.0.0 has) · 3. the switch at 0 = 1.0.0, byte for
- * byte (answers-100.tsv was written by 1.0.0's own classes) · 4. drives through the real StockLanes and StockHold. The folder comes from run-jvm.sh (-Djmk.hud).
- */
+
+
+
+
+
 public final class LaneAgainTest {
     static int ok, bad;
 
@@ -22,7 +22,7 @@ public final class LaneAgainTest {
         else { bad++; System.out.println("FAIL " + w + ": want " + want + " got " + got); }
     }
 
-    /** a lane frame, all white; "75,1,13" = left + U-turn, straight, straight + right (the classes are the first arrow ids) */
+
     static byte[] pic(String arrows) {
         String[] l = arrows.split(",");
         byte[] b = new byte[81];
@@ -41,7 +41,7 @@ public final class LaneAgainTest {
 
     static final String PHOTO = "75,1,13";
 
-    /** the lanes with blue: "B.." */
+
     static String blue(byte[] f) {
         StringBuilder s = new StringBuilder();
         for (int k = 0; f != null && k < (f[1] & 0xff); k++) {
@@ -91,7 +91,7 @@ public final class LaneAgainTest {
         return l;
     }
 
-    /** one recorded line through the engine; the CarPlay app's own lanes (path A) are never a picture that came too near the turn (CpShadow) */
+
     static LaneEngineV2.Out line(String[] x, byte[] f) {
         String[] nx = x[10].split("/");
         long[] nf = nx.length == 3 ? new long[] { Long.parseLong(nx[0]), Long.parseLong(nx[1]), Long.parseLong(nx[2]) } : null;
@@ -119,7 +119,7 @@ public final class LaneAgainTest {
                 LaneEngineV2.paintV2(f, f[1] & 0xff, o.rec, o.elimMask, true);
                 if (!on && !(o.rec.cand + "\t" + o.rec.pick + "\t" + o.rec.why + "\t" + hex(f)).equals(old.get(i)[0] + "\t" + old.get(i)[1] + "\t" + old.get(i)[2] + "\t" + old.get(i)[3])) same += " " + (i + 1);
                 int cp = Integer.parseInt(x[13]);
-                if (x[19].equals("nocmp") || cp <= 0 || !x[4].equals(x[5])) continue;   // the app's lanes are not of this picture
+                if (x[19].equals("nocmp") || cp <= 0 || !x[4].equals(x[5])) continue;
                 int q = o.rec.pick;
                 t[x[1].equals("B") ? 0 : 1][q == 0 ? 1 : (q & ~cp) != 0 ? 0 : q == cp ? 2 : 3]++;
             }
@@ -131,7 +131,7 @@ public final class LaneAgainTest {
         eq("the switch at 0: every recorded line as 1.0.0", "", same);
     }
 
-    /** a drive: one picture of the stock, the car comes nearer; the real StockLanes and StockHold, time and the queue are the test's own */
+
     static final class Drive implements StockLanes.Env, StockHold.Port {
         final HashMap<String, String> p = new HashMap<String, String>();
         final List<String> log = new ArrayList<String>();
@@ -168,7 +168,7 @@ public final class LaneAgainTest {
         public boolean ready() { return true; }
         public boolean post(Runnable r, long ms) { task = r; at = now + ms; return true; }
         public void remove(Runnable r) { if (task == r) task = null; }
-        /** what happens between the judgement and the painting */
+
         Runnable between;
         public boolean canSend(Object c) { Runnable r = between; between = null; if (r != null) r.run(); return true; }
         public void send(Object c, byte[] f) { sends++; show(f); }
@@ -179,7 +179,7 @@ public final class LaneAgainTest {
             if (seen.length() > 0 && !seen.endsWith(" " + b)) changes++;
             if (!seen.endsWith(" " + b)) seen += " " + b;
         }
-        /** section: its distance (-1: none said) */
+
         void stock(byte[] f, int section) {
             if (section >= 0) StockLanes.remain(0x17e6, new int[] { section, 0, 0, 0 });
             StockLanes.keep(f);
@@ -194,7 +194,7 @@ public final class LaneAgainTest {
         int again() { int n = 0; for (String s : log) if (s.contains("dist=nearer")) n++; return n; }
     }
 
-    /** the straight lane is blue within the last 100 m of the turn */
+
     static boolean drive(Drive d, int from, int off, int kmh, int noise, long seed) {
         Random r = new Random(seed);
         boolean wrong = false;
@@ -230,12 +230,12 @@ public final class LaneAgainTest {
                 eq("drives: at most one change", true, most <= 1);
             } else eq("drives: 1.0.0 had it (the report)", true, wrong > 0 && sum == 0);
         }
-        // no distance (audit 12-26 S4): without a section distance, never promote blindly from straight to turn on re-look
+
         Drive d = new Drive(true, true);
         eq("no distance, 330 m, 30 km/h: stays straight (never promoted without distance)", "true .B. 0 0", drive(d, 330, Integer.MIN_VALUE, 30, 0, 1) + d.seen + " " + d.sends + " " + d.again());
         d = new Drive(false, true);
         eq("  the switch at 0: same (1.0.0)", "true .B. 0", drive(d, 330, Integer.MIN_VALUE, 30, 0, 1) + d.seen + " " + d.sends);
-        // audit 12-26 S1-S5: re-look never promotes outside [-behind..same] on speed/farM change, and re-sent identical frame within 30 m keeps turn blue
+
         d = new Drive(true, true);
         d.kmh = 20; d.m = 40; d.stock(pic(PHOTO), 65);
         for (int i = 0; i < 27; i++) d.step(20.0 / 36.0);
@@ -264,11 +264,11 @@ public final class LaneAgainTest {
         d = new Drive(true, true);
         drive(d, 25, Integer.MIN_VALUE, 30, 0, 1);
         eq("no distance, it comes at 25 m: nothing to the end", " ... 0", d.seen + " " + d.sends);
-        // a junction before the turn: its straight lane to the end, never the turn's lanes
+
         d = new Drive(true, true);
         drive(d, 330, 150, 30, 0, 1);
         eq("a junction 150 m before the turn: the straight lane, no change", " .B. 0", d.seen + " " + d.sends);
-        // the stock says more on the way
+
         d = new Drive(true, true);
         d.m = 330;
         d.stock(pic(PHOTO), 230);
@@ -290,13 +290,13 @@ public final class LaneAgainTest {
         for (int i = 0; i < 12; i++) d.step(1);
         eq("  and back to 140 m apart: the turn's lane stays", " .B. ... B.. 2", d.seen + " " + d.sends);
         eq("  the line", true, d.log.get(d.log.size() - 1).startsWith("SLanes: stock lanes rec n=3") && d.log.get(d.log.size() - 1).contains(" dist=nearer came=330 now="));
-        // the picture's own distance stands still for two seconds: it is not taken for a new word of the stock's
+
         d = new Drive(true, true);
         d.m = 340;
         d.stock(pic(PHOTO), 290);
         for (int i = 0; i < 40; i++) d.step(1.4);
         eq("50 m apart, 56 m on, the stock says nothing more: still 50 m apart", " ... 0", d.seen + " " + d.sends);
-        // nothing was said, then the stock's word makes it a junction before the turn: still nothing, never on to the straight lane
+
         d = new Drive(true, true);
         d.m = 300;
         d.stock(pic(PHOTO), 240);
@@ -304,7 +304,7 @@ public final class LaneAgainTest {
         StockLanes.remain(0x17e6, new int[] { 190, 0, 0, 0 });
         for (int i = 0; i < 12; i++) d.step(1);
         eq("60 m apart, then 100: nothing is said, and it stays so", " ... 0", d.seen + " " + d.sends);
-        // GPM's record came later than the picture
+
         d = new Drive(true, true);
         d.fresh = false;
         d.m = 330;
@@ -313,7 +313,7 @@ public final class LaneAgainTest {
         d.fresh = true;
         for (int i = 0; i < 12; i++) d.step(1);
         eq("the turn was not told yet when the picture came: its lane as soon as it is", " ... B..", d.seen);
-        // whatever the phone's metres do: only upward, at most two changes
+
         int most = 0;
         String wrong = "";
         Random r = new Random(9);
@@ -329,14 +329,14 @@ public final class LaneAgainTest {
         eq("  at most two changes a picture", true, most <= 2);
     }
 
-    /** the line says what the table does not know, and the pocket lanes; the frame and the answer are the same */
+
     static void strange() {
         byte[] f = pic(PHOTO);
         eq("a picture the table knows: nothing more in the line", "", StockLanes.strange(f, 3));
         f[2] = 0x10;
         eq("one pocket lane on the left", " pk=1/0", StockLanes.strange(f, 3));
-        f[19] = 35;            // lane 0, first arrow
-        f[19 + 6 + 1] = 20;    // lane 2, second arrow
+        f[19] = 35;
+        f[19 + 6 + 1] = 20;
         f[2] = 0x12;
         eq("ids 35 and 20 are not in the table", " unk=0:35,2:20 pk=1/2", StockLanes.strange(f, 3));
         f[3] = (byte) (f[3] | 3);
@@ -357,9 +357,9 @@ public final class LaneAgainTest {
         eq("in the line, after the reason; the lanes are the same, the byte goes out as it came", "why=v2/turn/cost-all n=1 | why=v2/turn/cost-all pk=1/0 n=1 | B.. 0 | B.. 16", said[0] + " | " + said[1] + " | " + out[0] + " | " + out[1]);
     }
 
-    /** Gemini's audit of 91b05808 */
+
     static void audit() {
-        // 1: judged with a known section; a later distance that arrives before the painting does not change what was judged
+
         final Drive d = new Drive(true, true);
         d.m = 330;
         d.stock(pic(PHOTO), 230);
@@ -372,7 +372,7 @@ public final class LaneAgainTest {
         StockLanes.remain(0x17e6, new int[] { 295, 0, 0, 0 });
         for (int i = 0; i < 12; i++) d.step(1);
         eq("audit 1: what was judged is what is painted", " .B. ... B.. 2", d.seen + " " + d.sends);
-        // the phone's record goes away in between: the answer is no longer more than what is up: nothing goes out, the next look paints
+
         final Drive e = new Drive(true, true);
         e.fresh = false;
         e.m = 100;
@@ -384,7 +384,7 @@ public final class LaneAgainTest {
         e.fresh = true;
         for (int i = 0; i < 6; i++) e.step(1);
         eq("audit 1: the next look has it", " ... B.. 1", e.seen + " " + e.sends);
-        // 2: a picture whose junction nobody knows keeps out of every later distance once its turn is over
+
         Drive b = new Drive(true, true);
         b.m = 40;
         b.stock(pic(PHOTO), -1);
@@ -408,7 +408,7 @@ public final class LaneAgainTest {
         eq("audit 2: one that can be is taken", " .B. B.. 1", b.seen + " " + b.sends);
     }
 
-    /** audit 3: the lanes off (slanes.on not 1), only the CarPlay comparison runs: the switches count there too */
+
     static void shadowSwitch() {
         Drive d = new Drive(false, true);
         d.p.put(StockLanes.PROP_ON, "");
@@ -435,7 +435,7 @@ public final class LaneAgainTest {
 
     static String cfg(String v) { return Arrays.toString(LaneEngineV2.again(v)); }
 
-    /** hud_slagain_cfg: the metres, held in their bounds; anything else is the defaults */
+
     static void metres() {
         String d = "[40, 70, 15, 30, 30]";
         for (String v : new String[] { null, "", "40;70;15;30;30", "40;70;15;30", "40;70;15;30;30;1", "a;70;15;30;30", ";70;15;30;30", "40;70;15;30;", "90;60;15;30;30", "99999999999;70;15;30;30" }) eq("metres " + v, d, cfg(v));
@@ -472,12 +472,12 @@ public final class LaneAgainTest {
         return blue(w.screen);
     }
 
-    /** 1.0.4 (182223, owner 2026-12-29): right-turn slip lane tolerance & distance-based hold without timer. */
+
     static void rightSlip() {
         eq("PROP_RSLIP_OFF fits KitKat", true, LaneEngineV2.PROP_RSLIP_OFF.length() <= 31);
         eq("PROP_RSLIP_M fits KitKat", true, LaneEngineV2.PROP_RSLIP_M.length() <= 31);
         byte[] rt8 = pic("75,7,1,1,1,1,,4"); rt8[2] = 0x31;
-        // 1. Rt.java gaps 0, 15, 30, 60, 90, 116, 150 -> rightmost blue .......B from start to end; gap 170 unchanged
+
         for (int gap : new int[] { 0, 15, 30, 60, 90, 116, 150 }) {
             Drive d = new Drive(true, true);
             d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
@@ -488,7 +488,7 @@ public final class LaneAgainTest {
             for (int i = 0; i < Math.max(1, gap * 10 / 16); i++) d.step(1.6);
             eq("rslip gap " + gap + "m: .......B to end", " .......B|", d.seen.substring(0, w) + "|" + d.seen.substring(w));
         }
-        // gap 170 (> 150) stays unchanged (white before turn, then repaints after phone moves on)
+
         {
             Drive d = new Drive(true, true);
             d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
@@ -499,7 +499,7 @@ public final class LaneAgainTest {
             for (int i = 0; i < 106; i++) d.step(1.6);
             eq("rslip gap 170m (>150): unchanged white -> straight", " ........| .....B..", before + "|" + d.seen.substring(before.length()));
         }
-        // 2. Param hud_slrslip_m=100: gap 90 -> blue, gap 116 -> white
+
         {
             Drive d = new Drive(true, true);
             d.p.put(LaneEngineV2.PROP_RSLIP_M, "100");
@@ -512,7 +512,7 @@ public final class LaneAgainTest {
             d.stock(rt8, 174 + 116);
             eq("rslip param 100, gap 116 -> white", "........", blue(d.screen));
         }
-        // 3. No right-turn arrow on rightmost drawn lane -> white; left turn / exit / fork -> unchanged
+
         {
             byte[] noRt = pic("75,7,1,1,1,1,1,1");
             Drive d = new Drive(true, true);
@@ -538,7 +538,7 @@ public final class LaneAgainTest {
             d.stock(rt8, 174 + 116);
             eq("rslip: fork (ev=9) unchanged -> white", "........", blue(d.screen));
         }
-        // 4. Two right-turn lanes & bus/empty lane in between
+
         {
             byte[] twoRt = pic("1,1,1,4,4");
             Drive d = new Drive(true, true);
@@ -550,30 +550,30 @@ public final class LaneAgainTest {
             for (int i = 0; i < 40; i++) d.step(1.6);
             eq("rslip: two right-turn lanes blue & held", "...BB|...BB", before + "|" + blue(d.screen));
         }
-        // 5. Phone jumps after approaching turn, stopped (no timer), holdingUnpassedTurn, then passes stock distance -> releases
+
         {
             Drive d = new Drive(true, true);
             d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
             d.stock(rt8, 290);
             while (d.m > 5) d.step(1.6);
-            // Phone switches to next maneuver after car reaches the right turn while 116 m remain to stock junction
+
             d.ev = 9; d.sd = 2; d.bt = 66; d.turn = 8; d.m = 1100;
             d.step(1.6);
             eq("rslip: holdingUnpassedTurn true while slipHeld", true, StockHold.holdingUnpassedTurn());
-            // Stop for 5 minutes (3000 steps of 100 ms at 0 km/h): NO timer release!
+
             d.kmh = 0;
             for (int i = 0; i < 3000; i++) d.step(0);
             eq("rslip: 5 min stopped stays .......B (no timer)", ".......B", blue(d.screen));
-            // Next-junction 0x17e6 jump ignored while slipHeld
+
             StockHold.onStockNextJunction(400);
             d.step(0);
             eq("rslip: next-junc ignored while slipHeld", ".......B", blue(d.screen));
-            // Now drive 180 m past remaining 116 m + passOverM 30 m -> releases & repaints for next turn!
+
             d.kmh = 58;
             for (int i = 0; i < 120; i++) d.step(1.6);
             eq("rslip: driving past stock distance releases", ".....B..", blue(d.screen));
         }
-        // 6. Stock clear & stock new picture & guidance end release immediately
+
         {
             Drive d = new Drive(true, true);
             d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
@@ -594,7 +594,7 @@ public final class LaneAgainTest {
             for (int i = 0; i < 5; i++) d.step(0);
             eq("rslip: guidance end releases holdingUnpassedTurn", false, StockHold.holdingUnpassedTurn());
         }
-        // 7. Kill-switch OFF (hud_rslip=0) -> byte-identical to pre-182223 behavior
+
         {
             for (int gap : new int[] { 0, 15, 30, 60, 90, 116, 150, 170 }) {
                 Drive dOff = new Drive(true, true);
@@ -605,14 +605,14 @@ public final class LaneAgainTest {
                 eq("rslip OFF gap " + gap + "m matches pre-182223", expected, blue(dOff.screen));
             }
         }
-        // 8. 212327 #1: late-arriving picture (cameM <= 70 m) or next maneuver claiming stock section -> NOT rslip
+
         {
             LaneEngineV2.Out late = LaneEngineV2.evalOnce(rt8, 8, new int[] { 4, 2 }, null, -1, 56, 12, 110, null, 56);
             eq("rslip: late arrival cameM=56 stays white", 0, late.rec.pick);
             LaneEngineV2.Out nextClaim = LaneEngineV2.evalOnce(rt8, 8, new int[] { 4, 2 }, new long[] { 4, 1, 120 }, 120, 100, 40, 200, null, 100);
             eq("rslip: next turn claiming stock section stays white", 0, nextClaim.rec.pick);
         }
-        // 9. 212327 #2: reroute BEFORE right turn releases immediately; passed right turn -> immediate LEFT in remaining section repaints LEFT
+
         {
             for (int gap : new int[] { 30, 90, 150 }) {
                 Drive d = new Drive(true, true);
@@ -640,15 +640,15 @@ public final class LaneAgainTest {
                 eq("rslip turned + immediate LEFT repaints left gap=" + gap, "BB......", blue(d.screen));
             }
         }
-        // 10. 212327 #3: watch() exiting on slot != OURS clears slipHeld so holdingUnpassedTurn becomes false
+
         {
             Drive d = new Drive(true, true);
             d.ev = 4; d.sd = 2; d.bt = 67; d.kmh = 58; d.m = 174; d.turn = 7;
             d.stock(rt8, 290);
             eq("rslip: holdingUnpassedTurn true before slot loss", true, StockHold.holdingUnpassedTurn());
-            d.p.put(StockLanes.PROP_ON, "0"); // slot becomes NOBODY (!= OURS) after 1s prop cache expires
+            d.p.put(StockLanes.PROP_ON, "0");
             for (int i = 0; i < 20; i++) d.step(0);
-            d.turn = 8; // nowTurn != shownTurn: only a stale slipHeld would still return true!
+            d.turn = 8;
             eq("rslip: slot != OURS clears slipHeld -> holdingUnpassedTurn false", false, StockHold.holdingUnpassedTurn());
         }
     }

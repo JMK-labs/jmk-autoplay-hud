@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# PROCESS-FLOWS 6q (owner 12-16 "3가"): no profile name and no table in the public package. Every file under lp/package and every top-level file the zip
-# carries (build_lp_package.TOP_FILES: LICENSE, NOTICE, the src/ files) through
-# build_hud_build.profile_leaks: tools/p/build only "set / judge / v <hex>"; no profile name of 3+ letters as a word anywhere; no line with two profile names.
-# The profile names are those of the frozen sets: JMK_HUD_SETS names their folder (hud-lp-tests.sh and the flow check set it); unset is a failure, never a pass. The zip itself: lp/test/no-stock-in-zip-test.sh runs the same check.
+# AGPL-3.0 (see LICENSE and NOTICE.md).
 here="$(cd "$(dirname "$0")" && pwd)"
 exec python3 -I - "$here/../build_hud_build.py" "$here/../package" "${JMK_HUD_SETS:?JMK_HUD_SETS names the frozen sets folder}" <<'PY'
 import sys, os, importlib.util

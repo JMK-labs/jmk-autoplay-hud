@@ -1,6 +1,6 @@
 package com.hkmc.cluster;
 
-/** JVM stub (test/frame): records the calls Out and TbtClear make. */
+
 public class NavigationCluster {
     public static final java.util.List<String> CALLS = new java.util.ArrayList<String>();
 

@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# 0.3.13: a 0.3.12 result dex of HKMC_GPM, or of the HKMC_DiPO bridge build -> the same build with the 0.3.13 changes (the lane picture goes with the passed maneuver: Release, LaneStale; the facility counter line: Word; the quieter capture triggers: Trig):
-#   src/tbt/c43.sh <gpm|dipo> <result dex> <out dex>
-#     Near, AaEnd, Guide, GuideKind, SpeedWindow, Trig, Word (and in the bridge build Evt, RawLanes, Lanes, BtKeep) replaced as in c39.sh, LaneStale added: the highlight angle rule (Lanes), the far-maneuver hold and the
-#     stale lane clear (RawLanes, Trig, LaneStale, Near), the cp-desc line with the road name and the app token (Word, Evt), the jump / reuse triggers (Trig), the class lock of Word.facts
-#     No smali hook is added: the hooks of word.py (0.3.9), of release.py (0.3.12) and of the earlier versions already call these classes.
-# Steps and tools as c39.sh: javac (Java 7, android-19; -encoding UTF-8), the Android SDK's d8 (--min-api 19), baksmali / smali 2.5.2 (-a 19, one thread).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 3 ] || { sed -n '2,4p' "$0"; exit 2; }

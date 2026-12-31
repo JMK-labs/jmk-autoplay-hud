@@ -2,12 +2,12 @@ package com.jmk.hud;
 
 import java.util.Arrays;
 
-/**
- * jmk-autoplay-hud 0.1.29: src/tbt/com/jmk/hud/Lanes.java on the Mac JVM (test/check-scripts.sh runs it). The lane cases are
- * HMG-Seogaemo's (github.com/seogaemo/hmg-seogaemo, commit fbaacf7, CpTurnsTest lane section) with their expected values,
- * plus the car-verified status bytes of the lane arrows, five cases of JMK's own
- * and the frame hook (begin / record / patch) with a recording double of Leafia's lane log.
- */
+
+
+
+
+
+
 public final class LanesTest {
     static int ok, bad;
 
@@ -20,7 +20,7 @@ public final class LanesTest {
         }
     }
 
-    /** the 0.3.9 laneValues, kept as the reference of the byte-for-byte check above */
+
     static int[] laneValues039(int status, int[] angles, int[] highlights) {
         int[] cls = new int[8];
         int n = 0, onRoute = 0;
@@ -66,24 +66,24 @@ public final class LanesTest {
         f[0] = (byte) 0xf1;
         f[1] = (byte) n;
         for (int k = 0; k < n; k++) {
-            f[3 + k] = (byte) 0x7e;                  // Leafia's bytes: recognisable
+            f[3 + k] = (byte) 0x7e;
             for (int j = 0; j < 3; j++) {
                 f[19 + 3 * k + j] = (byte) (0x60 + k * 3 + j);
             }
         }
-        f[2] = 0x5a;                                 // pockets and trailer must survive
+        f[2] = 0x5a;
         f[0x43] = 0x11;
         f[0x50] = 0x22;
         return f;
     }
 
     public static void main(String[] a) {
-        // ------------------------------------------------------------------ angle -> arrow (CpTurnsTest)
+
         check("lane angles: 0 straight, 90 right, -45 slight left, 180 back, 270 wraps to left",
                 Lanes.laneIcon(0) == 1 && Lanes.laneIcon(90) == 3 && Lanes.laneIcon(-45) == 8 && Lanes.laneIcon(180) == 5
                         && Lanes.laneIcon(270) == 7);
 
-        // ------------------------------------------------------------------ glyph pairs and per-arrow status (CpTurnsTest)
+
         laneIs("U-turn + left, good lane, route left: U-turn grey, left white", Lanes.laneValues(1, i(180, -90), i(-90)), 0x07, 10, 14);
         laneIs("U-turn + left listed left first: same slots", Lanes.laneValues(1, i(-90, 180), i(-90)), 0x07, 10, 14);
         laneIs("U-turn + left, preferred lane, route left: left blue", Lanes.laneValues(2, i(180, -90), i(-90)), 0x0b, 10, 14);
@@ -104,23 +104,23 @@ public final class LanesTest {
         laneIs("four directions, not-good lane: the first arrow, grey", Lanes.laneValues(0, i(-90, 0, 90, 180), i(1000)), 0x03, 7);
         laneIs("preferred without a highlight: every arrow blue", Lanes.laneValues(2, i(0, -90), i(1000)), 0x0a, 9, 12);
         laneIs("good lane without a highlight: every arrow white", Lanes.laneValues(1, i(0, -90), i(1000)), 0x05, 9, 12);
-        // 0.3.10, changed ON PURPOSE (it asserted "a highlight that matches no arrow counts as none": every arrow white, 0x05 / 9 / 12): the
-        // highlight angle is its own value. TMAP and Kakao leave the straight arrow out of LaneAngle and mark it only in LaneAngleHighlight, so a
-        // valid highlight angle whose direction is not among the lane's arrows is an arrow of that lane, on the route. Here {straight, left} + highlight
-        // slight right: the lane shows the verified set 28 / 22 / 33 and only the highlighted slight right (slot 2) is lit, the other two grey (0x1f).
+
+
+
+
         laneIs("a highlight that names a direction the lane has no angle for is an arrow of its own, on the route (0.3.10)", Lanes.laneValues(1, i(0, -90), i(45)), 0x1f, 28, 22, 33);
-        // the real TMAP / Kakao shapes (CarPlay raw lane messages, 2026-11-30): the straight lane has no LaneAngle at all
+
         laneIs("0.3.10 straight-only lane, preferred, no angle, highlight 0: one straight arrow, blue (was: blank)", Lanes.laneValues(2, null, i(0)), 0x02, 1);
         laneIs("0.3.10 straight-only lane, good, no angle, highlight 0: one straight arrow, white", Lanes.laneValues(1, null, i(0)), 0x01, 1);
         laneIs("0.3.10 straight + right lane, good, angles [90], highlight 0: straight lit white, right grey (glyph pair 16 / 18)", Lanes.laneValues(1, i(90), i(0)), 0x0d, 16, 18);
         laneIs("0.3.10 ... preferred: straight lit blue, right grey", Lanes.laneValues(2, i(90), i(0)), 0x0e, 16, 18);
         laneIs("0.3.10 a lane that is not good stays grey whatever its highlight", Lanes.laneValues(0, null, i(0)), 0x03, 1);
         laneIs("0.3.10 an invalid highlight (1000: none) adds nothing: no arrow, as before", Lanes.laneValues(1, null, i(1000)), 0x01);
-        // the highlighted arrow is never the one cut: five directions with the own highlight arrow: the single-glyph fallback takes the highlighted arrow
+
         laneIs("0.3.10 four directions + a highlight of its own direction: the fallback glyph is the highlighted slight right (2), white", Lanes.laneValues(1, i(-90, 0, 90, 180), i(45)), 0x01, 2);
         check("0.3.10 eight angles of eight directions + a ninth direction only in the highlight: the highlighted arrow is not cut by the 8-arrow array (the output is the highlighted glyph)",
                 Lanes.laneValues(1, i(-135, -90, -45, 0, 45, 90, 135, 180), i(0))[1] != 0);
-        // Naver-shaped input (the highlight is one of the angles, or none / invalid) is byte for byte the 0.3.9 output: the 0.3.9 rule is kept here as the reference
+
         int[] angs = { -135, -90, -45, 0, 45, 90, 135, 180 };
         int same9 = 0, diff9 = 0;
         for (int mask = 1; mask < 1 << 8; mask++) {
@@ -162,7 +162,7 @@ public final class LanesTest {
                         && Lanes.laneValues(0, null, i(1000))[0] == 3 && Lanes.laneValues(2, null, i(1000))[1] == 0);
         laneIs("right + slight right as the 18 + 21 pair, route right white, slight right grey (status 0d)", Lanes.laneValues(1, i(90, 45), i(90)), 0x0d, 18, 21);
 
-        // Android Auto's equivalent lanes (CpTurnsTest): lane() and laneValues() agree, and never blue for status 1 / 0
+
         int[] angleOf = { 0, 0, 45, 90, 135, 180, -135, -90, -45 };
         boolean same = true, noBlue = true;
         for (int c1 = 1; c1 <= 8; c1++) {
@@ -192,7 +192,7 @@ public final class LanesTest {
         check("lane() equals laneValues() for every one- and two-arrow lane (status 1 highlighted, status 0 other lanes)", same);
         check("status 1 and 0 lanes are never blue", noBlue);
 
-        // ------------------------------------------------------------------ car-verified status bytes (cluster-lane-arrows.md)
+
         laneIs("0x01: one normal arrow", Lanes.lane(i(1), 0, 1), 0x01, 1);
         laneIs("0x05: two normal arrows (straight + left, no arrow on the route)", Lanes.lane(i(1, 7), 0, 1), 0x05, 9, 12);
         laneIs("0x15: three normal arrows (left + straight + right)", Lanes.lane(i(7, 1, 3), 0, 1), 0x15, 28, 22, 24);
@@ -203,7 +203,7 @@ public final class LanesTest {
         laneIs("U-turn + left lane: both slots drawn, glyphs 10 + 14, normal 0x05", Lanes.lane(i(5, 7), 0, 1), 0x05, 10, 14);
         laneIs("U-turn + left lane, listed left first, same slots", Lanes.lane(i(7, 5), 0, 1), 0x05, 10, 14);
 
-        // ------------------------------------------------------------------ the five cases of cp-lanes-PHASE0.md
+
         laneIs("phase 0 case 1: one straight lane, status 1", Lanes.laneValues(1, i(0), null), 0x01, 1);
         laneIs("phase 0 case 2: straight + left, highlight left, status 1", Lanes.laneValues(1, i(0, -90), i(-90)), 0x07, 9, 12);
         laneIs("phase 0 case 3: U-turn + left, status 2", Lanes.laneValues(2, i(180, -90), null), 0x0a, 10, 14);
@@ -213,18 +213,18 @@ public final class LanesTest {
         laneIs("phase 0 case 1b: a highlight on the only arrow of a good lane is white, not blue", Lanes.laneValues(1, i(0), i(0)), 0x01, 1);
         laneIs("phase 0 x8: two angles of one class are one arrow", Lanes.laneValues(1, i(0, 10), null), 0x01, 1);
 
-        // ------------------------------------------------------------------ bad input: null, never a throw
+
         check("lane: null arrows -> null", Lanes.lane(null, 0, 1) == null);
         laneIs("lane: out-of-range classes are skipped", Lanes.lane(i(0, 9, -1, 3), 0, 1), 0x01, 3);
         laneIs("lane: more than eight slots, only the first eight are looked at", Lanes.lane(i(0, 0, 0, 0, 0, 0, 0, 0, 3), 0, 1), 0x01);
         check("laneValues: no angles, no highlight -> a value, not null", Lanes.laneValues(1, null, null) != null);
         check("laneValues: an empty angle array -> a value", Lanes.laneValues(0, new int[0], new int[0])[0] == 3);
 
-        // ------------------------------------------------------------------ the frame hook
+
         resetLog();
         Lanes.begin();
-        Lanes.record(1, i(0, -90), i(-90));          // straight + left, route left, good
-        Lanes.record(2, i(180, -90), null);          // U-turn + left, preferred
+        Lanes.record(1, i(0, -90), i(-90));
+        Lanes.record(2, i(180, -90), null);
         byte[] f = frame(2);
         byte[] orig = f.clone();
         Lanes.patch(f);
@@ -243,7 +243,7 @@ public final class LanesTest {
         check("hook: the log line has the lane count, status byte and glyph ids per lane", " lanes n=2 [07:9/12/0 0a:10/14/0]".equals(com.leafia.kr.LeafiaLane.note));
         check("hook: the log holds the frame before (Leafia's) and after", Arrays.equals(com.leafia.kr.LeafiaLane.before, orig) && Arrays.equals(com.leafia.kr.LeafiaLane.after, f));
 
-        // the next frame starts clean; no leftovers of the last one
+
         Lanes.begin();
         Lanes.record(0, i(90), null);
         byte[] g = frame(1);
@@ -254,7 +254,7 @@ public final class LanesTest {
         Lanes.patch(g2);
         check("hook: patch twice without record: the second call changes nothing (the record is used once)", Arrays.equals(g2, g2o));
 
-        // a mismatch between the lanes recorded and the frame's count: nothing changes
+
         Lanes.begin();
         Lanes.record(1, i(0), null);
         byte[] h = frame(2);
@@ -269,7 +269,7 @@ public final class LanesTest {
         Lanes.patch(h1);
         check("hook: 1 in the frame but 2 recorded: left as Leafia's", Arrays.equals(h1, h1o));
 
-        // more lanes than a frame holds
+
         Lanes.begin();
         for (int k = 0; k < 9; k++) {
             Lanes.record(1, i(0), null);
@@ -290,7 +290,7 @@ public final class LanesTest {
         }
         check("hook: eight lanes all patched", e8);
 
-        // bad frames
+
         Lanes.begin();
         Lanes.record(1, i(0), null);
         Lanes.patch(null);
@@ -310,7 +310,7 @@ public final class LanesTest {
         Lanes.patch(notF1);
         check("hook: a frame that is not a 0xF1 lane frame is left alone", Arrays.equals(notF1, notO));
 
-        // the raw arrays are copied at record time
+
         int[] ang = i(0, -90);
         Lanes.begin();
         Lanes.record(1, ang, i(-90));
@@ -319,8 +319,8 @@ public final class LanesTest {
         Lanes.patch(cp);
         check("hook: the arrays are copied when recorded (a later change in the caller's array does not matter)", (cp[3] & 0xff) == 0x07 && cp[19] == 9);
 
-        // a lane the rule cannot make keeps Leafia's bytes (laneValues null is not reachable from valid input; a null status
-        // array still gives a value), and a failing log never touches the frame
+        /* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
         resetLog();
         com.leafia.kr.LeafiaLane.fail = true;
         Lanes.begin();
@@ -330,7 +330,7 @@ public final class LanesTest {
         com.leafia.kr.LeafiaLane.fail = false;
         check("hook: a failing log does not undo the lane values", (lf[3] & 0xff) == 0x0d && lf[19] == 9 && lf[20] == 12);
 
-        // lane without any angle (Leafia could not draw this: the whole frame fell back to its raw bytes)
+
         Lanes.begin();
         Lanes.record(1, null, null);
         Lanes.record(2, i(0), i(0));

@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# 0.3.4: a 0.3.3 result dex of HKMC_GPM, of the HKMC_DiPO bridge build, or of HKMC_Navi_ExSL -> the same build with the 0.3.4 classes and hooks:
-#   src/tbt/c34.sh <gpm|dipo|navi> <0.3.3 result dex> <out dex>
-#     gpm   Bar BarOut Near (+ SpeedWindow, EvtLine) and Turns TurnsOut replaced, AaEnd added and hooked (aaend.py)
-#     dipo  the same classes, Evt replaced, Resub added and hooked (resub.py)                                  (the bridge builds only: a turn-by-turn-only DiPO result has none of these classes and stays as it is)
-#     navi  Bar BarOut NaviBar replaced (the trap bar scale, the zone yield)
-# A class of a replaced family that the new compile no longer has is removed (an inner class of the older build); the hooks that were there stay (same entry points).
-# Steps: javac (Java 7 classes, android-19 on the boot class path) + the Android SDK's d8 (--min-api 19) build the classes; baksmali 2.5.2 (-a 19) takes both dexes apart (the new
-# classes overwrite the old ones); the .py hooks edit the tree (status 1 when a place is not found exactly once or the edit is there already); smali 2.5.2 (-a 19, one thread: the same
-# input gives the same bytes) puts it back together. Needs a JDK, ANDROID_HOME (or ~/Library/Android/sdk) with platforms/android-19 and build-tools/35.0.0, python3, and the smali / baksmali
-# 2.5.2 jars (SMALI_JARS, default: the repository's tools/bin).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 3 ] || { sed -n '2,3p' "$0"; exit 2; }

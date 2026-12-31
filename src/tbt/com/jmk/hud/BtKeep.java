@@ -5,12 +5,12 @@ import java.lang.reflect.Method;
 
 import android.util.Log;
 
-/**
- * jmk-autoplay-hud 0.2.6 (AGPL-3.0, as this package; JMK's own code, after the cp_keepbt setting of Danpung 0.8.0-r6c, AGPL-3.0).
- * Wireless CarPlay keeps the phone's Bluetooth connected.
- * 0.3.10: OFF by default (2026-12-01): the switch persist.leafia.cp.keepbt must be "1" (menu key cp_keepbt = 1); a missing key is the stock behaviour.
- * Every call is inside try / catch Throwable: a missing class or field, an unreadable value or any exception means the stock code runs.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). Wireless CarPlay keeps the phone's Bluetooth connected. */
+
+
+
+
+
 public final class BtKeep {
     private static final String TAG = "JMKHUD";
     private static final String SWITCH = "persist.leafia.cp.keepbt";
@@ -20,7 +20,7 @@ public final class BtKeep {
 
     private BtKeep() { }
 
-    /** The stock call that tells the Bluetooth service CarPlay is connected: true = leave it out. */
+
     public static boolean keep(boolean connect) {
         try {
             boolean wireless = flag("sCpWireless");
@@ -40,23 +40,23 @@ public final class BtKeep {
         }
     }
 
-    /** A CarPlay session started (mode 1 = wireless). */
+
     public static void start(int mode) {
         try {
             if (mode != 1) endedWireless = false;
             Log.i(TAG, "BtKeep: session started mode=" + mode);
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
-    /** A CarPlay session ended (mode 1 = wireless). */
+
     public static void end(int mode) {
         try {
             if (mode == 1) endedWireless = true;
             Log.i(TAG, "BtKeep: session ended mode=" + mode);
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
@@ -66,18 +66,18 @@ public final class BtKeep {
         return f.getBoolean(null);
     }
 
-    /** Off only for "0"; absent or anything else is on. A value that cannot be read gives an exception: the stock code runs. */
+
     private static boolean switchOn() throws Exception {
         Method m = Class.forName("android.os.SystemProperties").getMethod("get", String.class);
         Object v = m.invoke(null, SWITCH);
-        return "1".equals(v);   // 0.3.10: off unless the value is "1" (a missing key, "" or anything else is the stock behaviour)
+        return "1".equals(v);
     }
 
     private static String caller() {
         StackTraceElement[] st = new Throwable().getStackTrace();
         for (int i = 0; i + 1 < st.length; i++) {
             if ("keep".equals(st[i].getMethodName()) && BtKeep.class.getName().equals(st[i].getClassName())) {
-                // [i + 1] is the stock method that was asked (its own frame), [i + 2] the one that called it
+
                 StackTraceElement c = i + 2 < st.length ? st[i + 2] : st[i + 1];
                 String cn = c.getClassName();
                 return cn.substring(cn.lastIndexOf('.') + 1) + "." + c.getMethodName();

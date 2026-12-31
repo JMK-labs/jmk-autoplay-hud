@@ -1,15 +1,15 @@
 package com.jmk.hud;
 
-/**
- * jmk-autoplay-hud 0.7.1 late: Release's clear and the stock "same as last" test of the next HUD list frame, on the JVM.
- *
- * The managers below model the two stock methods the HUD pack ships (HKMC_GPM delta: sendHudList with HudList.force at the "same as last" test, sendHudBlank's
- * resets; HKMC_DiPO bridge delta: e/u.sendHud with the same test). Only the parts the test reads are modelled: a picture id >= 64, the next picture from mHudFresh /
- * mHudNext (no ahead), the road text, HudList.force(), then the send and mHudType / mHudNext / mHudRoad. HudList, Release and LaneStale are the real classes.
- * Run twice: hud_relhud off (persist.gen5w.hud.relhud.on absent: the clear of 0.7.1, whose outputs are written down as the "off" values: the frame held after a clear)
- * and on (the stock blank's frame record).
- *   java com.jmk.hud.ReleaseHudTest
- */
+
+
+
+
+
+
+
+
+
+
 public final class ReleaseHudTest {
     static int ok, bad;
 
@@ -18,7 +18,7 @@ public final class ReleaseHudTest {
         else { bad++; System.out.println("FAIL " + w + ": want " + want + " got " + got); }
     }
 
-    /** the real clearing calls (the tests of ReleaseTest put their own) */
+
     static final Release.Act REAL = Release.act;
 
     public static final class FakeCluster {
@@ -30,7 +30,7 @@ public final class ReleaseHudTest {
         public void updateLaneInfo(byte[] f) { lanes++; }
     }
 
-    /** Android Auto: GpmNaviTBTManager's HUD part (sendHudList, sendHudBlank) as the pack ships it */
+
     static final class FakeGpm {
         private int mDisplayType;
         private int mHudType = -1, mHudNext, mHudFresh;
@@ -38,7 +38,7 @@ public final class ReleaseHudTest {
         private FakeCluster mClusterService = new FakeCluster();
         int held, ownBlanks;
 
-        /** the turn picture of an update (onNextTurn ... updateTBTInfo), its distance noted the way Near.aa notes it (-1: none) */
+
         void update(int type, String road, int meters) {
             mDisplayType = type;
             mRoad = road;
@@ -79,7 +79,7 @@ public final class ReleaseHudTest {
         }
     }
 
-    /** CarPlay: the DiPO update instance (e/u): its cluster Ak and sendHud's frame record */
+
     static final class FakeU {
         private FakeCluster Ak = new FakeCluster();
         private int mHudType = -1, mHudNext;
@@ -114,11 +114,11 @@ public final class ReleaseHudTest {
         HudList.reset();
     }
 
-    /**
-     * 0.7.1 (b1d6fbe2): every Release clear, with hud_relhud on or off, stops the 0xF2 keepalive (HudList.blanked before the blank), so neither keepalive
-     * (hud_f2ka: sendHud's force, the GPM unit tick's kaTick) brings the passed maneuver back. Shows a frame with the keepalive switch on, clears, and
-     * gives "<kaTick before>/<kaTick after>" (1 = it would send the frame again, 0 = not).
-     */
+
+
+
+
+
     static long clock;
 
     static String kaAcross(Runnable clear) {
@@ -147,13 +147,13 @@ public final class ReleaseHudTest {
         public void run() { REAL.clear(); }
     };
 
-    /** the value expected with the switch on, or off (the clear of 0.7.1) */
+
     static Object w(boolean on, Object onV, Object offV) { return on ? onV : offV; }
 
     public static void main(String[] a) {
         run(false);
         run(true);
-        // a value other than "1" is off
+
         flag = "true";
         reset();
         eq("relhud: only \"1\" is on", false, Release.relhud());
@@ -166,7 +166,7 @@ public final class ReleaseHudTest {
     static void run(boolean on) {
         flag = on ? "1" : "";
         String m = on ? "on " : "off ";
-        // ---- Android Auto
+
         reset();
         FakeGpm g = new FakeGpm();
         Release.seen(g.mClusterService);
@@ -192,7 +192,7 @@ public final class ReleaseHudTest {
         g.update(67, "", 30);
         eq(m + "aa: a clear stops the keepalive (HudList.blanked, b1d6fbe2)", "1/0", kaAcross(CLEAR));
 
-        // no manager known (a build or an update without the 5b hook): the three calls as before, and the stock test then holds the same frame
+
         reset();
         Release.forget();
         g = new FakeGpm();
@@ -205,7 +205,7 @@ public final class ReleaseHudTest {
         eq(m + "aa, no manager: the same frame is held after the clear (the case the manager fixes)", "1/1", c.lists + "/" + g.held);
         eq(m + "aa, no manager: a clear stops the keepalive", "1/0", kaAcross(CLEAR));
 
-        // a manager without sendHudBlank: the three calls, and the fields it has are reset as sendHudBlank would
+
         reset();
         Release.forget();
         g = new FakeGpm();
@@ -217,7 +217,7 @@ public final class ReleaseHudTest {
         eq(m + "aa, a manager without the method: the three calls", "1/1", c.blanks + "/" + c.subs);
         eq(m + "aa, a manager without the method: the no-picture call once (audit D-07)", 1, c.infos);
 
-        // ---- CarPlay
+
         reset();
         Release.forget();
         FakeU u = new FakeU();
@@ -235,7 +235,7 @@ public final class ReleaseHudTest {
         eq(m + "cp: a repeat after that is held", w(on, "2/2", "1/3"), u.Ak.lists + "/" + u.held);
         eq(m + "cp: a clear stops the keepalive", "1/0", kaAcross(CLEAR));
 
-        // no cluster: not done, nothing thrown
+
         reset();
         Release.forget();
         eq(m + "no cluster: not done", false, REAL.clear());

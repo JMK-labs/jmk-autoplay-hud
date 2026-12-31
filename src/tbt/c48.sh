@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# 0.3.22: a 0.3.21 result dex of HKMC_GPM (every profile's) or of the HKMC_DiPO bridge build -> the same build with the 0.3.22 changes:
-#   src/tbt/c48.sh gpm  <result dex> <out dex>     Android Auto: the fork / on-ramp far picture follows the near layout's direction (Turns)
-#       class Turns replaced
-#   src/tbt/c48.sh dipo <result dex> <out dex>     CarPlay, the bridge build only: the far picture of an on-ramp / change of expressway follows the near layout (Turns), the lane hold with a lead
-#       (Trig.laneLead, Evt.laneLead / holdReset, RawLanes), and the bridge's wait for the local service before BT_ATTACHED (Callout.openThen; hook wait.py in Bridge)
-#       classes Turns Trig Evt RawLanes Callout replaced; hook wait.py. A turn-by-turn-only DiPO build (no Callout, no RawLanes) is refused (exit 3): it keeps its result.
-# Exit 3: the base build is not the expected one, or a hook does not fit. Steps and tools as c47.sh: javac (Java 7, android-19; -encoding UTF-8), the Android SDK's d8 (--min-api 19),
-# baksmali / smali 2.5.2 (-a 19, one thread: the same input gives the same bytes). Then every call into com/jmk/hud of the result is checked against the methods the result has.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 3 ] && { [ "$1" = gpm ] || [ "$1" = dipo ]; } || { sed -n 2,9p "$0"; exit 2; }

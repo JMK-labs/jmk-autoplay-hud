@@ -1,6 +1,6 @@
 package com.hkmc.cluster;
 import java.io.FileOutputStream;
-/** test stand-in: every call is written to $FAKE_CALLS, one line each */
+
 public class NavigationCluster {
     static Object mService = new Object();
     public static class CrossroadName { public String name; }

@@ -6,32 +6,32 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-/**
- * Cluster text test (run as root through app_process by NEMESIS.sh).
- *   P check <log>          the cluster calls this tool needs are there (exit 0) or not (exit 3)
- *   P bytes                 the bytes each test text gives (no cluster call)
- *   P run <log> <dir>       start, three test screens of 15 s, end. Nothing new goes out (start, each screen, done) before a check that began after its ask
- *                           is good; while anything is up, no good check for 6 s clears the screen (exit 7: alive and operation left to the script);
- *                           <dir>/stop ends it at once (exit 4)
- *   P end <log> [phone]     the end calls only; phone: a phone projection came in, so the owner state (alive, operation) is left to it
- * Every call and its result goes into <log>, one line each.
- */
+
+
+
+
+
+
+
+
+
+
 public final class P {
     private P() { }
 
-    static final String ROAD = "예단포1로";   // the road name of the report
-    static final String TURN = "우회전";          // the turn word of the report
-    static final int TYPE = 0x43;                             // right turn, 90 degrees (the display type the stock code gives it)
-    static final float DIST = 150f;                           // metres (scale 0)
+    static final String ROAD = "예단포1로";
+    static final String TURN = "우회전";
+    static final int TYPE = 0x43;
+    static final float DIST = 150f;
     static final int SCREEN_MS = env("PROBE_SCREEN_MS", 15000);
-    static final int GATE_MS = 20000;   // the script's check takes up to about 10 s (P answer within 8 s)
-    static final int LEASE_MS = 6000;   // after the start: no good check for this long clears the screen at once
+    static final int GATE_MS = 20000;
+    static final int LEASE_MS = 6000;
 
     static int env(String k, int d) { try { String v = System.getenv(k); return v == null ? d : Integer.parseInt(v); } catch (Throwable t) { return d; } }
 
     static FileOutputStream out;
     static int failed, endFailed;
-    static boolean phone;   // a phone projection came in: the end does not set the owner state
+    static boolean phone;
     static Object nc;
     static Class<?> ncC, crC;
 
@@ -110,7 +110,7 @@ public final class P {
         }
     }
 
-    /** variant 1: as today; 2: ended by a NUL character (a C string's end); 3: one character more at the end, as today */
+
     static String text(String s, int variant) throws Exception {
         if (variant == 2) return s + "\u0000";
         if (variant == 3) return s + "X";
@@ -189,7 +189,7 @@ public final class P {
                 m("updateTBTInfo", int.class, int.class, float.class, float.class, int.class, int.class, int.class, int.class, int.class),
                 8, 0, 0f, 0f, -1, 0, 0, 0, -1);
         if (phone) { log("end: a phone came in: alive and operation left to it"); return; }
-        // back to the built-in navigation's own state (alive, operation 1): it owns the cluster when no phone is there and does not send these again by itself
+
         call("end: responseNaviAliveStatus(true)", m("responseNaviAliveStatus", boolean.class), true);
         call("end: updateOperationStatus(1)", m("updateOperationStatus", int.class), 1);
     }
@@ -197,17 +197,17 @@ public final class P {
     static boolean stopped(String stop) {
         File f = new File(stop);
         if (!f.exists()) return false;
-        phone = true;   // only an explicit "nophone" gives the whole end (empty, cut or unreadable: as with a phone)
+        phone = true;
         try { java.io.FileInputStream in = new java.io.FileInputStream(f); try { phone = in.read() != 'n'; } finally { in.close(); } } catch (Throwable t) { }
         return true;
     }
 
-    // The handshake with the script: Java writes want with a number (whole, by rename); the script takes it (by rename), checks the stick, P, phone and guidance,
-    // and only when all are good writes ok with the same number (by rename). An ok with the number of the latest ask is a check that began after that ask;
-    // an ok with an older number is a good check too, but older.
-    static int seq;          // the number of the latest ask
-    static long askedAt;     // when it was made
-    static long lastGood;    // when the last good check (any number) came back
+
+
+
+    static int seq;
+    static long askedAt;
+    static long lastGood;
 
     static void ask(String dir) throws Exception {
         seq++;
@@ -218,7 +218,7 @@ public final class P {
         if (!t.renameTo(new File(dir + "/want"))) throw new IllegalStateException("ask " + seq + " cannot be written");
     }
 
-    /** 2 = an ok for the latest ask, 1 = an ok for an older ask, 0 = none */
+
     static int answer(String dir) {
         File f = new File(dir + "/ok");
         if (!f.exists()) return 0;
@@ -235,10 +235,10 @@ public final class P {
 
     static final int GO = 0, STOP = 4, LATE = 7;
 
-    /**
-     * Waits until a check that began after a new ask is good (GO). Before the start nothing is on the cluster: up to GATE_MS.
-     * After the start the lease holds: no good check for LEASE_MS -> LATE (the screen is cleared at once by the caller).
-     */
+
+
+
+
     static int gate(String dir, String what, boolean lease) throws Exception {
         String stop = dir + "/stop";
         ask(dir);
@@ -254,7 +254,7 @@ public final class P {
         }
     }
 
-    /** the screen is held for SCREEN_MS while good checks keep coming (asked again after each one) */
+
     static int hold(String dir, int v) throws Exception {
         String stop = dir + "/stop";
         ask(dir);
@@ -268,10 +268,10 @@ public final class P {
         return GO;
     }
 
-    /** how the run ends after a stop (4: the stop file said whether a phone came in) or a late check (7: the screen only; the script decides the rest) */
+
     static int out(int why) {
         if (why == LATE) {
-            phone = true;   // the screen goes now; alive and operation wait for the script, which knows whether a phone came in
+            phone = true;
             log("cleared now; alive and operation left to the script");
             end();
             return LATE;

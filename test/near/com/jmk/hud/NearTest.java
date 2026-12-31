@@ -1,10 +1,10 @@
 package com.jmk.hud;
 
-/**
- * jmk-autoplay-hud 0.1.11: src/tbt/com/jmk/hud/Near.java on the Mac JVM (test/check-scripts.sh runs it). The CarPlay
- * sequences are the ones an AGPL-3.0 Korean-firmware mod code base documents from car logs (Naver Map: issue 76, transitions 15/15, 0/0,
- * 17/17; KakaoNavi: Niro 2026-11-15, the next distance on the old index 30-130 ms before the new index, 6@485).
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
 public final class NearTest {
     static int ok, bad;
 
@@ -17,7 +17,7 @@ public final class NearTest {
         }
     }
 
-    /** DiPO's route guidance object as Near reads it: the current maneuver list in field bd */
+
     static final class Rg {
         int[] bd = { 0 };
     }
@@ -37,7 +37,7 @@ public final class NearTest {
 
     public static void main(String[] a) {
         Near.clock = 1000;
-        // ---------------------------------------------------------------- Android Auto: window and hysteresis
+
         Near.aaForget();
         eq("aa: far above the window", 600, Near.aa(4, 2, 600));
         eq("aa: 470 still far (never near)", 470, Near.aa(4, 2, 470));
@@ -57,7 +57,7 @@ public final class NearTest {
         Near.aaForget();
         eq("aa: after the reset 480 is far", 480, Near.aa(5, 1, 480));
 
-        // ---------------------------------------------------------------- CarPlay: hysteresis
+
         Rg c = new Rg();
         eq("cp: 470 far", 470, cp(c, 3, 2, 470));
         eq("cp: 457 near", 457, cp(c, 3, 2, 457));
@@ -67,7 +67,7 @@ public final class NearTest {
         eq("cp: no item 10 as it came", -1, cp(c, 3, 2, -1));
         eq("cp: 400 near", 400, cp(c, 3, 2, 400));
 
-        // ---------------------------------------------------------------- CarPlay: Naver Map (put-off)
+
         c = new Rg();
         cp(c, 5, 2, 200);
         cp(c, 5, 2, 60);
@@ -84,7 +84,7 @@ public final class NearTest {
         eq("naver: a different distance on a new turn is taken (18@40 -> 21@35)", 35, cp(c, 9, 2, 35));
         eq("naver: no item 10 on the next turn: as it came", -1, cp(c, 10, 2, -1));
 
-        // ---------------------------------------------------------------- CarPlay: KakaoNavi (jump-hold)
+
         c = new Rg();
         cp(c, 2, 2, 90);
         eq("kakao: turn 2 at 6 m", 6, cp(c, 2, 2, 6));
@@ -101,7 +101,7 @@ public final class NearTest {
         eq("kakao: rise 8 -> 35 (passed): held", 8, cp(c, 5, 2, 35));
         eq("kakao: no new index came: the held distance is taken on the same turn", 35, cp(c, 5, 2, 35));
 
-        // ---------------------------------------------------------------- CarPlay: route state and reset
+
         c = new Rg();
         cp(c, 1, 2, 12);
         eq("state: rerouting (5) forgets, metres as they came", 12, Near.cp(c, facts(2, 5), 12));

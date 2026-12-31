@@ -3,10 +3,10 @@ package porter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * jmk patch 4 (Names.paired / Names.members, from NEMESIS 1.18.0): when ProGuard shifts sibling member names so target member b maps to ref a
- * while an unrelated target member a stays unpaired, members() must pick the paired member b regardless of whether a appears before or after b.
- */
+
+
+
+
 public final class PairedMembersTest {
     static int fails, oks;
 
@@ -27,7 +27,7 @@ public final class PairedMembersTest {
         mmap.put("La/X;->f1:I", "f2");
         Names n = new Names(cmap, mmap, new LinkedHashMap<String, String>());
 
-        // Order 1: paired member bar comes BEFORE unpaired member foo (patch 3 overwrote bar with foo!)
+
         Smali.Cls c1 = cls(
                 ".class public La/X;\n.super Ljava/lang/Object;\n\n" +
                 ".field private f2:I\n\n" +
@@ -40,7 +40,7 @@ public final class PairedMembersTest {
         check("paired method before unpaired: picks paired bar", mi1 != null && c1.segs.get(mi1).lines.get(0).contains("bar()V"));
         check("paired field before unpaired: picks paired f2", fi1 != null && c1.segs.get(fi1).lines.get(0).contains("f2:I"));
 
-        // Order 2: unpaired member foo comes BEFORE paired member bar
+
         Smali.Cls c2 = cls(
                 ".class public La/X;\n.super Ljava/lang/Object;\n\n" +
                 ".field private f1:I\n\n" +
@@ -53,7 +53,7 @@ public final class PairedMembersTest {
         check("unpaired method before paired: picks paired bar", mi2 != null && c2.segs.get(mi2).lines.get(0).contains("bar()V"));
         check("unpaired field before paired: picks paired f2", fi2 != null && c2.segs.get(fi2).lines.get(0).contains("f2:I"));
 
-        // Unpaired only: still resolves normally
+
         Smali.Cls c3 = cls(
                 ".class public La/X;\n.super Ljava/lang/Object;\n\n" +
                 ".method public baz()V\n    .registers 1\n    return-void\n.end method\n");

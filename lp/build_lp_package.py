@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud, NEMESIS 1.17 LivePatch build: a deterministic ZIP from lp/package/ (AGPL-3.0, see LICENSE).
-
-    python3 lp/build_lp_package.py            # dist/test/jmk-autoplay-hud-<v>-lp.zip   (a test build)
-    python3 lp/build_lp_package.py --release  # dist/release/jmk-autoplay-hud-<v>.zip, the same bytes (release.sh)
-
-A test build never goes to dist/release and is never published from here; the release form is what release.sh makes. Same inputs and the same built date
-(JMK_BUILT_DATE=YYYY-MM-DD, default today) give the same bytes. Nothing is obfuscated: the zip is the source.
-Ships: the patch data (tools/p/<name>, with the one-line set id tools/p/set), the four CarPlay library recipes (the lane recipe for libiap2session.so, gated on one md5; no converter recipe, no libev6aac.so),
-tools/hud-step + lpatch, the legacy restore, the sources the legacy zip carries. NEMESIS.data's [patch.N] sections and migrate.meta are written here.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import datetime, hashlib, os, re, struct, sys, zipfile
 from pathlib import Path
 
@@ -16,48 +7,28 @@ LP = Path(__file__).resolve().parent
 PROJECT = LP.parent
 
 PKG = LP / 'package'
-RECIPES_DIR = LP / 'recipes'     # the four CarPlay library recipes (data; the zip carries them as tools/recipes/<id>.recipe)
-RECIPES2_DIR = LP / 'recipes2'   # 0.6.0 (6t / 5k): the v2 recipes of Wireless AutoPlay's so-port, byte for byte as tools/recipes2/<id>.r2, in the order of recipes2/order
-TOP_FILES = ('LICENSE', 'NOTICE.md', 'src/jmkhud/CodeSum.java',   # README.md not in the zip from the version after 0.6.2 (the version history is on GitHub and in the notes)
-             'src/build-codesum.sh',   # 0.1.3: tools/codesum.jar's source rides along
-             # 0.1.11: the source of the GPM / DiPO near-turn change (our class and the hooks on Leafia's code)
+RECIPES_DIR = LP / 'recipes'
+RECIPES2_DIR = LP / 'recipes2'
+TOP_FILES = ('LICENSE', 'NOTICE.md', 'src/jmkhud/CodeSum.java',
+             'src/build-codesum.sh',
              'src/tbt/com/jmk/hud/Near.java', 'src/tbt/near-hooks.diff', 'src/tbt/build.sh',
-             # 0.1.13: the DiPO wireless iAP2 fix (applied by src/tbt/build.sh)
              'src/tbt/wireless-iap2.diff',
-             # 0.1.18: the DiPO bridge CarPlay-channel iAP2 resume (applied by src/tbt/build.sh)
              'src/tbt/cp-iap-resume.diff',
-             # 0.1.19: the turn-by-turn release at the session's end + the com.jmk.hud.TBT_CLEAR receiver
              'src/tbt/com/jmk/hud/TbtClear.java', 'src/tbt/stubs/com/hkmc/cluster/NavigationCluster.java',
              'src/tbt/tbt-clear.py', 'src/tbt/clear.sh',
-             # 0.1.22: the CarPlay bridge's iPhone check (applied by src/tbt/apple.sh)
              'src/tbt/com/jmk/hud/Apple.java', 'src/tbt/apple.py', 'src/tbt/apple.sh',
-             # 0.1.29: the CarPlay lane values (applied by src/tbt/lanes.sh)
              'src/tbt/com/jmk/hud/Lanes.java', 'src/tbt/lanes.py', 'src/tbt/lanes.sh', 'src/tbt/stubs/com/leafia/kr/LeafiaLane.java',
-             # 0.3.3: the CarPlay lane message arrives raw; its decoder (applied by src/tbt/rawlanes.sh)
              'src/tbt/com/jmk/hud/RawLanes.java', 'src/tbt/rawlanes.py', 'src/tbt/rawlanes.sh', 'src/tbt/stubs/com/tcc/iap2/Iap2NotiMsg.java',
-             # 0.1.33: the cluster near-turn distance bar from the phone's guidance (applied by src/tbt/bar.sh; Near.java
-             # here replaces the 0.1.11 class of src/tbt/com/jmk/hud)
              'src/tbt/bar/com/jmk/hud/Near.java', 'src/tbt/bar/com/jmk/hud/CpDist.java', 'src/tbt/bar/com/jmk/hud/Bar.java',
              'src/tbt/bar/com/jmk/hud/BarOut.java', 'src/tbt/bar/com/jmk/hud/NaviBar.java', 'src/tbt/bar.py', 'src/tbt/bar.sh',
-             # 0.1.34: the turn pictures as the stock Korean navigation draws them (applied by src/tbt/turns.sh)
              'src/tbt/turns/com/jmk/hud/Turns.java', 'src/tbt/turns/com/jmk/hud/TurnsOut.java', 'src/tbt/turns.py', 'src/tbt/turns.sh',
-             # 0.1.36: the stock CarPlay table numbers back in the turn-by-turn-only DiPO builds (src/tbt/cpstock.sh)
              'src/tbt/cpstock.py', 'src/tbt/cpstock.sh',
-             # 0.2.0: the DiPO bridge asks the local JMK service before it starts the car hotspot (applied by src/tbt/callout.sh);
-             # src/callout/ is the client library copy (JMK's own, AGPL-3.0 compatible)
              'src/tbt/com/jmk/hud/Callout.java', 'src/tbt/callout.py', 'src/tbt/callout.sh',
-             # 0.2.2: Android Auto guidance is not switched off by silence (guide.sh), the length of the texts handed to the cluster goes into
-             # the log (textlog.sh)
              'src/tbt/guide.py', 'src/tbt/guide.sh', 'src/tbt/textlog.py', 'src/tbt/textlog.sh', 'src/tbt/com/jmk/hud/TextLog.java',
-             # 0.3.20: the HUD list frame sent again for a new distance (the hook of hudlist.py; Near tells it the distance)
              'src/tbt/bar/com/jmk/hud/HudList.java', 'src/tbt/hudlist.py',
-             # 0.3.20: the maneuver index rule and the maneuver message lines (the hook of idxhook.py)
              'src/tbt/com/jmk/hud/Idx.java', 'src/tbt/idxhook.py',
-             # 0.3.20: the wording test aid (a word file the tester puts on the unit; no word list in the source)
              'src/tbt/bar/com/jmk/hud/Words.java',
-             # 0.3.21: one decision per update, one emit for both units (the frame record, rule C, the HUD twin / blank, one text), its hooks and the reference check of a built result
              'src/tbt/bar/com/jmk/hud/Out.java', 'src/tbt/out.py', 'src/tbt/linkcheck.py', 'src/tbt/c47.sh',
-             # 0.6.8+ (h41/h42): GPM/DiPO/Navi improvements, CarPlay turn/junction, MainOwner & cluster restore, wired AA UTF-8 clamp, porter/pcheck sources
              'src/tbt/bar/com/jmk/hud/AaEnd.java', 'src/tbt/bar/com/jmk/hud/EvtLine.java',
              'src/tbt/bar/com/jmk/hud/Facility.java', 'src/tbt/bar/com/jmk/hud/Guide.java',
              'src/tbt/bar/com/jmk/hud/GuideKind.java', 'src/tbt/bar/com/jmk/hud/LaneStale.java',
@@ -80,19 +51,18 @@ TOP_FILES = ('LICENSE', 'NOTICE.md', 'src/jmkhud/CodeSum.java',   # README.md no
              'src/tbt/stubs/com/leafia/kr/LeafiaNav.java',
              'src/tbt/turns/com/jmk/hud/CpTurn.java', 'src/tbt/turns/com/jmk/hud/CpJunction.java',
              'src/tbt/turns/com/jmk/hud/CpNavBridge.java', 'src/tbt/turns/com/jmk/hud/HudF2Nul.java',
-             'src/tbt/bar/com/jmk/hud/PhoneGate.java',   # 0.7.1: the HUD switch's gate (6w)
-             'src/tbt/bar/com/jmk/hud/AaReady.java',     # next batch: the reconnect guard (6z.1)
-             'src/tbt/bar/com/jmk/hud/AaNavLive.java',   # GitHub #74: opt-in mNavLive promotion on pre-started AA nav (default OFF)
-             'src/tbt/bar/com/jmk/hud/GpmBtRereg.java',  # Issue #61 4b: idempotent BT HFP callback re-registration (default ON)
-             'src/tbt/bar/com/jmk/hud/TurnWait.java', 'src/tbt/bar/com/jmk/hud/FrameWait.java',   # 0.8.5: the turn that waits for its metres (Android Auto), the frame that does (CarPlay) (6z.7)
-             'src/tbt/bar/com/jmk/hud/EffectCheck.java', # porter redesign 4.9: report-only guidance effect telemetry (hud_effcheck)
-             'src/tbt/bar/com/jmk/hud/CpSplitW.java',    # next batch (6z.9): CarPlay wireless split-screen 1280 width fix (hud_cp_split_w)
-             'src/tbt/bar/com/jmk/hud/CpScale.java',     # 1.0.4 (6z.12): CarPlay smaller scaling lifecycle & auto-revert (hud_cp_scale)
-             'src/tbt/bar/com/jmk/hud/FirstPlay.java',   # 1.0.4 (2026-12-29): AA/CarPlay initial-connect auto-play suppression (hud_first_play)
-             'src/tbt/bar/com/jmk/hud/StarPopup.java',   # 1.0.4 (2026-12-29, Issue #82): skip ★-key GLOBAL_POPUP when AA/CarPlay active (hud_star_popup)
-             'src/cpscale/cpscale.S',                    # 1.0.4 (6z.12): clean-room Thumb-2 /info viewAreas + mm scaling hook
-             'src/tbt/bar/com/jmk/hud/Alive.java',       # hud_ev: does the process of a record still live (6z.6)
-             # 0.7.1 (external audit 12-17): the sources of the 0.7.1 classes the packs carry, so the zip has every source of what it ships
+             'src/tbt/bar/com/jmk/hud/PhoneGate.java',
+             'src/tbt/bar/com/jmk/hud/AaReady.java',
+             'src/tbt/bar/com/jmk/hud/AaNavLive.java',
+             'src/tbt/bar/com/jmk/hud/GpmBtRereg.java',
+             'src/tbt/bar/com/jmk/hud/TurnWait.java', 'src/tbt/bar/com/jmk/hud/FrameWait.java',
+             'src/tbt/bar/com/jmk/hud/EffectCheck.java',
+             'src/tbt/bar/com/jmk/hud/CpSplitW.java',
+             'src/tbt/bar/com/jmk/hud/CpScale.java',
+             'src/tbt/bar/com/jmk/hud/FirstPlay.java',
+             'src/tbt/bar/com/jmk/hud/StarPopup.java',
+             'src/cpscale/cpscale.S',
+             'src/tbt/bar/com/jmk/hud/Alive.java',
              'src/tbt/bar/com/jmk/hud/NaviPri.java', 'src/tbt/bar/com/jmk/hud/StockLanes.java', 'src/tbt/bar/com/jmk/hud/StockHold.java', 'src/tbt/bar/com/jmk/hud/StockLaneDist.java', 'src/tbt/bar/com/jmk/hud/SlanesNext.java', 'src/tbt/bar/com/jmk/hud/LaneEngineV2.java', 'src/tbt/bar/com/jmk/hud/CpShadow.java', 'src/tbt/bar/com/jmk/hud/NaviTbtTrace.java', 'src/tbt/turns/com/jmk/hud/CpFields.java', 'src/tbt/navi_wire.py',
              'src/porter/build-pcheck.sh', 'src/porter/pfix.py', 'src/porter/pfix.sh', 'src/porter/pfix-family.py',
              'src/porter/check/com/jmk/hud/porter/PortCheck.java',
@@ -106,15 +76,13 @@ TOP_FILES = ('LICENSE', 'NOTICE.md', 'src/jmkhud/CodeSum.java',   # README.md no
              'src/porter/stubs/com/daudio/app/dipo/e/u.java',
              'src/porter/stubs/com/daudio/app/dipo/service/au.java',
              'lp/recipes2/aa-wired-utf8-infobank.S',
-             # 0.2.4: CarPlay guidance not ended by silence, each blank of the cluster's turn-by-turn named in the log (cpend.sh)
              'src/tbt/cpend.py', 'src/tbt/cpend.sh', 'src/tbt/evt.py', 'src/tbt/evt.sh', 'src/tbt/com/jmk/hud/EndLog.java', 'src/tbt/com/jmk/hud/Evt.java', 'src/tbt/com/jmk/hud/Keep.java',
-             # 0.2.6: wireless CarPlay keeps the phone's Bluetooth connected (btkeep.sh)
              'src/tbt/btkeep.py', 'src/tbt/btkeep.sh', 'src/tbt/com/jmk/hud/BtKeep.java',
              'src/callout/jmkhud/link/Gate.java', 'src/callout/jmkhud/link/Lex.java', 'src/callout/jmkhud/link/Clock.java',
              'src/callout/jmkhud/link/Frame.java', 'src/callout/jmkhud/link/Helper.java',
              'src/callout/jmkhud/link/HookClient.java', 'src/callout/jmkhud/link/Log.java',
              'src/callout/jmkhud/link/Transport.java', 'src/callout/jmkhud/link/Wire.java',
-             # nport-src-start (lp/nport/sync-nport.py writes this block: the source of tools/nport/nport, a copy of <top>/tools/nport)
+             # nport-src-start
              'src/nport/Cargo.toml', 'src/nport/Cargo.lock', 'src/nport/.cargo/config.toml',
              'src/nport/Dockerfile', 'src/nport/build.sh', 'src/nport/LICENSES-crates.txt',
              'src/nport/src/deodex.rs', 'src/nport/src/dexfile.rs', 'src/nport/src/err.rs',
@@ -131,7 +99,6 @@ def field(text, key):
 
 
 def built_stamp(data):
-    """NEMESIS.data plus a '# built=YYYY-MM-DD' comment: the MAP menu's ABOUT screen shows it."""
     text = data.decode('utf-8')
     if '\n# built=' in text:
         return data
@@ -143,10 +110,10 @@ def built_stamp(data):
 FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
-RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')   # not carplay-utils-converter: libev6aac.so is not shipped
-LP_VERSION = '1.0.4'    # 1.0.4 (2026-12-29, set h57): #61 GPM BT re-registration (GpmBtRereg), #83 stock lane distance cadence (StockLaneDist), CarPlay split-width + display scale (CpSplitW, CpScale, carplay-core-scale.r2).
-LEGACY_BELOW = '0.3.1'  # the first LivePatch HUD version: an installed HUD below it is the legacy one (migrate.meta legacy_below)
-VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(\.\d+)?$')   # 0.3.20: a test build may carry a fourth number (0.3.19.1); a release has three
+RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')
+LP_VERSION = '1.0.5'
+LEGACY_BELOW = '0.3.1'
+VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(\.\d+)?$')
 
 
 def recipe_lib(rid):
@@ -158,7 +125,6 @@ def recipe_lib(rid):
 
 
 def recipes2_order():
-    """the ids of lp/recipes2/order ('#' lines skipped); every one must have its .r2 file, and no .r2 file may be left out"""
     ids = [l.strip() for l in (RECIPES2_DIR / 'order').read_text().splitlines() if l.strip() and not l.startswith('#')]
     have = sorted(p.stem for p in RECIPES2_DIR.glob('*.r2'))
     if sorted(ids) != have:
@@ -167,7 +133,6 @@ def recipes2_order():
 
 
 def targets():
-    """lp/package/targets: the LivePatch steps' targets in the order of the [patch.N] sections: [kind, name, stop package or None]."""
     out = []
     for line in (PKG / 'targets').read_text(encoding='utf-8').splitlines():
         w = line.split()
@@ -196,9 +161,6 @@ def sections(tg):
 
 
 def car_code_gate(entries):
-    """0.3.12: a release zip with a field car id in it is refused (2026-12-01: 0.3.11 shipped five 4-character ids in a comment). The files of the zip go to a temp
-    folder and tools/jmk-autoplay-hud/car-code-gate.sh (8-character codes, the known codes, 4-character ids) runs on it. The gate lives in the main tree (JMK_MAIN_TREE, default this checkout's
-    tools/); a public rebuild from the source tarball has none and says so."""
     import subprocess
     import tempfile
     cands = ([Path(os.environ['JMK_MAIN_TREE']) / 'tools' / 'jmk-autoplay-hud' / 'car-code-gate.sh'] if os.environ.get('JMK_MAIN_TREE') else []) + [
@@ -232,7 +194,6 @@ def _uleb128(b, off):
 
 
 def _dex_added_classes(dex, partial):
-    """Descriptors of all classes in a rule dex whose type_idx is not in partial (matches tools/nport/src/port.rs)."""
     if len(dex) < 112 or dex[:4] != b'dex\n':
         raise ValueError('rule dex is not a DEX file')
     str_sz, str_off = struct.unpack_from('<II', dex, 56)
@@ -258,7 +219,6 @@ def _dex_added_classes(dex, partial):
 
 
 def jnp_added_classes(raw, dex_lookup, label):
-    """Parse JNP1/JNP2 rule bytes and return (pack_name, added_class_descriptors)."""
     if len(raw) < 44 or raw[:4] not in (b'JNP1', b'JNP2'):
         raise SystemExit('%s is not a JNP1/JNP2 rule file' % label)
     is_v2 = raw[:4] == b'JNP2'
@@ -284,11 +244,11 @@ def jnp_added_classes(raw, dex_lookup, label):
         return s
 
     pack = rd_str()
-    rd_str()  # app
-    rd_str()  # note
+    rd_str()
+    rd_str()
     if off + 8 > len(body):
         raise SystemExit('%s truncated header' % label)
-    off += 8  # head, ctx
+    off += 8
     if is_v2:
         if off + 32 > len(body):
             raise SystemExit('%s truncated JNP2 dex sha256' % label)
@@ -330,9 +290,6 @@ OPT_CLASSES = frozenset({'Lcom/jmk/hud/FirstPlay;', 'Lcom/jmk/hud/StarPopup;'})
 
 
 def nport_gate(entries):
-    """0.8.3 (PROCESS-FLOWS 6t "2c. nport", audit #4): nport-only HUD MUST carry tools/nport/nport, its pins and source, rules/PACKS, rules/INDEX,
-    at least one .jnp and ours.txt for every pack listed in rules/PACKS, indexed rules/dex/*.dex when any JNP2 rule is present,
-    and every pack's ours.txt MUST match the exact added classes of every .jnp rule in that pack (1.0.3)."""
     names = [n for n in entries if n.startswith('tools/nport/')]
     if 'tools/nport/nport' not in entries:
         raise SystemExit('tools/nport/nport is missing (HUD >= 0.8.3 is nport-only and requires the Rust porter binary)')
@@ -343,7 +300,7 @@ def nport_gate(entries):
         raise SystemExit('tools/nport/nport is not an ARM executable')
     if not pin or hashlib.sha256(b).hexdigest() != pin[0] or not md5 or hashlib.md5(b).hexdigest() != md5[0]:
         raise SystemExit('tools/nport/nport is not the build tools/nport/nport.sha256 / nport.md5 pin (run lp/nport/sync-nport.py)')
-    nt = entries.get('tools/nport/nport.NOTICE.txt', b'')   # PM 12-17: the binary is statically linked with musl and Rust std; their notices ship next to it
+    nt = entries.get('tools/nport/nport.NOTICE.txt', b'')
     if not (nt.startswith(b'nport (tools/nport/nport) is statically linked with musl libc') and b'Rich Felker' in nt and b'LICENSE-APACHE' in nt):
         raise SystemExit('tools/nport/nport ships without tools/nport/nport.NOTICE.txt (musl and Rust std notices)')
     for s in ('src/nport/Cargo.toml', 'src/nport/Cargo.lock', 'src/nport/src/main.rs'):
@@ -436,7 +393,7 @@ def nport_gate(entries):
 def main():
     data = (PKG / 'NEMESIS.data.in').read_text(encoding='utf-8')
     ver = os.environ.get('JMK_LP_VERSION', LP_VERSION)
-    ap_floor = os.environ.get('JMK_LP_AP_FLOOR')   # a TEST build only: the AutoPlay test build it is tried with (0.6.17.5) is below the release floor in depends
+    ap_floor = os.environ.get('JMK_LP_AP_FLOOR')
     if ap_floor:
         if '--release' in sys.argv[1:] or not re.match(r'^\d+(\.\d+)+$', ap_floor):
             raise SystemExit('JMK_LP_AP_FLOOR is for test builds and a plain version')
@@ -449,7 +406,7 @@ def main():
     sect = sections(tg)
     entries = {}
     for path in sorted(PKG.rglob('*')):
-        if not path.is_file() or path.name.startswith('.') or '__pycache__' in path.parts or path.name.endswith('.in') or path.relative_to(PKG).as_posix() == 'targets':   # targets: the builder's own input (NEMESIS.data carries it)
+        if not path.is_file() or path.name.startswith('.') or '__pycache__' in path.parts or path.name.endswith('.in') or path.relative_to(PKG).as_posix() == 'targets':
             continue
         entries[path.relative_to(PKG).as_posix()] = path.read_bytes()
     nem = data.replace('@VERSION@', ver).rstrip('\n') + '\n\n' + sect
@@ -471,10 +428,10 @@ def main():
     if '--release' in sys.argv[1:]:
         car_code_gate(entries)
     out = PROJECT / 'dist' / 'release' / ('jmk-autoplay-hud-%s.zip' % ver) if '--release' in sys.argv[1:] else PROJECT / 'dist' / 'test' / ('jmk-autoplay-hud-%s-lp.zip' % ver)
-    if '--release' in sys.argv[1:] and os.environ.get('JMK_LP_OUT_DIR'):   # release.sh stages the zip and moves it into dist/release after its gates
+    if '--release' in sys.argv[1:] and os.environ.get('JMK_LP_OUT_DIR'):
         out = Path(os.environ['JMK_LP_OUT_DIR']) / out.name
     out.parent.mkdir(parents=True, exist_ok=True)
-    execs = ('tools/hud-step', 'tools/lpatch', 'tools/nport/nport')   # 0.8.0: nport (hud-step sets 0755 itself too: the mode may not survive the unpack)
+    execs = ('tools/hud-step', 'tools/lpatch', 'tools/nport/nport')
     nport_gate(entries)
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
         for name in sorted(entries):

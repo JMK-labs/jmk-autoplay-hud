@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# 0.3.20: a 0.3.19 result dex of the HKMC_DiPO bridge / turn-by-turn build (CarPlay only; the HKMC_GPM results stay as they are) -> the same build with the 0.3.20 changes:
-#   src/tbt/c46.sh dipo <result dex> <out dex>
-#     Turns (type 0 is no picture, the near layout of an off-ramp 8, nearFacility), TurnsOut (the near layout of a facility picture, the cp-pick line), Near (the distance for HudList), Trig (the trigger "reuse"
-#     is "step") replaced, HudList, Idx and Words added (Word, RawLanes and Evt replaced: the maneuver messages are counted, the highest index is forgotten at the end); two smali hooks: hudlist.py (sendHud: a new distance sends the HUD list frame again) and idxhook.py (u.c: an update with a lower index is ignored). Exit 3: the base build has none of the 0.3.6 classes, or the hook does not fit.
-# Steps and tools as c44.sh: javac (Java 7, android-19; -encoding UTF-8), the Android SDK's d8 (--min-api 19), baksmali / smali 2.5.2 (-a 19, one thread).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 3 ] && [ "$1" = dipo ] || { sed -n '2,5p' "$0"; exit 2; }
@@ -29,7 +24,7 @@ for f in $fam; do
     rm -f "$work/tree/com/jmk/hud/$f.smali" "$work/tree/com/jmk/hud/$f"\$*.smali
     cp "$work/new/com/jmk/hud/$f.smali" "$work/tree/com/jmk/hud/" && for g in "$work/new/com/jmk/hud/$f"\$*.smali; do [ -f "$g" ] && cp "$g" "$work/tree/com/jmk/hud/"; done
 done
-python3 -I "$here/hudlist.py" "$work/tree" >&2 || exit 3   # 0.3.20: the hook of the HUD list frame of the DiPO bridge
-python3 -I "$here/idxhook.py" "$work/tree" >&2 || exit 3     # 0.3.20: the hook of the maneuver index rule (u.c)
+python3 -I "$here/hudlist.py" "$work/tree" >&2 || exit 3
+python3 -I "$here/idxhook.py" "$work/tree" >&2 || exit 3
 java -jar "$jars/smali-2.5.2.jar" a -a 19 -j 1 "$work/tree" -o "$out"
 md5 -q "$out" 2>/dev/null || md5sum "$out"

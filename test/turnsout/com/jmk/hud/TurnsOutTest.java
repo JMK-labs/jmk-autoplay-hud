@@ -2,10 +2,10 @@ package com.jmk.hud;
 
 import java.util.List;
 
-/**
- * jmk-autoplay-hud 0.3.20: the glue TurnsOut puts on Turns (CarPlay): the near layout of a facility picture, the Turn line, the cp-pick line, and HudList (the HUD list frame resent
- * for a new distance). Word, Near and Leafia's facts are stubs the test sets (test/turnsout/stub); Turns, TurnsOut, EvtLine and HudList are the real classes.
- */
+
+
+
+
 public final class TurnsOutTest {
     static int ok, bad;
     static final Object ROUTE = new Object();
@@ -19,7 +19,7 @@ public final class TurnsOutTest {
 
     static String arr5(int[] a) { return a == null ? "null" : a[0] + "/" + a[1] + "/" + a[3]; }
 
-    /** one CarPlay update: far icon through cpFar, near through cpNear, then cpSent; returns {far, near} */
+
     static int[] update(int[] facts, int fac, int table, int icon, int[] leafia, int meters) {
         com.leafia.kr.LeafiaCpStandard.FACTS = facts;
         Word.fac = fac;
@@ -36,7 +36,7 @@ public final class TurnsOutTest {
         return null;
     }
 
-    /** the facts of a type-30 roundabout exit at junction 1: {type, side, junction, exit, hasExit, maneuver, distance} */
+
     static int[] ring(int side, int exit, boolean hasExit) {
         return new int[] { 30, side, 1, exit, hasExit ? 1 : 0, 1, 200 };
     }
@@ -49,10 +49,10 @@ public final class TurnsOutTest {
 
     static String frame(int[] a) { return a[0] + "/" + a[1] + "/" + a[2] + "/0x" + Integer.toHexString(a[3]); }
 
-    /** ClusterService$NaviCluster.updateTBTInfo: byte 3 of the turn frame, from the float NavigationCluster passes on */
+
     static int dirByte(float dir) { return Math.round(dir % 360f / 7.5f); }
 
-    /** the step (0..15) of a road bit of sideBit's layout */
+
     static int roadStep(int bit) {
         int k = Integer.numberOfTrailingZeros(bit);
         return k < 8 ? k : k + 1;
@@ -63,7 +63,7 @@ public final class TurnsOutTest {
         return TurnsOut.cpNearOut(new int[] { n[0], n[1], 50, 0 });
     }
 
-    /** 1.0.0 hud_ringdir (on as shipped, GitHub #71): the near roundabout's arrow at the step of its road; off = the frame as before */
+
     static void ringDir() {
         for (String mode : new String[] { "1", "" }) for (int display = 32; display <= 33; display++) for (int a = -360; a <= 360; a++) {
             android.os.SystemProperties.VALUES.put(TurnsOut.P_RING8, mode);
@@ -90,7 +90,7 @@ public final class TurnsOutTest {
         int[][] some = { { 0, 0 }, { 15, 22 }, { 30, 22 }, { 45, 45 }, { 60, 67 }, { 75, 67 }, { 90, 90 }, { 105, 112 }, { 120, 112 }, { 135, 135 }, { 150, 157 }, { 165, 157 }, { 180, 180 }, { 195, 202 }, { 210, 202 },
             { 225, 225 }, { 240, 247 }, { 255, 247 }, { 270, 270 }, { 285, 292 }, { 300, 292 }, { 315, 315 }, { 330, 337 }, { 345, 337 }, { -30, 337 }, { -90, 270 }, { -180, 180 }, { -15, 337 } };
         for (int[] s : some) eq("ring dir: " + s[0] + " -> " + s[1], s[1], ringFrame(32, s[0], true)[1]);
-        // the line: the direction that went out, "+step" only when it was moved
+
         android.os.SystemProperties.VALUES.put(TurnsOut.P_RING8, "1");
         TurnsOut.propsForget();
         int[] f = ringFrame(32, 30, true);
@@ -99,7 +99,7 @@ public final class TurnsOutTest {
         f = ringFrame(32, 90, true);
         TurnsOut.cpSent(99, f[0], f[1]);
         eq("ring dir: the line of an arrow on its step", true, last("Turn: cp").endsWith("/ near 32 @90 (leafia)"));
-        // no angle: the frame as before; an update without the angle keeps the committed near (CpTurn), whose direction is the phone's: the same step, no jump back
+
         int[] none = { 32, 0, 50, 0 };
         TurnsOut.cpNear(new int[] { 32, 0 }, ring(0, 0, false));
         eq("ring dir, no angle: the same array", true, TurnsOut.cpNearOut(none) == none && none[1] == 0);
@@ -125,12 +125,12 @@ public final class TurnsOutTest {
         TurnsOut.propsForget();
     }
 
-    /** the facts of a junction-0 turn: {type, side, junction, exit, hasExit, maneuver, distance} */
+
     static int[] turn(int exit, boolean hasExit) {
         return new int[] { 2, 0, 0, exit, hasExit ? 1 : 0, 1, 200 };
     }
 
-    /** 0.7.1 hud_side (opt-in): the near frame's side-street bits from the junction element angles; off (absent / other values) = the same array, untouched, no line */
+
     static void side() {
         android.os.SystemProperties.VALUES.remove(TurnsOut.P_RING8);
         TurnsOut.propsForget();
@@ -145,32 +145,32 @@ public final class TurnsOutTest {
             eq("side off (" + v + "): sideOn false", false, TurnsOut.sideOn());
         }
         eq("side off: no side line", lines0, count("Turn: side"));
-        // Turns.sideBit is ring8 (a)'s mapping (shared, not a copy)
+
         int[][] bits = { { 0, 0x1 }, { 11, 0x1 }, { 12, 0x2 }, { 90, 0x10 }, { 157, 0x80 }, { 180, 0 }, { -180, 0 }, { 202, 0x100 }, { 270, 0x800 }, { -90, 0x800 }, { -23, 0x4000 }, { 359, 0x1 }, { 45, 0x4 } };
         for (int[] b : bits) eq("sideBit " + b[0], b[1], Turns.sideBit(b[0]));
-        // the stock navigation's own turn frames (12-23, the most frequent of 299 of 34 cars: side-street field, direction x 10): the way the car goes is in the field, its own bit by this table
+
         int[][] stock = { { 0x3, 225 }, { 0x811, 2700 }, { 0x811, 900 }, { 0x810, 900 }, { 0x11, 900 }, { 0x4001, 3375 }, { 0x801, 2700 }, { 0x3, 0 }, { 0x810, 2700 }, { 0x4003, 225 } };
         for (int[] b : stock) eq("the stock's frame 0x" + Integer.toHexString(b[0]) + " at " + b[1] / 10.0, true, (b[0] & Turns.sideBit((b[1] + 5) / 10)) != 0);
         eq("a crossroads, straight on, a road left and right: the stock's 0x811", 0x811, Turns.sideBit(0) | Turns.sideBit(90) | Turns.sideBit(270));
         android.os.SystemProperties.VALUES.put(TurnsOut.P_SIDE, "1");
         TurnsOut.propsForget();
         eq("side on: sideOn", true, TurnsOut.sideOn());
-        // a crossroads, the exit straight ahead: left and right roads -> bits 12 and 4, the exit (0) left out
+
         int[] in = { 13, 90, 50, 0 };
         int[] o = TurnsOut.cpNearOut(in);
         eq("side on: left + right roads, exit 0 left out", "13/90/50/0x810", frame(o));
         eq("side on: the input untouched", 0, in[3]);
         eq("side on: the line", "Turn: side bits=0x810 from angles -90,0,90 exit 0 n=1 near 13 @90", last("Turn: side"));
-        // the exit is the right road: straight + left drawn
+
         TurnsOut.cpNear(new int[] { 13, 90 }, turn(90, true));
         TurnsOut.cpAngles(new int[] { -90, 0, 90, 180 });
         eq("side on: exit 90 left out, the road behind (180) counts", "0x801", "0x" + Integer.toHexString(TurnsOut.cpNearOut(new int[] { 13, 90, 50, 0 })[3]));
-        // no exit angle given: every element counts
+
         TurnsOut.cpNear(new int[] { 13, 0 }, turn(0, false));
         TurnsOut.cpAngles(new int[] { 0, 90 });
         eq("side on, no exit angle: every road", "0x11", "0x" + Integer.toHexString(TurnsOut.cpNearOut(new int[] { 13, 0, 50, 0 })[3]));
         eq("side on, no exit angle: the line says exit none", true, last("Turn: side").contains(" exit none "));
-        // no angles came: no bit made up, the same array
+
         TurnsOut.cpNear(new int[] { 13, 90 }, turn(0, true));
         for (int[] a : new int[][] { null, {} }) {
             TurnsOut.cpAngles(a);
@@ -178,17 +178,17 @@ public final class TurnsOutTest {
             eq("side on, angles " + (a == null ? "null" : "empty") + ": the same array", true, TurnsOut.cpNearOut(na) == na && na[3] == 0);
             eq("side on, no angles: the line", true, last("Turn: side").startsWith("Turn: side bits=none from angles none exit 0 "));
         }
-        // only the exit road / values that are no angle: nothing
+
         TurnsOut.cpAngles(new int[] { 0, 1000, -1000 });
         int[] only = { 13, 90, 50, 0 };
         eq("side on, only the exit and non-angles: the same array", true, TurnsOut.cpNearOut(only) == only);
-        // a side-street value already in the frame is kept
+
         TurnsOut.cpAngles(new int[] { -90, 0, 90 });
         int[] had = { 13, 90, 50, 0x4 };
         eq("side on, the frame already has a side-street value: kept (same array)", true, TurnsOut.cpNearOut(had) == had && had[3] == 0x4);
         eq("side on, kept: the line says so", true, last("Turn: side").endsWith("(kept side 0x4)"));
         eq("side on: null stays null", "null", arr(TurnsOut.cpNearOut(null)));
-        // ring8 first: a 32 frame ring8 (a) changed is ring8's, no side line
+
         android.os.SystemProperties.VALUES.put(TurnsOut.P_RING8, "1");
         TurnsOut.propsForget();
         TurnsOut.cpNear(new int[] { 32, 0 }, ring(0, 90, true));
@@ -196,7 +196,7 @@ public final class TurnsOutTest {
         int sides = count("Turn: side");
         eq("side + ring8 a: ring8's frame (the exit bit only)", "32/90/50/0x10", frame(TurnsOut.cpNearOut(new int[] { 32, 90, 50, 0 })));
         eq("side + ring8 a: no side line for ring8's frame", sides, count("Turn: side"));
-        // ring8 (a) without an exit angle leaves the frame: hud_side gives it the roads
+
         TurnsOut.cpNear(new int[] { 32, 0 }, ring(0, 0, false));
         eq("side + ring8 a, no exit angle: the side bits", "32/0/50/0x811", frame(TurnsOut.cpNearOut(new int[] { 32, 0, 50, 0 })));
         android.os.SystemProperties.VALUES.remove(TurnsOut.P_RING8);
@@ -208,7 +208,7 @@ public final class TurnsOutTest {
         TurnsOut.cpAngles(null);
     }
 
-    /** 0.7.1 late (hud_kpdist): a kp-fallback picture without a near layout gives HudList / the frame record this update's own distance (item 10), only with the switch on */
+
     static void kpdist() {
         android.os.SystemProperties.VALUES.remove("persist.gen5w.hud.kpdist.on");
         TurnsOut.propsForget();
@@ -216,7 +216,7 @@ public final class TurnsOutTest {
         HudList.dist(900);
         HudList.force();
         Out.m = -7;
-        // type 11, junction 0, no table / Leafia number: kp-fallback (far 8); Leafia gives no near layout (null)
+
         int[] r = updateNoDist(new int[] { 11, 0, 0, 0, 0, 1, 420 }, 0, 0, 0, null);
         eq("kpdist off: the far rule is kp-fallback", true, last("Turn: ").contains("(kp-fallback)"));
         eq("kpdist off: no near layout", -1, r[1]);
@@ -245,7 +245,7 @@ public final class TurnsOutTest {
         TurnsOut.propsForget();
     }
 
-    /** one CarPlay update as update(), without the HudList.dist the test helper adds (what Near.cp does is not in this test) */
+
     static int[] updateNoDist(int[] facts, int fac, int table, int icon, int[] leafia) {
         com.leafia.kr.LeafiaCpStandard.FACTS = facts;
         Word.fac = fac;
@@ -255,7 +255,7 @@ public final class TurnsOutTest {
         return new int[] { far, near == null ? -1 : near[0], near == null ? 0 : near[1] };
     }
 
-    /** 0.7.1 late (hud_reclr): CarPlay route state 3 (loading) / 5 (rerouting) clears the turn picture the same way every time, only with the switch on */
+
     static void reclr() {
         int[] leafia = { 13, 45 };
         android.os.SystemProperties.VALUES.remove("persist.gen5w.hud.reclr.on");
@@ -280,10 +280,10 @@ public final class TurnsOutTest {
             }
             eq("reclr on: state " + st + " the Turn line", "cp type 11 side 0 junction 0 exit none state " + st + " -> far 8 (reroute) / near none", last("Turn: ").substring(6));
         }
-        // a facility word does not bring a picture back during the calculation
+
         int[] r = update(new int[] { 3, 0, 0, 0, 0, 5, 300 }, 91, 65, 65, leafia, 300);
         eq("reclr on: a facility picture is not drawn while rerouting", "8/-1", r[0] + "/" + r[1]);
-        // route set again: the update draws as before
+
         r = update(new int[] { 2, 0, 0, 0, 0, 1, 120 }, 0, 67, 67, new int[] { 13, 90 }, 120);
         eq("reclr on: route set again (far)", 67, r[0]);
         eq("reclr on: route set again (near)", "13/90", r[1] + "/" + r[2]);
@@ -299,7 +299,7 @@ public final class TurnsOutTest {
         TurnsOut.propsForget();
     }
 
-    /** a stand-in for the Android Auto manager: the fields and the private HUD blank the hook reaches by name */
+
     static final class FakeGpm {
         private int mNavLive;
         private int mDisplayType = 67;
@@ -317,12 +317,12 @@ public final class TurnsOutTest {
         }
     }
 
-    /** a manager without the stock fields: the hook fails quietly */
+
     static final class Bare { }
 
     static String touched(FakeGpm g) { return g.mClusterService.infos + "/" + g.blanks + "/" + g.mDisplayType; }
 
-    /** 0.7.1 late (hud_reclr): Android Auto status 3 (rerouting) clears the turn picture once, through the manager's own HUD blank, only with the switch on */
+
     static void aaReclr() {
         android.os.SystemProperties.VALUES.remove("persist.gen5w.hud.reclr.on");
         TurnsOut.propsForget();
@@ -363,7 +363,7 @@ public final class TurnsOutTest {
         TurnsOut.aaStatus(g, 2);
         eq("aa reclr on: status 0 / 2 are left to the stock (untouched here)", "2/2/67", touched(g));
 
-        // no guidance on the manager (the stock sets mNavLive only at 1 / 3): nothing is drawn by it, nothing to clear
+
         g = new FakeGpm();
         TurnsOut.aaStatusForget();
         ends = Guide.ends;
@@ -372,7 +372,7 @@ public final class TurnsOutTest {
         eq("aa reclr on: no guidance -> the tile is left alone", ends, Guide.ends);
         eq("aa reclr on: no guidance -> the line says idle", "aa status 3 -> clear (reroute) idle", last("Turn: aa status").substring(6));
 
-        // another owner holds the cluster (CarPlay / the stock navigation): no clear
+
         g = new FakeGpm();
         g.mNavLive = 1;
         TurnsOut.aaStatus(g, 1);
@@ -382,7 +382,7 @@ public final class TurnsOutTest {
         eq("aa reclr on: another owner -> the line says owner", "aa status 3 -> clear (reroute) owner", last("Turn: aa status").substring(6));
         MainOwner.aaMay = true;
 
-        // review 12-16 #2c: the phone side is off (the HUD switch / the stock navigation wins, PhoneGate): the stock picture is not cleared
+
         g = new FakeGpm();
         g.mNavLive = 1;
         TurnsOut.aaStatus(g, 1);
@@ -397,7 +397,7 @@ public final class TurnsOutTest {
         TurnsOut.aaStatus(g, 3);
         eq("aa reclr on: the phone side back on, the next reroute clears", "1/1/67", touched(g));
 
-        // a manager without the fields, a null manager: no throw, nothing done
+
         TurnsOut.aaStatus(new Bare(), 1);
         ends = Guide.ends;
         TurnsOut.aaStatus(new Bare(), 3);
@@ -418,13 +418,13 @@ public final class TurnsOutTest {
         TurnsOut.aaStatusForget();
     }
 
-    /** 0.7.1 hud_aape14: a stand-in for the stock NavigationCluster's PE14 call (TurnsOut finds updateCluDataNew_14 by reflection) */
+
     public static final class Pe14Cluster {
         public final java.util.List<String> calls = new java.util.ArrayList<String>();
         public void updateCluDataNew_14(int a, int b, int c, int d, int e) { calls.add(a + "/" + b + "/" + c + "/" + d + "/" + e); }
     }
 
-    /** a finished 81-byte 0xF1 lane frame as GPM sendLanes hands it to updateLaneInfo: per lane {status byte, slot ids..} */
+
     static byte[] laneFrame(int[]... lanes) {
         byte[] f = new byte[81];
         f[0] = (byte) 0xf1;
@@ -436,16 +436,16 @@ public final class TurnsOutTest {
         return f;
     }
 
-    /** one Android Auto update with a fake lane frame: sendLanes (aaLanes), LeafiaTurn.standard (aaNear), then updateTBTInfo's hook (aaJunction) */
+
     static void aaUpdate(Pe14Cluster c, int event, int side, int meters, byte[] frame) {
         if (frame != null) TurnsOut.aaLanes(frame);
         TurnsOut.aaNear(event, side, 0, 0, meters);
         TurnsOut.aaJunction(c);
     }
 
-    /** 0.7.1 hud_aape14 (opt-in): the CarPlay PE14 junction picture rule (CpJunction) fed from Android Auto lane frames; off / no lanes = nothing sent */
+
     static void aaPe14() {
-        // the glyph table: every multi-direction image id of Lanes.SETS maps back to its direction class; the plain ids 1..8 are their own class
+
         int rows = 0;
         for (int[][] row : Lanes.SETS) {
             for (int j = 0; j < row[0].length; j++) {
@@ -456,7 +456,7 @@ public final class TurnsOutTest {
         eq("glyph table: every Lanes.SETS slot checked", true, rows > 50);
         for (int k = 1; k <= 8; k++) eq("glyph id " + k + " is its own class", k, CpJunction.glyphClass(k));
         eq("glyph 20 / 23 / 29 / 34 / -1: unknown", "0/0/0/0/0", CpJunction.glyphClass(20) + "/" + CpJunction.glyphClass(23) + "/" + CpJunction.glyphClass(29) + "/" + CpJunction.glyphClass(34) + "/" + CpJunction.glyphClass(-1));
-        // one lane from the frame: blue slot = recommended; an unknown id or no drawn slot = OTHER; a ST+R lane (16, 18) is mixed = OTHER
+
         CpJunction.Lane l = CpJunction.laneFromFrame(0x2, 7, 0, 0);
         eq("lane: blue left", CpJunction.LANE_LEFT + "/true", l.laneClass + "/" + l.recommended);
         l = CpJunction.laneFromFrame(0x1, 1, 0, 0);
@@ -477,7 +477,7 @@ public final class TurnsOutTest {
         TurnsOut.aaJunctionForget();
         Pe14Cluster c = new Pe14Cluster();
         int lines = count("Turn: aa pe14");
-        // switch off (absent, "0", "2"): nothing sent, no line, whatever the lanes
+
         for (String v : new String[] { null, "0", "2" }) {
             if (v == null) android.os.SystemProperties.VALUES.remove(TurnsOut.P_AAPE14); else android.os.SystemProperties.VALUES.put(TurnsOut.P_AAPE14, v);
             TurnsOut.propsForget();
@@ -491,40 +491,40 @@ public final class TurnsOutTest {
 
         android.os.SystemProperties.VALUES.put(TurnsOut.P_AAPE14, "1");
         TurnsOut.propsForget();
-        // no lanes (today's Android Auto: every lane frame has 0 lanes): nothing sent, no line
+
         aaUpdate(c, Turns.AA_FORK, Turns.LEFT, 200, noLanes);
         aaUpdate(c, Turns.AA_FORK, Turns.RIGHT, 150, noLanes);
         aaUpdate(c, Turns.AA_FORK, Turns.LEFT, 200, null);
         eq("aape14 on, no lanes: nothing sent", "[]", c.calls);
         eq("aape14 on, no lanes: no line", lines, count("Turn: aa pe14"));
-        // fork left: blue left lane + two white straight -> EXIT LEFT e=1 n=3 -> 10016 / 10018
+
         aaUpdate(c, Turns.AA_FORK, Turns.LEFT, 200, forkLeft);
         eq("aape14 fork left: the PE14 picture", "[10016/10018/65535/0/0]", c.calls);
         eq("aape14 fork left: the line", "Turn: aa pe14 show 10016/10018 ev 9 side 1 type 13 200 m lanes 3", last("Turn: aa pe14"));
         aaUpdate(c, Turns.AA_FORK, Turns.LEFT, 150, forkLeft);
         eq("aape14 fork left again: kept, not resent", 1, c.calls.size());
-        // fork right: two white straight + blue right -> EXIT RIGHT e=1 n=3, no next maneuver -> 10193 / 10194
+
         aaUpdate(c, Turns.AA_FORK, Turns.RIGHT, 300, forkRight);
         eq("aape14 fork right: the PE14 picture", "10193/10194/65535/0/0", c.calls.get(c.calls.size() - 1));
         eq("aape14 fork right: the line", "Turn: aa pe14 show 10193/10194 ev 9 side 2 type 14 300 m lanes 3", last("Turn: aa pe14"));
-        // the lanes go (a 0-lane frame): the picture is cleared once
+
         int n = c.calls.size();
         aaUpdate(c, Turns.AA_FORK, Turns.RIGHT, 250, noLanes);
         eq("aape14 lanes gone: one clear", "65535/65535/65535/0/0", c.calls.get(c.calls.size() - 1));
         eq("aape14 lanes gone: one call", n + 1, c.calls.size());
         aaUpdate(c, Turns.AA_FORK, Turns.RIGHT, 240, noLanes);
         eq("aape14 lanes gone again: nothing more", n + 1, c.calls.size());
-        // outside the window (Near.window 350 in the stub) or under 30 m: cleared / not shown
+
         aaUpdate(c, Turns.AA_FORK, Turns.LEFT, 200, forkLeft);
         aaUpdate(c, Turns.AA_FORK, Turns.LEFT, 20, forkLeft);
         eq("aape14 under 30 m: kept (the CarPlay latch)", true, CpJunction.isShown());
         aaUpdate(c, Turns.AA_FORK, Turns.LEFT, 900, forkLeft);
         eq("aape14 out of the window: cleared", "65535/65535/65535/0/0", c.calls.get(c.calls.size() - 1));
-        // a plain turn (not a junction type): nothing
+
         n = c.calls.size();
         aaUpdate(c, 4, Turns.LEFT, 200, forkLeft);
         eq("aape14 turn left (type 1): nothing", n, c.calls.size());
-        // the HUD clear (sendHudBlank -> clearHudExtras): our picture goes; nothing shown -> nothing sent
+
         aaUpdate(c, Turns.AA_FORK, Turns.LEFT, 200, forkLeft);
         n = c.calls.size();
         TurnsOut.aaJunctionClear(c);
@@ -532,7 +532,7 @@ public final class TurnsOutTest {
         TurnsOut.aaJunctionClear(c);
         eq("aape14 hud clear twice: one call", n + 1, c.calls.size());
         eq("aape14 hud clear forgot the lanes: nothing next update", n + 1, sizeAfter(c, Turns.AA_FORK, Turns.LEFT, 200));
-        // the switch goes off under a shown picture: one clear, then nothing
+
         aaUpdate(c, Turns.AA_FORK, Turns.LEFT, 200, forkLeft);
         n = c.calls.size();
         android.os.SystemProperties.VALUES.put(TurnsOut.P_AAPE14, "0");
@@ -540,7 +540,7 @@ public final class TurnsOutTest {
         aaUpdate(c, Turns.AA_FORK, Turns.LEFT, 200, forkLeft);
         aaUpdate(c, Turns.AA_FORK, Turns.LEFT, 190, forkLeft);
         eq("aape14 switched off while shown: one clear", (n + 1) + " 65535/65535/65535/0/0", c.calls.size() + " " + c.calls.get(c.calls.size() - 1));
-        // a cluster without the method, or none: no throw
+
         android.os.SystemProperties.VALUES.put(TurnsOut.P_AAPE14, "1");
         TurnsOut.propsForget();
         TurnsOut.aaLanes(forkLeft);
@@ -563,7 +563,7 @@ public final class TurnsOutTest {
 
     public static void main(String[] a) {
         int[] leafia = { 13, 45 };
-        // ---- 0.7.1 (#47): the facility picture's near layout is the stock pair {side of the facility, the way the car goes}
+
         int[][] grade = { { 81, 44, 90 }, { 82, 43, 270 }, { 84, 46, 90 }, { 85, 45, 270 }, { 87, 43, 90 }, { 88, 44, 270 }, { 90, 45, 90 }, { 91, 46, 270 } };
         for (int[] f : grade) {
             int[] r = update(new int[] { 50, 0, 0, 0, 0, 1, 300 }, f[0], 0, 66, new int[] { 13, 45 }, 300);
@@ -572,10 +572,10 @@ public final class TurnsOutTest {
             eq("grade far " + f[0] + ": the Turn line", "cp type 50 side 0 junction 0 exit none state 1 -> far " + f[0] + " (facility) / near " + f[1] + " @" + f[2] + " (near-grade)",
                     last("Turn: ").substring(6));
         }
-        // #47's own update (a car's 0.7.0 log: type 3, far 91, near 46 @0 from 348 m): now 46 at 270
+
         int[] r = update(new int[] { 3, 0, 0, 0, 0, 1, 348 }, 91, 0, 65, new int[] { 13, 0 }, 348);
         eq("#47: far 91 -> near 46 @270", "91/46/270", r[0] + "/" + r[1] + "/" + r[2]);
-        // ---- the kill switch persist.gen5w.hud.grade.off=1: 0.7.0's layout (type of the far picture's side, 0 degrees, rule near-facility)
+
         android.os.SystemProperties.VALUES.put("persist.gen5w.hud.grade.off", "1");
         TurnsOut.propsForget();
         int[][] fac = { { 81, 43 }, { 82, 44 }, { 84, 45 }, { 85, 46 }, { 87, 43 }, { 88, 44 }, { 90, 45 }, { 91, 46 } };
@@ -586,15 +586,15 @@ public final class TurnsOutTest {
             eq("far " + f[0] + ": the Turn line", "cp type 50 side 0 junction 0 exit none state 1 -> far " + f[0] + " (facility) / near " + f[1] + " @0 (near-facility)",
                     last("Turn: ").substring(6));
         }
-        // the switch is read at most every 3 s: cleared, and forgotten for the test, the pair is back
+
         android.os.SystemProperties.VALUES.remove("persist.gen5w.hud.grade.off");
         r = update(new int[] { 3, 0, 0, 0, 0, 1, 300 }, 91, 0, 65, null, 300);
         eq("grade.off still cached within 3 s", "91/46/0", r[0] + "/" + r[1] + "/" + r[2]);
         TurnsOut.propsForget();
-        // no Leafia layout: ours is there all the same (the facility picture is the maneuver)
+
         r = update(new int[] { 3, 0, 0, 0, 0, 1, 300 }, 91, 0, 65, null, 300);
         eq("no Leafia layout, facility 91", "91/46/270", r[0] + "/" + r[1] + "/" + r[2]);
-        // ---- 0.7.1: type 0 / 3 at a roundabout junction with an exit angle: the roundabout exit picture (rule ring); hud_cpring=0 (cpring.off=1): 0.7.0's far
+
         Word.fac = 0;
         com.leafia.kr.LeafiaCpStandard.FACTS = new int[] { 0, 0, 1, 0, 1, 1, 120 };
         eq("ring: type 0 junction 1 exit 0 -> 96", 96, TurnsOut.cpFar(null, null, null, 0, 0));
@@ -612,7 +612,7 @@ public final class TurnsOutTest {
         eq("cpring.off: type 3 junction 1 exit 0 -> 65 (0.7.0)", 65, TurnsOut.cpFar(null, null, null, 0, 0));
         android.os.SystemProperties.VALUES.remove("persist.gen5w.hud.cpring.off");
         TurnsOut.propsForget();
-        // the next update is no facility: Leafia's layout is back (the rule does not stay)
+
         int[] lf = new int[] { 13, 45 };
         com.leafia.kr.LeafiaCpStandard.FACTS = new int[] { 2, 0, 0, 0, 0, 1, 250 };
         Word.fac = 0;
@@ -620,15 +620,15 @@ public final class TurnsOutTest {
         int[] near = TurnsOut.cpNear(lf, com.leafia.kr.LeafiaCpStandard.FACTS);
         eq("after a facility: far", 67, far);
         eq("after a facility: Leafia's own layout, the same object", true, near == lf);
-        // a facility picture with the word switch off is Word's business: facilityIcon 0 means no change at all
+
         r = update(new int[] { 50, 0, 0, 0, 0, 1, 300 }, 0, 0, 66, new int[] { 13, 45 }, 300);
         eq("no facility picture: far 66, near 13", "66/13", r[0] + "/" + r[1]);
         eq("no facility picture: Turn line near rule", true, last("Turn: ").endsWith("near 13 @45 (leafia)"));
-        // a state without a maneuver (0): the number as it came, no near rule
+
         com.leafia.kr.LeafiaCpStandard.FACTS = new int[] { 50, 0, 0, 0, 0, 0, -1 };
         Word.fac = 81;
         eq("state 0: the number as it came", 66, TurnsOut.cpFar(null, null, null, 0, 66));
-        // ---- 0.7.1 the HUD switch (6w): PhoneGate.off() true -> 0 (u.a sends no frame and nothing after it); false -> the same number as without the gate
+
         com.leafia.kr.LeafiaCpStandard.FACTS = new int[] { 0, 0, 1, 0, 1, 1, 120 };
         Word.fac = 0;
         int asked0 = PhoneGate.asked;
@@ -644,27 +644,27 @@ public final class TurnsOutTest {
         eq("switch on again: state 0 as it came", 66, TurnsOut.cpFar(null, null, null, 0, 66));
         Word.fac = 81;
 
-        // ---- the cp-pick line
+
         TurnsOut.pickForget();
         android.util.Log.LINES.clear();
         Near.idx = 9; Near.len = 3;
         HudList.reset();
-        update(new int[] { 2, 0, 0, 0, 0, 1, 700 }, 0, 67, 67, null, 700);   // far 67, a new distance
+        update(new int[] { 2, 0, 0, 0, 0, 1, 700 }, 0, 67, 67, null, 700);
         eq("cp-pick: first update", "EVT cp-pick idx=9 was=-1 n=3 type=2 far=67 hud=sent", last("EVT cp-pick").replaceAll(" seq=.*", ""));
-        update(new int[] { 2, 0, 0, 0, 0, 1, 690 }, 0, 67, 67, null, 690);   // nothing changed: no line
+        update(new int[] { 2, 0, 0, 0, 0, 1, 690 }, 0, 67, 67, null, 690);
         eq("cp-pick: unchanged update writes none", 1, count("EVT cp-pick"));
         Near.idx = 10;
         update(new int[] { 1, 0, 0, 0, 0, 1, 600 }, 0, 70, 70, null, 600);
         eq("cp-pick: the next maneuver", "EVT cp-pick idx=10 was=9 n=3 type=1 far=70 hud=sent", last("EVT cp-pick").replaceAll(" seq=.*", ""));
         Near.idx = 11;
-        update(new int[] { 11, 0, 0, 0, 0, 1, 500 }, 0, 0, 8, null, 500);   // far 8: sendHud sends no id under 64
+        update(new int[] { 11, 0, 0, 0, 0, 1, 500 }, 0, 0, 8, null, 500);
         eq("cp-pick: far under 64 (0.3.21: the HUD list is blanked)", "EVT cp-pick idx=11 was=10 n=3 type=11 far=8 hud=blank", last("EVT cp-pick").replaceAll(" seq=.*", ""));
         eq("cp-pick: a number line only (no road, no text)", true, last("EVT cp-pick").matches("EVT cp-pick idx=-?\\d+ was=-?\\d+ n=-?\\d+ type=\\d+ far=\\d+ hud=(sent|same|twin|blank) seq=\\d+ pid=\\d+"));
         TurnsOut.pickForget();
         update(new int[] { 2, 0, 0, 0, 0, 1, 90 }, 0, 67, 67, null, 90);
         eq("cp-pick: after a forget the previous index is -1 again", "EVT cp-pick idx=11 was=-1", last("EVT cp-pick").substring(0, 25));
 
-        // ---- the HUD list frame: sent again once for each new distance
+
         HudList.reset();
         eq("HudList: no distance yet", false, HudList.force());
         HudList.dist(500);
@@ -689,7 +689,7 @@ public final class TurnsOutTest {
         reclr();
         kpdist();
         aaReclr();
-        // ---- 0.7.1 hud_aafac (Android Auto facility pictures), opt-in. Off (Word.aaFacilityIcon 0): aaFar / aaNear / the Turn line exactly as before, every event / side / icon
+
         Word.aafac = 0;
         int same = 0, all = 0;
         int[] evs = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19 };
@@ -708,7 +708,7 @@ public final class TurnsOutTest {
         TurnsOut.aaNear(4, 2, 67, 90, 300);
         TurnsOut.aaOut(4, 2, 13, 90f);
         eq("aafac off: the Turn line has no facility rule", "aa ev 4 side 2 angle 0 -> far 67 (leafia) / near 13 @90 (leafia)", last("Turn: ").substring(6));
-        // on: the picture replaces the far icon; inside the window the stock pair (near-grade), as CarPlay's #47 layout
+
         Word.aafac = 90;
         int far90 = TurnsOut.aaFar(4, 2, 67);
         eq("aafac on: far 67 -> 90 (underpass entry right)", 90, far90);
@@ -745,8 +745,8 @@ public final class TurnsOutTest {
         Word.aafac = 0;
         eq("aafac back off: the fork's own layout again", "13/22/3", arr5(TurnsOut.aaNear(9, 2, TurnsOut.aaFar(9, 2, 173), 22, 200)));
 
-        android.os.SystemProperties.VALUES.put(TurnsOut.P_RINGDIR_OFF, "1");   // ring8 alone: the made-up directions (77, 33) stay
-        // ---- 0.7.1 #8 hud_ring8 (opt-in): the candidate encodings of a near 32 / 33 frame; off (absent / other values) = the same array, untouched, no line
+        android.os.SystemProperties.VALUES.put(TurnsOut.P_RINGDIR_OFF, "1");
+
         TurnsOut.cpNear(new int[] { 32, 90 }, ring(0, 90, true));
         int lines0 = count("Turn: ring8");
         for (String v : new String[] { null, "0", "4", "9", "x", "11", "" }) {

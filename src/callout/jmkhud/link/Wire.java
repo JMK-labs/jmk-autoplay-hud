@@ -5,17 +5,17 @@ import java.io.UnsupportedEncodingException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * JMK's own (AGPL-3.0 compatible). Encode and decode one line of the text wire:
- * <pre>
- *   JC&lt;proto&gt; &lt;seq&gt; &lt;verb&gt; k=v ...        request
- *   JC&lt;proto&gt; &lt;seq&gt; ok|err|unsupported|refused k=v ...   reply
- *   JC&lt;proto&gt; 0 ev &lt;name&gt; k=v ...      event
- * </pre>
- * One line is at most 1024 bytes including the newline. Keys are [a-z][a-z0-9_.]*; a value has no space, '=' or newline:
- * every byte outside [A-Za-z0-9._:/,@-] is written %XX. Unknown keys are the reader's to ignore. decode never throws:
- * a line that does not fit the grammar gives null.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
 public final class Wire {
     public static final int MAX_LINE = 1024;
 
@@ -39,7 +39,7 @@ public final class Wire {
         return s.toString();
     }
 
-    /** The decoded value, or null when an escape is bad. */
+
     public static String unesc(String v) {
         if (v.indexOf('%') < 0) return v;
         ByteArrayOutputStream o = new ByteArrayOutputStream(v.length());
@@ -52,7 +52,7 @@ public final class Wire {
                 o.write((h << 4) | l);
                 i += 2;
             } else if (c < 128) o.write(c);
-            else return null;   // a raw non-ASCII character is not allowed on the wire
+            else return null;
         }
         try { return new String(o.toByteArray(), "UTF-8"); } catch (UnsupportedEncodingException e) { throw new IllegalStateException(e); }
     }
@@ -70,7 +70,7 @@ public final class Wire {
 
     private static boolean word(String w) { return key(w); }
 
-    /** The line without its newline. Throws IllegalArgumentException for a frame that cannot be written (a bug of the caller). */
+
     public static String encode(Frame fr) {
         StringBuilder s = new StringBuilder(96);
         s.append("JC").append(fr.proto).append(' ').append(fr.seq).append(' ');
@@ -90,11 +90,11 @@ public final class Wire {
         return s.toString();
     }
 
-    /** Parse one line (no newline). null when it does not fit the grammar; never throws. */
+
     public static Frame decode(String line) {
         try {
             if (line == null || line.length() + 1 > MAX_LINE) return null;
-            for (int i = 0; i < line.length(); i++) { char c = line.charAt(i); if (c < 0x20 || c > 0x7e) return null; }   // the wire is printable ASCII: everything else is %XX
+            for (int i = 0; i < line.length(); i++) { char c = line.charAt(i); if (c < 0x20 || c > 0x7e) return null; }
             String[] t = line.split(" ", -1);
             if (t.length < 3) return null;
             if (!t[0].startsWith("JC") || t[0].length() < 3 || t[0].length() > 9) return null;
@@ -113,7 +113,7 @@ public final class Wire {
             Map<String, String> m = new LinkedHashMap<String, String>();
             for (int i = from; i < t.length; i++) {
                 String tok = t[i];
-                if (tok.length() == 0) return null;   // double space
+                if (tok.length() == 0) return null;
                 int eq = tok.indexOf('=');
                 if (eq <= 0) return null;
                 String k = tok.substring(0, eq);

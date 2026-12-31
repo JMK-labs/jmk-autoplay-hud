@@ -1,4 +1,3 @@
-# sha1  file  source (Maven Central; checked 2026-12-06 against repo1.maven.org/maven2/<path>.jar.sha1)
 ef0ee6a014840cf520ee5dd5fe2f7617a58399f7 smali-2.5.2.jar org/smali/smali/2.5.2
 1375ac2ff5531e14c308c0342703d9842602388f baksmali-2.5.2.jar org/smali/baksmali/2.5.2
 8b664182af455b0757a7f59a42020fa5608c7d0e dexlib2-2.5.2.jar org/smali/dexlib2/2.5.2

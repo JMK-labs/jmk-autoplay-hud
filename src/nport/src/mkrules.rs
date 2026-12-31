@@ -1,15 +1,3 @@
-//! Build machine only (feature `host`): makes the rule file of a pack from its reference stock app.
-//!
-//! A = the reference stock, deodexed by this tool. B = what the VM porter made of the same stock with the pack. The
-//! difference, class by class and method by method, becomes the rules (port.rs says what a rule file holds):
-//!   * a class of B that A does not have is ours, and goes into the rule dex whole;
-//!   * fields and methods a stock class has only in B go into the rule dex in a class of the same name;
-//!   * a stock method that differs becomes a template: an alignment of the two instruction lists (longest common
-//!     subsequence) says which ranges of B are A's; only the rest is carried.
-//!
-//! Anything else that differs (a class or member that is gone, another superclass, other annotations ...) is not a rule
-//! this format has, and making the rules fails. The last step proves the result: the rules are applied to the reference
-//! stock again and the outcome must be B, class by class, by name.
 use crate::bail;
 use crate::bail_tool;
 use crate::dexfile::{tl_items, DexFile, ACC_STATIC};
@@ -22,14 +10,13 @@ use crate::util::{add, hex, mul, sha256, sub, to_u32, us, Buf, Get, Map, Sha256,
 use crate::writer;
 use std::rc::Rc;
 
-/// How much of the stock classes our code names must be as in the reference.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Level {
-    /// only the methods that change
+
     Min,
-    /// and the shape of every stock class our code names or changes
+
     Sig,
-    /// and the code of every method of those classes
+
     Body,
 }
 
@@ -49,13 +36,11 @@ fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// (name, type descriptor) of a field
 fn field_key(m: &Model, f: u32) -> Res<(Vec<u8>, Vec<u8>)> {
     let x = m.fields.at(us(f))?;
     Ok((m.str_data(x.name)?.to_vec(), m.type_desc(x.typ)?.to_vec()))
 }
 
-/// (name, "(params)ret") of a method
 fn method_key(m: &Model, i: u32) -> Res<(Vec<u8>, Vec<u8>)> {
     let x = m.methods.at(us(i))?;
     let p = m.protos.at(us(x.proto))?;
@@ -68,12 +53,10 @@ fn method_key(m: &Model, i: u32) -> Res<(Vec<u8>, Vec<u8>)> {
     Ok((m.str_data(x.name)?.to_vec(), sig))
 }
 
-// ---- alignment of two methods ----
-
 struct Ins {
     at: usize,
     w: usize,
-    /// what the instruction is, by name, without where it branches to
+
     key: Vec<u8>,
 }
 
@@ -91,9 +74,9 @@ fn decode(m: &Model, insns: &[u16]) -> Res<Vec<Ins>> {
         };
         if is_payload(u) {
             match u {
-                // packed switch: ident, size, first key; the targets are branches
+
                 0x0100 => units(&mut key, body.span(0, 4)?),
-                // sparse switch: ident, size, keys
+
                 0x0200 => units(&mut key, body.span(0, add(2, mul(2, usize::from(body.v(1)?))?)?)?),
                 _ => units(&mut key, body),
             }
@@ -128,10 +111,9 @@ fn decode(m: &Model, insns: &[u16]) -> Res<Vec<Ins>> {
     Ok(v)
 }
 
-/// For each instruction of `b`: the instruction of `a` it is, or None (longest common subsequence, in order).
 fn align(a: &[Ins], b: &[Ins]) -> Res<Vec<Option<usize>>> {
     let mut out: Vec<Option<usize>> = vec![None; b.len()];
-    // the common head and tail need no table
+
     let mut head = 0;
     while let (Some(x), Some(y)) = (a.get(head), b.get(head)) {
         if x.key != y.key {
@@ -159,7 +141,7 @@ fn align(a: &[Ins], b: &[Ins]) -> Res<Vec<Option<usize>>> {
     if mul(w, h)? > 200_000_000 {
         bail!("methods too long to align ({} x {} instructions)", n, m);
     }
-    // l[i][j] = length of the longest common subsequence of a[head+i..] and b[head+j..]
+
     let mut l = vec![0u32; mul(w, h)?];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
@@ -186,13 +168,12 @@ fn align(a: &[Ins], b: &[Ins]) -> Res<Vec<Option<usize>>> {
     Ok(out)
 }
 
-/// The template of one changed method; indices in it are still B's.
 fn template(a: &Model, b: &Model, ca: &MCode, eb: &MEncMethod, cb: &MCode, st: &mut MkStats) -> Res<Template> {
     let (ia, ib) = (decode(a, &ca.insns)?, decode(b, &cb.insns)?);
     let map = align(&ia, &ib)?;
     let mut segs: Vec<Seg> = Vec::new();
     let mut fixes = Vec::new();
-    // the instruction of `a` a running copy would take next
+
     let mut next_a: Option<usize> = None;
     for (y, m) in ib.iter().zip(&map) {
         let units = cb.insns.span(y.at, y.w)?;
@@ -203,8 +184,7 @@ fn template(a: &Model, b: &Model, ca: &MCode, eb: &MEncMethod, cb: &MCode, st: &
                     bail_tool!("aligned instructions of different width");
                 }
                 let stock = ca.insns.span(x.at, x.w)?;
-                // units that are pool indices are equal by name (the key says so); any other unit that differs is a
-                // branch distance, carried as a difference
+
                 let u0 = units.v(0)?;
                 let idx_units: &[usize] = if is_payload(u0) || info(u0).rf == op::Ref::None {
                     &[]
@@ -247,7 +227,6 @@ fn template(a: &Model, b: &Model, ca: &MCode, eb: &MEncMethod, cb: &MCode, st: &
     Ok(Template { method: eb.idx, access: eb.access, regs: cb.regs, ins: cb.ins, outs: cb.outs, segs, fixes, tries, lists, result: method_hash(b, eb.access, Some(cb))? })
 }
 
-/// index of one model -> index of another model that has the same names (a tool error when it has not)
 struct ByName<'a> {
     from: &'a Model,
     to: &'a Model,
@@ -290,22 +269,18 @@ impl Remap for ByName<'_> {
     }
 }
 
-/// What the rules are made for.
 pub struct About<'a> {
     pub pack: &'a str,
     pub app: &'a str,
-    /// where the rules came from, for people
+
     pub note: &'a str,
-    /// the two counts of the porter's report for this run (kept in the rules)
+
     pub head: u32,
     pub ctx: u32,
-    /// the stock classes the pack changes on some build (the pack's own list), by descriptor. Each is pinned with its
-    /// code even when the porter changed nothing in it on this reference: on a build where it reads differently the
-    /// porter may do something else.
+
     pub touched: &'a [Vec<u8>],
 }
 
-/// Makes the rules. `a`: the reference stock, deodexed. `b`: the VM porter's result for it.
 pub fn make(about: &About, a: &Model, b: &Model, level: Level, st: &mut MkStats) -> Res<Rules> {
     let mut a_cls: Map<Vec<u8>, usize> = Map::default();
     for (i, k) in a.classes.iter().enumerate() {
@@ -320,14 +295,14 @@ pub fn make(about: &About, a: &Model, b: &Model, level: Level, st: &mut MkStats)
             bail!("{}: a stock class is gone in the porter's result", lossy(a.type_desc(k.cls)?));
         }
     }
-    // the rule dex is built in `o`: only what is ours is brought over from B
+
     let mut o = Model::default();
     let slot = o.attach(b)?;
     let mut imp = Importer::new(&mut o, b, slot);
     let mut partial_o: Vec<u32> = Vec::new();
-    // templates with B's indices, and the A method each one changes
+
     let mut templates: Vec<(Template, Hash)> = Vec::new();
-    // the stock classes the porter changed on this reference (a method, or a member added)
+
     let mut changed: Map<Vec<u8>, ()> = Map::default();
     for kb in &b.classes {
         let name = b.type_desc(kb.cls)?;
@@ -342,7 +317,7 @@ pub fn make(about: &About, a: &Model, b: &Model, level: Level, st: &mut MkStats)
         };
         let mut part = MClass { cls: NO_INDEX, access: 0, sup: NO_INDEX, source: NO_INDEX, has_data: true, ..Default::default() };
         let mut any = false;
-        // fields
+
         let mut fa: Map<(Vec<u8>, Vec<u8>), (bool, u32)> = Map::default();
         for (stat, l) in [(true, &ka.sf), (false, &ka.ifl)] {
             for f in l {
@@ -379,7 +354,7 @@ pub fn make(about: &About, a: &Model, b: &Model, level: Level, st: &mut MkStats)
         if common != fa.len() {
             bail!("{}: a stock field is gone in the porter's result", lossy(name));
         }
-        // methods
+
         let mut ma: Map<(Vec<u8>, Vec<u8>), MEncMethod> = Map::default();
         for e in ka.dm.iter().chain(ka.vm.iter()) {
             ma.insert(method_key(a, e.idx)?, *e);
@@ -412,8 +387,7 @@ pub fn make(about: &About, a: &Model, b: &Model, level: Level, st: &mut MkStats)
             };
             let ha = method_hash(a, ea.access, code_a)?;
             if ha == method_hash(b, e.access, code_b)? {
-                // the same code. The porter still wrote this method anew when only the debug info is gone (a stock
-                // that already has what the pack changes): that is a template that copies everything.
+
                 match (code_a, code_b) {
                     (Some(x), Some(y)) if x.has_debug() && !y.has_debug() => {}
                     _ => continue,
@@ -427,7 +401,7 @@ pub fn make(about: &About, a: &Model, b: &Model, level: Level, st: &mut MkStats)
                 bail!("{}: the changed method {} has debug info", lossy(name), lossy(&key.0));
             }
             let mut t = template(a, b, ca, e, cb, st)?;
-            // bring over what the template names: its method, our instructions, the catch types
+
             t.method = imp.me(t.method, "template")?;
             for s in t.segs.iter_mut() {
                 if let Seg::Ours(v) = s {
@@ -455,16 +429,11 @@ pub fn make(about: &About, a: &Model, b: &Model, level: Level, st: &mut MkStats)
     }
     drop(imp);
 
-    // ---- pins: the stock classes the rule dex names (the classes of A among its types), and the stock classes those
-    // inherit from: a member our code names through a class may be declared by one above it ----
     let mut pins_o: Vec<(u8, Vec<u8>, Hash)> = Vec::new();
     {
         let mut seen: Map<Vec<u8>, ()> = Map::default();
         let mut todo: Vec<usize> = Vec::new();
-        // The pack's own list. A class of it that this build has under another name (the porter finds such a class by
-        // what it looks like) cannot be pinned by the list. Then every class of the list must be one the porter changed
-        // here: those are pinned below, with their code. That holds when the changed classes the list does not name are
-        // as many as the listed classes this build does not have.
+
         let mut missing = 0usize;
         for d in about.touched {
             match a_cls.get(d.as_slice()) {
@@ -482,7 +451,7 @@ pub fn make(about: &About, a: &Model, b: &Model, level: Level, st: &mut MkStats)
                 bail!("the pack changes {} classes this build has under other names, and the porter changed only {} such here", missing, other);
             }
         }
-        // a changed class is pinned with its code at every level
+
         let mut names: Vec<&Vec<u8>> = changed.keys().collect();
         names.sort();
         for d in names {
@@ -509,7 +478,7 @@ pub fn make(about: &About, a: &Model, b: &Model, level: Level, st: &mut MkStats)
             let body = level == Level::Body || strict.contains_key(a.type_desc(k.cls)?);
             let (kind, h) = if body { (PIN_BODY, class_body_hash(a, k)?) } else { (PIN_SIG, class_sig_hash(a, k)?) };
             pins_o.push((kind, a.type_desc(k.cls)?.to_vec(), h));
-            // the stock classes above a pinned one, except at the lowest level (there only the pack's own list is pinned)
+
             if level == Level::Min {
                 continue;
             }
@@ -531,7 +500,6 @@ pub fn make(about: &About, a: &Model, b: &Model, level: Level, st: &mut MkStats)
         o.intern_type(name)?;
     }
 
-    // ---- the rule dex, and every index of the rules in its numbering ----
     let dex = writer::write_checked(&o)?;
     let buf = Rc::new(dex.clone());
     let n = buf.len();
@@ -569,9 +537,6 @@ pub fn make(about: &About, a: &Model, b: &Model, level: Level, st: &mut MkStats)
     Ok(rules)
 }
 
-// ---- proof: two models are the same program, by name ----
-
-/// Names straight from a dex file (for items that still lie in a source file, whose indices are that file's).
 struct DexNames<'a> {
     d: &'a DexFile,
     h: Sha256,
@@ -615,7 +580,6 @@ impl Remap for DexNames<'_> {
     }
 }
 
-/// hash of a source item by what it names
 fn item_hash(m: &Model, tagged: u32, debug: bool) -> Res<Hash> {
     let (si, raw) = untag_off(tagged);
     let d = m.src_dex(si)?;
@@ -630,8 +594,6 @@ fn item_hash(m: &Model, tagged: u32, debug: bool) -> Res<Hash> {
     Ok(n.h.finish())
 }
 
-/// hash of a debug info item the deodexer made (its indices are those of source file 0), by what it names: the hash
-/// `item_hash` gives for the same item lying in a file
 fn own_debug_hash(m: &Model, own: &[u8]) -> Res<Hash> {
     let d = m.src_dex(0)?;
     let mut n = DexNames { d, h: Sha256::new() };
@@ -645,7 +607,6 @@ fn own_debug_hash(m: &Model, own: &[u8]) -> Res<Hash> {
     Ok(n.h.finish())
 }
 
-/// the static values of a class as they will be written, each by what it names
 fn static_hashes(m: &Model, k: &MClass) -> Res<Vec<Hash>> {
     let mut have: Vec<Hash> = Vec::new();
     if k.static_values_off != 0 {
@@ -679,7 +640,6 @@ fn static_hashes(m: &Model, k: &MClass) -> Res<Vec<Hash>> {
     Ok(out)
 }
 
-/// A class as comparable pieces: (what, hash), members sorted by name.
 fn pieces(m: &Model, k: &MClass) -> Res<Vec<(String, Hash)>> {
     let mut v: Vec<(String, Hash)> = Vec::new();
     let mut n = Names::new(m);
@@ -735,9 +695,6 @@ fn pieces(m: &Model, k: &MClass) -> Res<Vec<(String, Hash)>> {
     Ok(v)
 }
 
-/// Proves that `r` (the reference stock with the rules applied) is the program `b` (the VM porter's result): the same
-/// classes, and in each the same header, annotations, static values, fields and methods (code, handlers, debug info),
-/// all by name.
 pub fn same_program(r: &Model, b: &Model) -> Res<()> {
     let mut rc: Map<Vec<u8>, usize> = Map::default();
     for (i, k) in r.classes.iter().enumerate() {
@@ -771,7 +728,6 @@ pub fn same_program(r: &Model, b: &Model) -> Res<()> {
     Ok(())
 }
 
-/// One line that says what the rule file holds.
 pub fn describe(rules: &Rules, file: &[u8], st: &MkStats) -> String {
     format!(
         "nport rules pack={} app={} sha256={} bytes={} dex_bytes={} head={} ctx={} new_classes={} added_fields={} added_methods={} templates={} ours_units={} copied_units={} fixes={} pins={}",

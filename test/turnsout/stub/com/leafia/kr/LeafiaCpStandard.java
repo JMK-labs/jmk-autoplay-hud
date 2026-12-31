@@ -3,14 +3,14 @@ package com.leafia.kr;
 import java.lang.reflect.Field;
 import java.util.Map;
 
-/**
- * Test stand-in for Leafia's LeafiaCpStandard.facts (private, called by TurnsOut / Word by reflection).
- * FACTS set: the facts of this update as the test sets them ({type, side, junction, exit, known, state, metres}), the older cases.
- * FACTS null (HUD 0.7.1, hud_v040facts): the update read from the stock objects the way the pack's class reads them, by the base build's field NAMES through
- * field(o, name), whose head is CpFields.get as h41_wire wire_dipo step 1c puts it there: u "Am" (map by id, then by maneuver index), c "bd" (index list,
- * [0] = current) / "aR" (state), the maneuver "DM" "DR" "DS" "DU" (type, side, junction, exit angle). A name that is another field (V040: u.Am is a
- * Semaphore) gives null; a name that is no field throws, as getDeclaredField does. known: KNOWN (the phone's angle was seen); metres: -1 (not compared here).
- */
+
+
+
+
+
+
+
+
 public class LeafiaCpStandard {
     public static int[] FACTS;
     public static int KNOWN = 1;

@@ -1,9 +1,9 @@
 package jmkhud.link;
 
-/**
- * JMK's own (AGPL-3.0 compatible). After {@code failures} calls in a row without an answer no call is made for {@code openMs}; one
- * line per change. No timer thread: the clock is read on allow().
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
 public final class Gate {
     public interface Listener { void changed(boolean open); }
 

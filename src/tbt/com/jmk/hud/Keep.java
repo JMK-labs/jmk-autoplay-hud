@@ -18,26 +18,26 @@ import jmkhud.link.HookClient;
 import jmkhud.link.Lex;
 import jmkhud.link.android.LocalSockets;
 
-/**
- * jmk-autoplay-hud 0.2.5 (AGPL-3.0, as this package; JMK's own code).
- * HUD DiPO bridge: a local JMK service (`jmk.core`) decides how the route display proceeds.
- * Every call is inside try / catch Throwable: a missing class or any exception means the hook does nothing.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). HUD DiPO bridge: a local JMK service (`jmk.core`) decides how the route display proceeds. */
+
+
+
+
 public final class Keep {
     private static final String TAG = "JMKHUD";
-    /**
-     * The int maximum as a long, computed (porter path, PROCESS-FLOWS 6t, F1): NEMESIS's porter reads every 0x7f+6 hex constant of a ported class as an app resource id
-     * and refuses the port when the app has no such resource. d8 folds plain arithmetic on constants (a first try, -1L - Integer.MIN_VALUE through a local, came out as
-     * 0x7fffffff), not a library call: |Integer.MIN_VALUE| - 1 is computed when the class loads, so no 0x7f+6 hex literal is emitted (src/porter/pfix.py checks the result).
-     */
+
+
+
+
+
     private static final long INT_CAP = Math.abs((long) Integer.MIN_VALUE) - 1L;
     private static final String NAME = "jmk.core";
     private static final String ROLE = "hud-dipo";
     private static final String VER = "0.3.2";
     private static final String SRC = "cp";
-    /** How long the display's hook waits for the service's answer before it leaves the display as drawn for now; not how long an answer stays valid. */
+
     private static final int ASK_MS = 300;
-    /** How long the question itself may wait for the answer on its own thread: a late answer is an event and is applied when it comes. */
+
     private static final int LATE_MS = 5000;
     private static final long QUIET_MS = 60000;
     private static final long NOTE_GAP_MS = 1000;
@@ -63,8 +63,8 @@ public final class Keep {
     private static int hourCount;
     private static int canRefresh = -1;
     private static boolean firstSeen;
-    private static boolean noAnswer;                       // the display is held without any answer from the service
-    private static long gen;                               // bumped by every new state and every end: an answer of an older one is stale
+    private static boolean noAnswer;
+    private static long gen;
     private static final AtomicBoolean INFLIGHT = new AtomicBoolean();
 
     private Keep() { }
@@ -96,15 +96,15 @@ public final class Keep {
             if (first) restartAsk();
             note(st, since, st == 0 ? "state-0" : "state");
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
-    /**
-     * The first route state this process sees: if DiPO started in the middle of a live phone session, the service knows and may answer refresh
-     * (the route guidance is restarted, the phone sends it all again). One question per process, driven by that state, no timer. The answer
-     * never ends anything.
-     */
+
+
+
+
+
     private static void restartAsk() {
         try {
             boolean before;
@@ -112,9 +112,9 @@ public final class Keep {
             ask("restart", 0);
             boolean after;
             synchronized (LOCK) { asks = 0; after = refreshed; }
-            if (!before && after) Evt.end("restart", "cp", null);   // counted only when the restart of the route updates really ran
+            if (!before && after) Evt.end("restart", "cp", null);
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
@@ -125,7 +125,7 @@ public final class Keep {
                 if (!live) { endsBy("phone-stop", null); return 0; }
                 if (held && !noAnswer) return 1;
             }
-            // not yet held, or held without any answer: ask (again, once per route update) until an answer comes
+
             int act = ask("zero", 0);
             boolean firstNone;
             synchronized (LOCK) {
@@ -134,7 +134,7 @@ public final class Keep {
                 held = true;
                 noAnswer = act == NONE;
             }
-            if (firstNone) Evt.end("other", "cp", "core-absent");   // counted, so a missing service shows (the display is left as drawn)
+            if (firstNone) Evt.end("other", "cp", "core-absent");
             Log.i(TAG, "Route: state 0 kept (" + (act == NONE ? "no answer: left as drawn, asked again with the next update" : "answer") + ")");
             return 1;
         } catch (Throwable t) {
@@ -177,13 +177,13 @@ public final class Keep {
             }
             note(-1, since, word);
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
     private static int ask(final String why, long quietMs) {
         if (hotspotBusy()) return NONE;
-        if (!INFLIGHT.compareAndSet(false, true)) return NONE;   // an earlier question has no answer yet: it lands by itself when it comes
+        if (!INFLIGHT.compareAndSet(false, true)) return NONE;
         long now = SystemClock.elapsedRealtime();
         final int n;
         int since;
@@ -206,7 +206,7 @@ public final class Keep {
         f.put("refresh", did ? "1" : "0");
         f.put("can_refresh", can ? "1" : "0");
         final CountDownLatch done = new CountDownLatch(1);
-        final AtomicInteger who = new AtomicInteger(0);   // 0 waiting, 1 the hook took the answer, 2 the hook gave up (the answer is applied by the thread)
+        final AtomicInteger who = new AtomicInteger(0);
         final HookClient.Reply[] res = new HookClient.Reply[1];
         Thread th = new Thread(new Runnable() {
             public void run() {
@@ -214,7 +214,7 @@ public final class Keep {
                 try {
                     r = client(true).ask(Lex.get(Lex.KEEP_ASK), f, LATE_MS);
                 } catch (Throwable e) {
-                    // no answer
+
                 } finally {
                     INFLIGHT.set(false);
                 }
@@ -250,7 +250,7 @@ public final class Keep {
         return act;
     }
 
-    /** {act, recheck_ms} of a reply: act NONE when there is no usable answer. */
+
     private static int[] parse(HookClient.Reply r) {
         int act = NONE;
         long again = 0;
@@ -264,10 +264,10 @@ public final class Keep {
         return new int[] { act, (int) Math.min(INT_CAP, again) };
     }
 
-    /**
-     * The answer came after the hook had given up (an event of its own): applied now if nothing happened since (the same route, no new state, no end).
-     * A drop at a state 0 ends the display; a refresh restarts the route updates (once per route); a keep only clears "no answer".
-     */
+
+
+
+
     private static void late(String why, HookClient.Reply r, int n, long gen0, boolean can) {
         try {
             int[] pa = parse(r);
@@ -285,7 +285,7 @@ public final class Keep {
             if (end) { endsBy("phone-stop", "late"); end(u); return; }
             if (go) { refresh(); if ("restart".equals(why)) Evt.end("restart", "cp", null); }
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
@@ -315,7 +315,7 @@ public final class Keep {
                 end(u);
             }
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
@@ -324,12 +324,12 @@ public final class Keep {
         recheck = null;
     }
 
-    /** The cause the next blank is counted under (set just before the stock end runs; EndLog.blank takes it). */
+
     static void endsBy(String why, String trig) {
         synchronized (LOCK) { pendingWhy = why; pendingTrig = trig; }
     }
 
-    /** The pending cause as {why, trig}, taken (cleared) once; null when none was set. */
+
     static String[] takeCause() {
         synchronized (LOCK) {
             if (pendingWhy == null) return null;
@@ -345,7 +345,7 @@ public final class Keep {
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             public void run() {
                 try {
-                    Stock.routeEnd(u);   // 6t F2: e/u.nS() called directly (was reflection by the obfuscated name)
+                    Stock.routeEnd(u);
                 } catch (Throwable t) {
                     Log.i(TAG, "Route: end failed");
                 }
@@ -362,7 +362,7 @@ public final class Keep {
 
     private static Object findHolder() {
         try {
-            return Stock.leafiaOwner();   // 6t F2: e/u.leafiaOwner read directly (was Class.forName of the obfuscated class name); null when this build has none
+            return Stock.leafiaOwner();
         } catch (Throwable t) {
             return null;
         }
@@ -411,7 +411,7 @@ public final class Keep {
         client(false).tell(Lex.get(Lex.KEEP_NOTE), f);
     }
 
-    /** The question and the note each have their own client (own helper thread, own gate): one cannot hold the other up. */
+
     private static HookClient client(boolean question) {
         synchronized (LOCK) {
             if (question) {

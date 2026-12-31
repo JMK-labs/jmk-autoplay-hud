@@ -6,11 +6,11 @@ import java.lang.reflect.Method;
 import com.hkmc.cluster.NavigationCluster;
 import com.tcc.iap2.Iap2NotiMsg;
 
-/**
- * Runs the HOOKED u.applyLanes of a DiPO result dex (the real classes: u, LeafiaLane, Lanes, RawLanes) with doubles for the iAP2 message and the cluster service.
- * Output: one "FRAMES <n>" line, then one "FRAME <hex>" line per frame the cluster was given, then "THROW <class>" if applyLanes threw.
- *   dalvikvm -cp <result dex jar>:<test jar> jmktest.HookTest <scenario>
- */
+
+
+
+
+
 public final class HookTest {
     static byte[] tlv(int id, int... v) {
         byte[] b = new byte[4 + v.length];
@@ -33,7 +33,7 @@ public final class HookTest {
         return cat(parts);
     }
 
-    /** one lane = {status, hl, angles...} */
+
     static final int[][] LANES_A = { { 1, 0, 0 }, { 1, 90, -90, 90 }, { 0, 1000, 90 } };
     static final int[][] LANES_B = { { 2, -90, 0, -90 }, { 1, 0, 0, 90 } };
 
@@ -81,8 +81,8 @@ public final class HookTest {
         else if (sc.equals("rawBad")) m = raw(LANES_A, true, false);
         else if (sc.equals("structEmpty")) { m = new Iap2NotiMsg(); m.group = new Iap2NotiMsg.Iap2ObjGroup(); }
         else if (sc.equals("rawEmpty")) { m = new Iap2NotiMsg(); m.group = new Iap2NotiMsg.Iap2ObjGroup(); Iap2NotiMsg.Iap2ObjItem i0 = new Iap2NotiMsg.Iap2ObjItem(0, 0xb); i0.bytes = new byte[] { 0, 7 }; m.group.items.add(i0); }
-        else if (sc.equals("nullCp")) m = raw(LANES_A, false, false);       // run with the fake LeafiaLane first on the class path (cpLane returns null)
-        else if (sc.equals("throwCp")) { Class.forName("com.leafia.kr.LeafiaLane").getField("THROW").setBoolean(null, true); m = raw(LANES_A, false, false); }   // ... and throws
+        else if (sc.equals("nullCp")) m = raw(LANES_A, false, false);
+        else if (sc.equals("throwCp")) { Class.forName("com.leafia.kr.LeafiaLane").getField("THROW").setBoolean(null, true); m = raw(LANES_A, false, false); }
         else throw new IllegalArgumentException(sc);
         Class<?> u = Class.forName("com.daudio.app.dipo.e.u");
         Object nav = u.getConstructor(android.content.Context.class).newInstance(new Object[] { null });

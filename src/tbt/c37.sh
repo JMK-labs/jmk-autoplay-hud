@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# 0.3.7: a 0.3.6 result dex of HKMC_GPM -> the same build with the new AaConn (com/jmk/hud/AaConn.java: the density 195 added to 240 | 216 | 200 | 195 | 180); nothing else changes:
-#   src/tbt/c37.sh <0.3.6 GPM result dex> <out dex>
-# AaConn (and its inner classes) is replaced by the new compile; the hooks that call it are in the base already (aaconn.py ran in c35.sh). Steps and tools as c36.sh: javac (Java 7 classes, android-19),
-# the Android SDK's d8 (--min-api 19), baksmali / smali 2.5.2 (-a 19, one thread: the same input gives the same bytes). EvtLine is compiled with AaConn (it uses it) and the base's copy is left as it is.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 2 ] || { sed -n '2,3p' "$0"; exit 2; }

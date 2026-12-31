@@ -1,5 +1,5 @@
 package com.daudio.app.dipo.telechips;
-/** test double of the stock class: records the calls, can be told to throw */
+
 public class CarPlayService {
     public static final java.util.List<String> CALLS = new java.util.ArrayList<String>();
     public static boolean failTake, failUntake;

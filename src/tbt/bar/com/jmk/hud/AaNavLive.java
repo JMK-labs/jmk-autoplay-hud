@@ -4,24 +4,24 @@ import android.os.SystemClock;
 import android.util.Log;
 import java.lang.reflect.Field;
 
-/**
- * jmk-autoplay-hud next batch (AGPL-3.0, JMK clean-room; GitHub #74):
- * When Android Auto connects while Naver Map (or another nav app) is ALREADY navigating on the phone,
- * NavigationStatus(ACTIVE=1) may not arrive or may arrive before GpmNaviTBTManager is attached, leaving
- * {@code mNavLive == 0} so updateTBTInfo() / updateTBTSubInfo() return immediately even though real
- * onNextTurn / onNextTurnDistance callbacks are arriving.
- *
- * Opt-in behind server flag {@code hud_aanavlive=1} ({@link #PROP}, 26 B <= KitKat 31 B, default OFF per Rule 13).
- * When ON and a valid turn (event 1..31) or distance (>= 0) arrives while {@code mNavLive == 0} and NOT within
- * {@link #TEARDOWN_MS} of a real onStatus(INACTIVE/UNAVAILABLE), promotes {@code mNavLive = 1} and emits
- * {@code EVT aa-navlive-promote}.
- * Pure reflection + SystemClock; nothing throws into stock callers.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
 public final class AaNavLive {
     private static final String TAG = "JMKHUD";
-    /** 26 B <= KitKat 31 B; server flag hud_aanavlive (default OFF). */
+
     static final String PROP = "persist.gen5w.hud.aanav.on";
-    /** Guard window after onStatus(0|2) so late callbacks during guidance teardown never re-arm mNavLive. */
+
     static final long TEARDOWN_MS = 5000L;
     private static final long PROP_TTL_MS = 3000L;
 
@@ -62,7 +62,7 @@ public final class AaNavLive {
         return propOn;
     }
 
-    /** Hooked at GpmNaviTBTManager.onStatus(I)V entry. */
+
     public static void onStatus(int st) {
         try {
             if (st == 1 || st == 3) {
@@ -71,17 +71,17 @@ public final class AaNavLive {
                 lastInactiveAt = env.nowMs();
             }
         } catch (Throwable t) {
-            // never disrupt stock status path
+
         }
     }
 
-    /** Hooked in GpmNaviTBTManager.onNextTurn(String, int turnSide, int event, int num, int angle). */
+
     public static void onTurn(Object mgr, int event) {
         if (event <= 0 || event >= 0x20) return;
         promote(mgr, "turn", event);
     }
 
-    /** Hooked in GpmNaviTBTManager.onNextTurnDistance(int meters, int displayDist, int unit). */
+
     public static void onDist(Object mgr, int meters) {
         if (meters < 0) return;
         promote(mgr, "dist", meters);

@@ -4,28 +4,28 @@ import android.util.Log;
 
 import java.lang.reflect.Method;
 
-/**
- * jmk-autoplay-hud 0.3.17 (AGPL-3.0, as this package; JMK's own code). The values some of this add-on's rules work with are not kept in this source: the local JMK service
- * (Wireless AutoPlay) hands them over as six system properties, and this class reads them.
- *
- * Reading: slot a when an Android Auto connection is set up (AaConn.connect), slots l r s w x when a guidance starts (Trig.update, the first update of a guidance); a slot read before
- * that (a rule asked early) is read then. Each slot is read once and kept; no rule reads a property itself while it works. A slot that is empty, longer than the system allows, not
- * of format 1, with the wrong number of fields, with a field that is not a plain number or whose numbers do not make sense together (a size of nothing, a minimum above its maximum, ...)
- * is "not there": the rule it feeds does not run (the stock behaviour). No default value is kept here. Per slot and read one counting line
- * "EVT vals slot=<name> got=<0|1>" is written (numbers only, counted per day by the settings service).
- *
- * The slots, in the order of the property names persist.gen5w.hv.&lt;a l r s w x&gt;, all "fmt;field;field...":
- *   a  the Android Auto connection settings (AaConn)             l  the lane rules (LaneStale, Trig.holdFar)        r  the passed-maneuver rule (Release)
- *   s  the near-window ranges (SpeedWindow)                        w  the word tables (Word)                           x  the words (Word), UTF-16 hexadecimal
- * Every call is inside try / catch Throwable: a failure here is "not there".
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class Vals {
     private static final String TAG = "JMKHUD";
     static final String[] NAMES = { "persist.gen5w.hv.a", "persist.gen5w.hv.l", "persist.gen5w.hv.r", "persist.gen5w.hv.s", "persist.gen5w.hv.w", "persist.gen5w.hv.x" };
-    /** the format this reader knows; the longest value a property can hold */
+
     static final int FMT = 1, MAX_VALUE = 91;
 
-    /** a test puts its own reader of the properties here */
+
     interface Prop {
         String get(String key);
     }
@@ -33,29 +33,29 @@ public final class Vals {
     static volatile Prop prop;
     static StringBuilder sink;
 
-    /** slot a: the connection settings (0 in a "use" field = leave as it is) */
+
     static final class A {
         int width, stockDpi, dpi, mode, ch0, ch1, floor, frames;
     }
 
-    /** slot l: the lane rules; lead is the optional eighth field (the wait when it is not there) */
+
     static final class L {
         int wait, farCur, farIdx, lead;
         boolean stale, far, hold;
     }
 
-    /** slot r: the passed-maneuver rule */
+
     static final class R {
         boolean on;
         int near, margin, maxDt;
     }
 
-    /** slot s: the ranges of the near window and the defaults of the settings */
+
     static final class S {
         int fixed, min, max, step, lowKmh, lowM, highKmh, highM, maxKmh, kmhStep;
     }
 
-    /** slots w and x together: the angle, the tables and the four words */
+
     static final class W {
         int angle, max;
         int[] cpType, cpCode, aaEvent, aaCode;
@@ -72,26 +72,26 @@ public final class Vals {
 
     private Vals() { }
 
-    // ------------------------------------------------------------------------------------------------ the readers
-    /** an Android Auto connection is set up: slot a */
+
+
     public static void connect() {
         try {
             synchronized (LOCK) {
                 readA();
             }
         } catch (Throwable t) {
-            // not there
+
         }
     }
 
-    /** a guidance starts: slots l r s w x */
+
     public static void guidance() {
         try {
             synchronized (LOCK) {
                 readG();
             }
         } catch (Throwable t) {
-            // not there
+
         }
     }
 
@@ -132,7 +132,7 @@ public final class Vals {
                 if (!gDone) readG();
             }
         } catch (Throwable t) {
-            // not there
+
         }
     }
 
@@ -175,12 +175,12 @@ public final class Vals {
             String s = "EVT vals slot=" + slot + " got=" + (got ? 1 : 0) + " seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid();
             if (sink != null) sink.append(s).append('\n'); else Log.i(TAG, s);
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
-    // ------------------------------------------------------------------------------------------------ the shapes
-    /** the fields of a slot of format 1 with n fields (or n..n+extra); null when it is not one */
+
+
     private static String[] fields(String v, int n, int extra) {
         if (v == null || v.length() == 0) return null;
         String[] f = v.split(";", -1);
@@ -189,7 +189,7 @@ public final class Vals {
         return f;
     }
 
-    /** a plain number of up to six digits, else -1 */
+
     static int num(String s) {
         if (s == null || s.length() == 0 || s.length() > 6) return -1;
         int v = 0;
@@ -298,7 +298,7 @@ public final class Vals {
         }
     }
 
-    /** "type:code,type:code" -> {types, codes} with every code in 0..limit; null when it is not that */
+
     private static int[][] pairs(String s, int limit) {
         if (s == null || s.length() == 0) return null;
         String[] p = s.split(",", -1);
@@ -313,7 +313,7 @@ public final class Vals {
         return new int[][] { t, c };
     }
 
-    /** four hexadecimal UTF-16 words; null when it is not that */
+
     private static String[] words(String[] f) {
         String[] out = new String[4];
         for (int i = 0; i < 4; i++) {
@@ -334,7 +334,7 @@ public final class Vals {
         return out;
     }
 
-    /** slots w and x: the word feature needs both; counted per slot */
+
     private static void parseWx(String wv, String xv) {
         W x = null;
         boolean gw = false, gx = false;
@@ -370,8 +370,8 @@ public final class Vals {
         count("x", gx);
     }
 
-    // ------------------------------------------------------------------------------------------------ tests
-    /** tests: the six strings as the properties hold them (a null or empty one is "not there"): every later read gets them too */
+
+
     static void set(String av, String lv, String rv, String sv, String wv, String xv) {
         final String[] v = { av, lv, rv, sv, wv, xv };
         synchronized (LOCK) {
@@ -386,7 +386,7 @@ public final class Vals {
         }
     }
 
-    /** tests: forget everything (the next read reads again) */
+
     static void forget() {
         synchronized (LOCK) {
             a = null;

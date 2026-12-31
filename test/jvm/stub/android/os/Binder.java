@@ -1,7 +1,7 @@
 package android.os;
 import java.util.ArrayList;
 import java.util.List;
-/** a Binder of another process: {@link #die()} */
+
 public class Binder implements IBinder {
     public final List<DeathRecipient> links = new ArrayList<DeathRecipient>();
     public boolean dead;

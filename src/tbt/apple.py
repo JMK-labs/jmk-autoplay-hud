@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.1.22 (AGPL-3.0, as this package): the CarPlay bridge's iPhone check (com/ev6/cpwl/Bridge.isApple)
-goes to com/jmk/hud/Apple.java, which also looks at an iPhone whose Device ID vendor is not known yet (0).
-
-    src/tbt/apple.py <smali tree>        (the DiPO tree with com/ev6/cpwl/Bridge.smali)
-
-The method must be found exactly once; otherwise nothing is written and the exit status is 1. Apple.smali itself is
-added by the caller (src/tbt/apple.sh).
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys

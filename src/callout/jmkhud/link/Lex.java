@@ -1,6 +1,6 @@
 package jmkhud.link;
 
-/** Generated file; do not edit. */
+
 public final class Lex {
     private Lex() {}
 
@@ -50,7 +50,7 @@ public final class Lex {
         " ms",
     };
 
-    /** The text of an id, or null for an id that does not exist. */
+
     public static String get(int id) { return id < 0 || id >= C.length ? null : C[id]; }
 
     public static int count() { return C.length; }

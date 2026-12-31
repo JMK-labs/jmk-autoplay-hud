@@ -4,7 +4,7 @@ import com.leafia.kr.LeafiaNav.Snapshot;
 
 import java.util.HashMap;
 
-/** jmk-autoplay-hud 0.6.5: Out.aaPrimary (Leafia's primary step), its lines and counts, the fingerprint line; test/jvm/run-jvm.sh runs it. */
+
 public final class AaStepTest {
     static int ok, bad;
     static final HashMap<String, String> P = new HashMap<String, String>();
@@ -35,16 +35,16 @@ public final class AaStepTest {
 
     static int ask(boolean fresh, int orig, int... types) { return Out.aaPrimary(Snapshot.of(fresh, 500, types), orig); }
 
-    /** the legacy turn event the phone sends with it, then the ask (as the stock onNextTurn runs: aaSeenTurn first, then Leafia's gate asks) */
+
     static int askEv(int ev, boolean fresh, int orig, int... types) { Out.aaSeenTurn(1, ev, 0, 0); return ask(fresh, orig, types); }
 
     public static void main(String[] a) {
         Trig.clock = 0;
         Trig.env = new Trig.Env() {
             public int kmh() { return 50; }
-            public String prop(String k) { String v = P.get(k); return v == null && k.equals(Out.P_PAIR_OFF) ? pairOff : v; }   // hud_aapair: the older tests are what 0 (0.8.4) must still do; HudPairTest has the shipped state
+            public String prop(String k) { String v = P.get(k); return v == null && k.equals(Out.P_PAIR_OFF) ? pairOff : v; }
         };
-        // ---------------------------------------------------------------- the answer (Leafia's orig: what its own primaryIndex gave)
+        /* AGPL-3.0 (see LICENSE and NOTICE.md). */
         fresh();
         eq("[4]: Leafia's 0 stays 0", 0, ask(true, 0, 4));
         eq("[2,4] with no legacy event yet: Leafia's 1 (nothing to match)", 1, ask(true, 1, 2, 4));
@@ -73,7 +73,7 @@ public final class AaStepTest {
         eq("pure: [2,4] no event: Leafia's", 1, Out.aaPick(1, true, new int[] { 2, 4 }, false, false, -1));
         eq("pure: Leafia's table (2 -> 2, 1 and 36 -> 14, others none)", "2/14/14/-1", Out.nativeEvent(2) + "/" + Out.nativeEvent(1) + "/" + Out.nativeEvent(36) + "/" + Out.nativeEvent(4));
 
-        // ---------------------------------------------------------------- the review after 0.6.5: the side, the distance keeping the event current
+
         fresh();
         Out.aaSeenTurn(0, 2, 0, 0);
         eq("event 2 with side 0 (Leafia's match takes 1..3 only): Leafia's 1", 1, ask(true, 1, 2, 4));
@@ -89,25 +89,25 @@ public final class AaStepTest {
         eq("no turn event and no distance for over 10 s: Leafia's 1", 1, ask(true, 1, 2, 4));
         eq("pure: side 0 never opens", 1, Out.aaPick(1, true, new int[] { 2, 4 }, false, false, 2, 0));
 
-        // ---------------------------------------------------------------- 0.6.9: Naver Map AA steps=[2, X] + legacy ev(X) opens with why=t2n
+
         StringBuilder b2n = fresh();
-        Out.aaSeenTurn(2, 9, 0, 0);   // FORK right (ev=9, side=2)
+        Out.aaSeenTurn(2, 9, 0, 0);
         eq("0.6.9 [2, 26(FORK_RIGHT)] + ev=9 side=2 -> opens (0)", 0, ask(true, 1, 2, 26));
         yes("  aastep line logs why=t2n", b2n.toString().contains("t=2,26 orig=1 p=0 why=t2n"));
-        Out.aaSeenTurn(1, 9, 0, 0);   // FORK left (ev=9, side=1)
+        Out.aaSeenTurn(1, 9, 0, 0);
         eq("0.6.9 [2, 26(FORK_RIGHT)] + wrong side ev=9 side=1 -> stays 1", 1, ask(true, 1, 2, 26));
         eq("0.6.9 [2, 25(FORK_LEFT)] + ev=9 side=1 -> opens (0)", 0, ask(true, 1, 2, 25));
-        Out.aaSeenTurn(3, 9, 0, 0);   // FORK unspecified (ev=9, side=3)
+        Out.aaSeenTurn(3, 9, 0, 0);
         eq("0.6.9 [2, 26] + ev=9 side=3 (UNSPECIFIED) -> opens (0)", 0, ask(true, 1, 2, 26));
-        Out.aaSeenTurn(2, 7, 0, 0);   // ON_RAMP right (ev=7, side=2)
+        Out.aaSeenTurn(2, 7, 0, 0);
         eq("0.6.9 [2, 16(ON_RAMP)] + ev=7 side=2 -> opens (0)", 0, ask(true, 1, 2, 16));
         eq("0.6.9 P2 [2, 14(ON_RAMP_SLIGHT_R)] + ev=7 side=2 -> opens (0)", 0, ask(true, 1, 2, 14));
-        Out.aaSeenTurn(1, 8, 0, 0);   // OFF_RAMP left (ev=8, side=1)
+        Out.aaSeenTurn(1, 8, 0, 0);
         eq("0.6.9 P2 [2, 21(OFF_RAMP_SLIGHT_L)] + ev=8 side=1 -> opens (0)", 0, ask(true, 1, 2, 21));
-        Out.aaSeenTurn(2, 4, 0, 0);   // TURN_NORMAL right (ev=4, side=2)
+        Out.aaSeenTurn(2, 4, 0, 0);
         eq("0.6.9 [2, 8(TURN_NORMAL_R)] + ev=4 side=2 -> opens (0)", 0, ask(true, 1, 2, 8));
         eq("0.6.9 P_STEP_OFF still disables t2n", 1, Out.aaPick(1, true, new int[] { 2, 26 }, true, false, 9, 2));
-        // Review fix #1: Out.aaTurnMatches arms LeafiaNavBridge.turnPassed semanticReady for t2n
+
         Snapshot s26 = Snapshot.of(true, 500, 2, 26);
         Out.aaSeenTurn(2, 9, 0, 0);
         eq("0.6.9 aaTurnMatches: origMatch=true always passes through", true, Out.aaTurnMatches(s26, 2, 3, true));
@@ -115,7 +115,7 @@ public final class AaStepTest {
                 true, Out.aaPrimary(s26, 1) == 0 && Out.aaTurnMatches(s26, 9, 2, false));
         eq("0.6.9 aaTurnMatches: wrong side (side=1) returns false", false, Out.aaTurnMatches(s26, 9, 1, false));
         eq("0.6.9 aaTurnMatches: unrelated event (ev=4) returns false", false, Out.aaTurnMatches(s26, 4, 2, false));
-        // 0.6.9 Delivery #6: separated main TBT slot (step 0) + currentMain priority pass for 2 s ev=2 <-> ev=9 alternation
+
         StringBuilder bAlt = fresh();
         Trig.clock = 100000L;
         int sigEv2 = 0x7e000000 | (2 << 8) | 3;
@@ -140,7 +140,7 @@ public final class AaStepTest {
         eq("0.6.9 currentMain rejects wrong side (ev=9 side=1)", false, Out.aaIsCurrentMainSig(sigEv9L));
         eq("0.6.9 currentMain rejects unrelated maneuver (ev=4 side=2)", false, Out.aaIsCurrentMainSig(sigEv4R));
         eq("0.6.9 currentMain rejects non-LeafiaTurn sig", false, Out.aaIsCurrentMainSig(0x12000203));
-        // 0.8.5, hud_aapair as shipped: name changes, straight on and plain turns are Leafia's choice again; a fork, a ramp, an exit that is the phone's first step still passes (what 0.6.9 was for)
+
         pairOff = "";
         Out.reset();
         Trig.clock += 2000L;
@@ -153,18 +153,18 @@ public final class AaStepTest {
         eq("hud_aapair: a right turn is Leafia's choice too", false, Out.aaIsCurrentMain(4, 2) || Out.aaIsCurrentMain(3, 2) || Out.aaIsCurrentMain(5, 2));
         pairOff = "1";
         Out.reset();
-        // step 0 = 36 (STRAIGHT) and step 0 = 1 (DEPART) match ev=14 regardless of primaryIndex
+
         ask(true, 1, 36, 4);
         eq("0.6.9 step0=36 matches ev=14 as currentMain", true, Out.aaIsCurrentMain(14, 3));
         eq("0.6.9 step0=36 rejects ev=2", false, Out.aaIsCurrentMain(2, 3));
         ask(true, 1, 1, 7);
         eq("0.6.9 step0=1 (DEPART) matches ev=14 as currentMain", true, Out.aaIsCurrentMain(14, 3));
-        // step0=14 (ON_RAMP_SLIGHT_R) dual-matches ev=7 side=2 in aaTurnMatches & currentMain
+
         Snapshot s14 = Snapshot.of(true, 300, 14);
         Out.aaPrimary(s14, 0);
         eq("0.6.9 step0=14 dual-matches ev=7 side=2 in aaTurnMatches", true, Out.aaTurnMatches(s14, 7, 2, false));
         eq("0.6.9 step0=14 dual-matches ev=7 side=2 in currentMain", true, Out.aaIsCurrentMain(7, 2));
-        // Stale snapshot clears currentMain (MAIN_STEP_FRESH_MS = 15 s survives 2 s + jitter after 0x73 END; aaStepClear clears immediately)
+
         Trig.clock += 2500L;
         eq("0.6.9 2.5 s jitter after 0x8006 keeps currentMain alive", true, Out.aaIsCurrentMain(7, 2));
         Out.aaStepClear();
@@ -174,7 +174,7 @@ public final class AaStepTest {
         eq("0.6.9 expired snapshot (>15 s) clears currentMain", false, Out.aaIsCurrentMain(7, 2));
         ask(false, -1, 2, 26);
         eq("0.6.9 non-fresh snapshot clears currentMain", false, Out.aaIsCurrentMain(2, 3));
-        // n36=1 disables step0=36 AND t2n [2, 36]; orig >= 4 matches consistently
+
         fresh();
         P.put(Out.P_STEP_N36, "1");
         ask(true, 1, 36, 4);
@@ -187,7 +187,7 @@ public final class AaStepTest {
         Out.aaSeenTurn(2, 9, 0, 0);
         eq("0.6.9 orig=4 ([2,0,0,0,26]) matches in aaPrimary & currentMain", 0, ask(true, 4, 2, 0, 0, 0, 26));
         eq("  currentMain matches orig=4", true, Out.aaIsCurrentMain(9, 2));
-        // Carbon AA #1 + #2: t2n [2, 26] updates lastRealStepAt -> 2 s [2] blip gets 3500 ms wait; aaReset clears nmSince/lastRealStepAt
+
         fresh();
         Out.aaSeenTurn(2, 9, 0, 0);
         eq("0.6.9 Carbon #1: t2n [2, 26] opens gate", 0, ask(true, 1, 2, 26));
@@ -203,7 +203,7 @@ public final class AaStepTest {
         eq("0.6.9 P_STEP_OFF=1 disables currentMain", false, Out.aaIsCurrentMain(2, 3));
         P.clear();
 
-        // ---------------------------------------------------------------- the switches, read once per guidance
+
         fresh();
         P.put(Out.P_STEP_OFF, "1");
         eq("off=1: [2,4] ev 2 gets Leafia's 1", 1, askEv(2, true, 1, 2, 4));
@@ -212,13 +212,13 @@ public final class AaStepTest {
         Out.end("aa", "release", "cleared", "blank", false);
         eq("the next guidance reads it again: 0", 0, askEv(2, true, 1, 2, 4));
         P.put(Out.P_STEP_OFF, "1");
-        Out.aaReset();   // a guidance that ends by a session drop (AaEnd.stop -> Near.aaForget -> Out.aaReset), no releaseGuidance
+        Out.aaReset();
         eq("the switch is read again after a reset too: off -> Leafia's 1", 1, askEv(2, true, 1, 2, 4));
         P.remove(Out.P_STEP_OFF);
         fresh();
         eq("a guidance on: 0", 0, askEv(2, true, 1, 2, 4));
         P.put(Out.P_STEP_OFF, "1");
-        AaEnd.stop(null);   // the session dropped: no releaseGuidance, no turn memory reset
+        AaEnd.stop(null);
         eq("the server switch is read again after a session drop (AaEnd.stop): off -> Leafia's 1", 1, askEv(2, true, 1, 2, 4));
         P.remove(Out.P_STEP_OFF);
         fresh();
@@ -230,7 +230,7 @@ public final class AaStepTest {
         P.put(Out.P_STEP_N36, "0");
         eq("off=0, n36=0 (not 1): on", 0, askEv(14, true, 1, 36, 4));
 
-        // ---------------------------------------------------------------- the aastep line: numbers only, when the step list or the answer changes
+
         StringBuilder b = fresh();
         Out.aaSeenTurn(1, 2, 0, 0);
         ask(true, 1, 2, 4); ask(true, 1, 2, 4); ask(true, 1, 2, 4);
@@ -258,17 +258,17 @@ public final class AaStepTest {
         eq("a new window: lines again", 101, lines(b, "EVT aastep "));
         yes("no letters but the fixed words (no road text)", !b.toString().matches("(?s).*[가-힣].*"));
 
-        // ---------------------------------------------------------------- aastep-sum: what the legacy events met (counted at the stock hooks)
+
         b = fresh();
         Trig.clock = 100000;
-        Out.aaSeenTurn(1, 2, 0, 0);     // before any answer: not gated
+        Out.aaSeenTurn(1, 2, 0, 0);
         ask(true, 1, 2, 4);
         Out.aaSeenDist(480, 500, 1);
         Out.aaSeenTurn(1, 4, 0, 0);
-        Out.aaSeenTurn(1, 0x70, 0, 0);   // a new-format piece: not a legacy event
-        ask(true, 1, 0, 4);              // Leafia's 1 and ours: held
+        Out.aaSeenTurn(1, 0x70, 0, 0);
+        ask(true, 1, 0, 4);
         Out.aaSeenTurn(1, 14, 0, 0);
-        Trig.clock += 3000;              // the answer is old: not gated
+        Trig.clock += 3000;
         Out.aaSeenTurn(1, 4, 0, 0);
         Out.end("aa", "release", "cleared", "blank", false);
         yes("the sum at the end: e2 e14 turn d opened held gapd", b.toString().contains("EVT aastep-sum proj=aa n=5 e2=1 e14=1 turn=2 d=1 opened=2 held=1 gapd=-20 seq="));
@@ -276,15 +276,15 @@ public final class AaStepTest {
         for (int i = 0; i < 1000; i++) { Trig.clock += 200; Out.aaSeenTurn(1, 4, 0, 0); }
         eq("a sum every 500 events", 2, lines(b, "EVT aastep-sum "));
         b = fresh();
-        Out.aaSeenTurn(1, 4, 30, 2); Out.aaSeenTurn(1, 4, 30, 2);   // Leafia's replay: the same numbers at once
+        Out.aaSeenTurn(1, 4, 30, 2); Out.aaSeenTurn(1, 4, 30, 2);
         Trig.clock += 2000; Out.aaSeenTurn(1, 4, 30, 2);
         Out.end("aa", "release", "cleared", "blank", false);
         yes("a replay (the same numbers within 100 ms) is counted once: turn=2", b.toString().contains("EVT aastep-sum proj=aa n=2 e2=0 e14=0 turn=2 "));
-        // 0.7.1: Leafia's own replay mark (LeafiaTurn.REPLAY): a replay with other numbers, or later than 100 ms, is not counted again
+
         final Runnable again = new Runnable() { public void run() { Out.aaSeenTurn(1, 4, 31, 3); } };
         b = fresh();
         Out.aaSeenTurn(1, 4, 30, 2);
-        Trig.clock += 500; com.leafia.kr.LeafiaTurn.replay(again);   // other numbers, 500 ms later: the 100 ms rule would count it
+        Trig.clock += 500; com.leafia.kr.LeafiaTurn.replay(again);
         Trig.clock += 2000; Out.aaSeenTurn(1, 4, 30, 2);
         Out.end("aa", "release", "cleared", "blank", false);
         yes("Leafia's replay mark: a replay with other numbers is not counted: turn=2", b.toString().contains("EVT aastep-sum proj=aa n=2 e2=0 e14=0 turn=2 "));
@@ -298,12 +298,12 @@ public final class AaStepTest {
         P.remove(Out.P_LFRPL_OFF);
         b = fresh();
         Out.aaSeenTurn(1, 4, 30, 2);
-        Trig.clock += 500; Out.aaSeenTurn(1, 4, 31, 3);   // the phone's own new call (no mark): counted
+        Trig.clock += 500; Out.aaSeenTurn(1, 4, 31, 3);
         Out.end("aa", "release", "cleared", "blank", false);
         yes("no mark: a call with other numbers counts: turn=2", b.toString().contains("EVT aastep-sum proj=aa n=2 e2=0 e14=0 turn=2 "));
         yes("the mark is read only on its own thread: cleared after the replay", !Out.leafiaReplay());
 
-        // ---------------------------------------------------------------- aafp: the units of 1 to 10 km and the resend gap, numbers only
+
         b = fresh();
         Trig.clock = 0;
         ask(true, 0, 4);

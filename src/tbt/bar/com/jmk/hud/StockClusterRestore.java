@@ -11,45 +11,45 @@ import android.util.Log;
 
 import java.lang.reflect.Method;
 
-/**
- * jmk-autoplay-hud (AGPL-3.0, JMK clean-room): stock cluster snapshot cache and 1-time post-projection restore
- * for HKMC_Navi_ExSL.
- *
- * Problem solved:
- *   While Android Auto or CarPlay guides (leafiaProjectionRoute() == true), HKMC_Navi_ExSL drops stock cluster
- *   updates (0x08 compass/heading, current road name, sub-info, turn list, remain distance). When projection ends
- *   and blanks the cluster, libExSLNavi.so only re-emits stock 0x08 compass/road frames when heading changes by
- *   >= 22.5 deg or route state changes — leaving a stopped or straight-driving car stuck on a blank cluster.
- *
- * Solution:
- *   1. Cache deep copies of the latest stock frames in sendClusterData (types 0, 2, 3, 0x64, 0x65, 0x66),
- *      NativeCall.sendClusterParser (0xF2), and message/a.b (0x17e6, 0x17ea). Whenever a TBT_INFO frame carries
- *      displayType 0x08 (stock idle compass), remember its heading index ([2], 7.5 deg steps).
- *   2. Trigger a single bounded restore per projection episode after {@link #SETTLE_MS} (150 ms) upon either:
- *        - {@link #ACTION_SOUND_ON} ("com.mnsoft.navi.action.SOUND_ON") broadcast after projection was observed, or
- *        - falling edge of projectionRoute (true -> false), optionally watched via a bounded poll
- *          ({@link #EDGE_POLL_MS} x {@link #EDGE_MAX_POLLS}, zero idle polling when unarmed) armed by
- *          {@link #ACTION_SOUND_OFF} or a deferred SOUND_ON.
- *   3. Before emitting, verify the off-switch is off, projectionRoute is false, and no phone process still holds
- *      an active {@link MainOwner} receipt. Replay cached snapshots in cluster order, ending with TBT_INFO (or a
- *      synthesized stock idle 0x08 frame with the last known heading when cached route TBT is absent or stale).
- *
- * Off-switch:
- *   {@link #PROP_OFF} ("persist.gen5w.hud.restore.off", 29 B <= 31B): when "1", caching, receivers, and restore
- *   are completely disabled (exact stock behaviour preserved).
- *
- * Nothing here ever throws into stock code.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class StockClusterRestore {
     private static final String TAG = "JMKHUD";
 
-    /** Off-switch property (29 bytes <= 31B). "1" disables snapshot cache and restore. */
+
     public static final String PROP_OFF = "persist.gen5w.hud.restore.off";
 
     public static final String ACTION_SOUND_ON = "com.mnsoft.navi.action.SOUND_ON";
     public static final String ACTION_SOUND_OFF = "com.mnsoft.navi.action.SOUND_OFF";
 
-    // Stock e/a.sendClusterData types
+
     public static final int TYPE_TBT_INFO = 0;
     public static final int TYPE_TBT_SUB_INFO = 2;
     public static final int TYPE_TBT_SUB_INFO2 = 3;
@@ -57,25 +57,25 @@ public final class StockClusterRestore {
     public static final int TYPE_DEST_NAME = 0x65;
     public static final int TYPE_TURN_LIST_DATA = 0x66;
 
-    // Stock NativeCall.sendClusterParser type
+
     public static final int PARSER_TURN_LIST = 0xF2;
 
-    // Stock message/a.b types
+
     public static final int MSG_REMAIN_DIS = 0x17e6;
     public static final int MSG_SUB_INFO_2C = 0x17ea;
 
-    /** Stock non-guiding compass displayType (NO_ROUTE_GUIDE). */
+
     public static final int DISPLAY_IDLE = 0x08;
-    /** Stock barGraphLevel sentinel meaning bar unavailable (bar=0, barErr=-1 in e/a.c). */
+
     public static final int BAR_NONE_SENTINEL = 15;
 
-    /** Settle delay after SOUND_ON or projection falling edge before 1-time restore (ms). */
+
     public static final long SETTLE_MS = 150L;
-    /** Bounded edge-watch poll interval (ms) when armed by SOUND_OFF or deferred SOUND_ON. */
+
     public static final long EDGE_POLL_MS = 300L;
-    /** Maximum edge-watch polls before auto-disarming (20 x 300 ms = 6 s). */
+
     public static final int EDGE_MAX_POLLS = 20;
-    /** Cached active-route TBT older than 5 minutes falls back to synthesized 0x08 idle compass. */
+
     public static final long MAX_ROUTE_TBT_AGE_MS = 300000L;
 
     public static final int WHY_SOUND_ON = 1;
@@ -88,7 +88,7 @@ public final class StockClusterRestore {
     public static final int OUTCOME_RESTORED_SYNTH = 4;
     public static final int OUTCOME_RESTORED_LIVE_KEPT = 5;
 
-    /** Emission target used during restore (implemented by Android reflection or JVM test fakes). */
+
     interface Sink {
         void sendClusterData(int type, int[] ints, String[] strings, byte[] bytes);
         void sendParserTurnList(byte[] bytes);
@@ -97,10 +97,10 @@ public final class StockClusterRestore {
         void reconcileLanes();
     }
 
-    /**
-     * Pure deterministic snapshot cache and 1-time post-projection restore state machine.
-     * Directly unit-tested on the JVM without Android dependencies.
-     */
+
+
+
+
     static final class Engine {
         private int[] tbtInfo;
         private long tbtAt = -1L;
@@ -128,7 +128,7 @@ public final class StockClusterRestore {
         private int lastFramesSent;
         private int lastRestoredType = -1;
 
-        /** Records a sendClusterData call; returns true if a falling-edge restore should be scheduled. */
+
         synchronized boolean recordData(boolean proj, int type, int[] ints, String[] strings, byte[] bytes, long nowMs) {
             boolean edge = observeProj(proj);
             switch (type) {
@@ -182,7 +182,7 @@ public final class StockClusterRestore {
             return false;
         }
 
-        /** Records a NativeCall.sendClusterParser(0xF2) call; returns true if a falling-edge restore should be scheduled. */
+
         synchronized boolean recordParserTurnList(boolean proj, byte[] bytes) {
             boolean edge = observeProj(proj);
             if (bytes != null) {
@@ -196,7 +196,7 @@ public final class StockClusterRestore {
             return false;
         }
 
-        /** Records a message/a.b(0x17e6 / 0x17ea) call; returns true if a falling-edge restore should be scheduled. */
+
         synchronized boolean recordMsg(boolean proj, int msgType, int[] values) {
             boolean edge = observeProj(proj);
             if (msgType == MSG_REMAIN_DIS && values != null && values.length >= 4) {
@@ -211,7 +211,7 @@ public final class StockClusterRestore {
             return false;
         }
 
-        /** Called on SOUND_OFF broadcast (projection starting): arms episode tracking and edge watch. */
+
         synchronized void onSoundOff() {
             projObserved = true;
             restoredForEpisode = false;
@@ -219,10 +219,10 @@ public final class StockClusterRestore {
             restoreScheduled = false;
         }
 
-        /**
-         * Called on SOUND_ON broadcast (projection ending): returns true if 1-time restore should be scheduled
-         * after SETTLE_MS.
-         */
+
+
+
+
         synchronized boolean onSoundOn() {
             if (!projObserved || restoredForEpisode) {
                 return false;
@@ -231,7 +231,7 @@ public final class StockClusterRestore {
             return true;
         }
 
-        /** 6z.6: the phone's guidance is said to be over: true = the one restore of this projection is still due and none is on its way. */
+
         synchronized boolean onPhoneEnded() {
             if (!projObserved || restoredForEpisode || restoreScheduled) {
                 return false;
@@ -240,16 +240,16 @@ public final class StockClusterRestore {
             return true;
         }
 
-        /** Builds the stock 0x08 idle compass TBT_INFO int[8] frame with the remembered heading index. */
+
         static int[] buildIdleTbt(int headingIdx) {
             return new int[] { DISPLAY_IDLE, 0, headingIdx, 0, 0, 0, BAR_NONE_SENTINEL, 0 };
         }
 
-        /**
-         * Executes the 1-time restore if eligible.
-         *
-         * @return one of OUTCOME_* constants
-         */
+
+
+
+
+
         int executeRestore(long nowMs, boolean projNow, boolean phoneOwnerActive, boolean off, Sink sink) {
             if (off) {
                 synchronized (this) {
@@ -279,7 +279,7 @@ public final class StockClusterRestore {
                     restoreScheduled = false;
                     return OUTCOME_DEFERRED;
                 }
-                // Consume this projection episode: strictly 1-time restore until next projection begins.
+
                 restoredForEpisode = true;
                 projObserved = false;
                 lastProj = false;
@@ -357,11 +357,11 @@ public final class StockClusterRestore {
             return useSynth ? OUTCOME_RESTORED_SYNTH : OUTCOME_RESTORED_CACHED;
         }
 
-        /**
-         * 6y.2 review M-a: the stock route whose guidance was hidden (stock.off) has ended. Its frames held back while hidden are forgotten so the
-         * one-time restore on this falling edge never shows them: destination name, sub info (2, 3, 0x17ea), remaining distance, the turn lists and a
-         * route TBT frame (an idle 0x08 frame and its heading, and the current road name, are no route's and stay). Nothing else changes.
-         */
+
+
+
+
+
         synchronized boolean forgetRoute() {
             boolean had = destInts != null || tbtSubInfo != null || tbtSubInfo2 != null || subInfo2C != null || remainDis != null || turnListData != null
                 || turnListParser != null || (tbtInfo != null && tbtInfo[0] != DISPLAY_IDLE);
@@ -450,7 +450,7 @@ public final class StockClusterRestore {
         }
     }
 
-    // ------------------------------------------------------------------------------------------------ Runtime glue
+
     static final Engine ENGINE = new Engine();
     private static final ThreadLocal<Boolean> REPLAYING = new ThreadLocal<Boolean>();
 
@@ -491,7 +491,7 @@ public final class StockClusterRestore {
     private StockClusterRestore() {
     }
 
-    /** Returns true when {@link #PROP_OFF} is "1". */
+
     public static boolean isOff() {
         try {
             return "1".equals(getProp(PROP_OFF));
@@ -500,12 +500,12 @@ public final class StockClusterRestore {
         }
     }
 
-    /**
-     * Binds obfuscation-safe stock Class objects passed via smali {@code const-class} (remapped by porter).
-     *
-     * @param sendCls  stock e/a class hosting JNI-named sendClusterData
-     * @param routeCls stock b/i class hosting leafiaProjectionRoute()Z
-     */
+
+
+
+
+
+
     public static void bind(Class<?> sendCls, Class<?> routeCls) {
         if (sendCls != null && sendClass != sendCls) {
             sendClass = sendCls;
@@ -517,7 +517,7 @@ public final class StockClusterRestore {
         }
     }
 
-    /** Hook in e/a.sendClusterData right after leafiaProjectionRoute()Z (before early return-void). */
+
     public static void onData(boolean proj, int type, int[] ints, String[] strings, byte[] bytes) {
         try {
             if (Boolean.TRUE.equals(REPLAYING.get())) return;
@@ -527,11 +527,11 @@ public final class StockClusterRestore {
                 scheduleRestore(WHY_EDGE, SETTLE_MS);
             }
         } catch (Throwable t) {
-            // never throw into stock navigation
+
         }
     }
 
-    /** Hook in NativeCall.sendClusterParser (:sswitch_57 0xF2) right after leafiaProjectionRoute()Z. */
+
     public static void onParserTurnList(Class<?> nativeCallCls, boolean proj, byte[] bytes) {
         try {
             if (Boolean.TRUE.equals(REPLAYING.get())) return;
@@ -545,11 +545,11 @@ public final class StockClusterRestore {
                 scheduleRestore(WHY_EDGE, SETTLE_MS);
             }
         } catch (Throwable t) {
-            // nothing
+
         }
     }
 
-    /** Hook at the entry of message/a.b(I[I[D[Ljava/lang/String;)V. */
+
     public static void onMsg(Object cluster, boolean proj, int msgType, int[] values) {
         try {
             if (Boolean.TRUE.equals(REPLAYING.get())) return;
@@ -560,27 +560,27 @@ public final class StockClusterRestore {
                 scheduleRestore(WHY_EDGE, SETTLE_MS);
             }
         } catch (Throwable t) {
-            // nothing
+
         }
     }
 
-    /**
-     * 6y.2: a stock route latched by stock.off ended (NaviPri.onPost at the route event, a phone guiding or not; and NaviPri.hidden at
-     * the first frame after it, for a frame held back by a thread that raced the event): forget that route's frames before the restore can replay them.
-     */
+
+
+
+
     public static void onRouteEnded() {
         try {
             if (ENGINE.forgetRoute()) log("StockRestore: the hidden stock route ended: its frames are forgotten");
         } catch (Throwable t) {
-            // nothing
+
         }
     }
 
-    /**
-     * 6z.6 (hud_ev): the phone's app said its guidance is over (its bar: none), or that app is gone (NaviBar, on its thread, this process). The look that is due now is made after
-     * SETTLE_MS, whatever the poll of 6 s after the sound event had seen: it had given up by then, and the cluster stayed empty until the stock sent something. If the stock's own
-     * answer still says "a phone guides" at that moment, the poll goes on from there as before.
-     */
+
+
+
+
+
     static void onPhoneEnded() {
         try {
             if (isOff() || !Alive.on() || handler == null) return;
@@ -589,11 +589,11 @@ public final class StockClusterRestore {
                 scheduleRestore(WHY_EDGE, SETTLE_MS);
             }
         } catch (Throwable t) {
-            // nothing
+
         }
     }
 
-    /** Clears all cached snapshots (e.g. on media unmount reset). */
+
     public static void onReset() {
         try {
             ENGINE.resetAll();
@@ -606,7 +606,7 @@ public final class StockClusterRestore {
                 edgePollsLeft = 0;
             }
         } catch (Throwable t) {
-            // nothing
+
         }
     }
 
@@ -659,7 +659,7 @@ public final class StockClusterRestore {
                 if (h != null) h.postDelayed(EDGE_POLL_TASK, EDGE_POLL_MS);
             }
         } catch (Throwable t) {
-            // nothing
+
         }
     }
 
@@ -711,7 +711,7 @@ public final class StockClusterRestore {
                 }
                 m.invoke(null, Integer.valueOf(type), ints, null, strings, bytes);
             } catch (Throwable t) {
-                // nothing
+
             }
         }
 
@@ -727,7 +727,7 @@ public final class StockClusterRestore {
                 }
                 m.invoke(null, bytes, Integer.valueOf(PARSER_TURN_LIST));
             } catch (Throwable t) {
-                // nothing
+
             }
         }
 
@@ -745,7 +745,7 @@ public final class StockClusterRestore {
                 }
                 m.invoke(c, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]);
             } catch (Throwable t) {
-                // nothing
+
             }
         }
 
@@ -761,7 +761,7 @@ public final class StockClusterRestore {
                 }
                 m.invoke(c, v[0], v[1], v[2], v[3]);
             } catch (Throwable t) {
-                // nothing
+
             }
         }
 
@@ -773,7 +773,7 @@ public final class StockClusterRestore {
                 m.setAccessible(true);
                 m.invoke(null);
             } catch (Throwable t) {
-                // optional
+
             }
         }
     };
@@ -828,7 +828,7 @@ public final class StockClusterRestore {
                             }
                         }
                     } catch (Throwable t) {
-                        // nothing
+
                     }
                 }
             }, f, null, h);
@@ -849,7 +849,7 @@ public final class StockClusterRestore {
             Object app = m.invoke(null);
             if (app instanceof Context) return (Context) app;
         } catch (Throwable t) {
-            // nothing
+
         }
         return null;
     }
@@ -874,7 +874,7 @@ public final class StockClusterRestore {
             if (sinkLog != null) sinkLog.append(msg).append('\n');
             else Log.i(TAG, msg);
         } catch (Throwable t) {
-            // nothing
+
         }
     }
 }

@@ -1,10 +1,3 @@
-//! Walks the items that hold pool indices outside the id tables and class data: instructions, encoded values (static
-//! values, annotations) and debug info. Each index met goes through a `Remap`, and the item comes out again with the
-//! index the `Remap` answered.
-//!
-//! Three users: the writer (model index -> index in the written file), the importer that brings classes of another dex
-//! into a model (index of that dex -> model index, interning by name on the way), and the name hashes (index -> the name
-//! fed into a hash, so that two files compare by what they name).
 use crate::bail;
 use crate::dexfile::DexFile;
 use crate::err::Res;
@@ -16,7 +9,7 @@ pub trait Remap {
     fn t(&mut self, old: u32, what: &str) -> Res<u32>;
     fn f(&mut self, old: u32, what: &str) -> Res<u32>;
     fn me(&mut self, old: u32, what: &str) -> Res<u32>;
-    /// true when the answers are indices of a file being written: sorted lists must then stay sorted
+
     fn ordered(&self) -> bool {
         false
     }
@@ -36,7 +29,6 @@ fn aligned4(off: u32, what: &str) -> Res<()> {
     Ok(())
 }
 
-// ---- encoded values (static values, annotations) ----
 pub fn enc_value<R: Remap>(r: &mut R, c: &mut Cur, out: &mut Buf, depth: u32) -> Res<()> {
     if depth > 32 {
         bail!("encoded value nested too deep");
@@ -56,7 +48,7 @@ pub fn enc_value<R: Remap>(r: &mut R, c: &mut Cur, out: &mut Buf, depth: u32) ->
     }
     match ty {
         0x17..=0x1b => {
-            // an index in 1 to 4 little-endian bytes
+
             let raw = c.bytes(add(arg, 1)?)?;
             let mut le = [0u8; 4];
             for (d, &s) in le.iter_mut().zip(raw) {
@@ -69,7 +61,7 @@ pub fn enc_value<R: Remap>(r: &mut R, c: &mut Cur, out: &mut Buf, depth: u32) ->
                 0x19 | 0x1b => r.f(idx, "encoded value")?,
                 _ => r.me(idx, "encoded value")?,
             };
-            // the fewest bytes that hold the new index
+
             let extra: u8 = if n > 0xff_ffff {
                 3
             } else if n > 0xffff {
@@ -109,7 +101,6 @@ pub fn enc_array<R: Remap>(r: &mut R, c: &mut Cur, out: &mut Buf, depth: u32) ->
     Ok(())
 }
 
-/// The elements of an encoded array, each transcoded on its own.
 pub fn enc_array_items<R: Remap>(r: &mut R, c: &mut Cur) -> Res<Vec<Vec<u8>>> {
     let n = c.uleb()?;
     src_count(c, n, "encoded array")?;
@@ -122,7 +113,6 @@ pub fn enc_array_items<R: Remap>(r: &mut R, c: &mut Cur) -> Res<Vec<Vec<u8>>> {
     Ok(v)
 }
 
-/// True for an encoded value that is the zero of its type (what a static field holds when nothing is written for it).
 pub fn enc_is_default(v: &[u8]) -> bool {
     match v.split_first() {
         Some((&h, rest)) => match h & 0x1f {
@@ -135,7 +125,6 @@ pub fn enc_is_default(v: &[u8]) -> bool {
     }
 }
 
-/// The zero of a type, as an encoded value; `tc` is the first character of the type descriptor.
 pub fn enc_default(tc: u8) -> Res<&'static [u8]> {
     Ok(match tc {
         b'Z' => &[0x1f],
@@ -170,7 +159,6 @@ pub fn enc_annotation<R: Remap>(r: &mut R, c: &mut Cur, out: &mut Buf, depth: u3
     Ok(())
 }
 
-/// One annotation_item: visibility and the annotation.
 pub fn annotation_item<R: Remap>(r: &mut R, d: &DexFile, off: u32, out: &mut Buf) -> Res<()> {
     let mut c = d.cur(off, "annotation")?;
     let vis = c.u1()?;
@@ -191,9 +179,8 @@ pub fn debug_info<R: Remap>(r: &mut R, d: &DexFile, off: u32, out: &mut Buf) -> 
     debug_item(r, &mut c, out)
 }
 
-/// One debug_info_item at the cursor.
 pub fn debug_item<R: Remap>(r: &mut R, c: &mut Cur, out: &mut Buf) -> Res<()> {
-    out.uleb(c.uleb()?); // line_start
+    out.uleb(c.uleb()?);
     let np = c.uleb()?;
     src_count(c, np, "debug info")?;
     out.uleb(np);
@@ -234,40 +221,34 @@ pub fn debug_item<R: Remap>(r: &mut R, c: &mut Cur, out: &mut Buf) -> Res<()> {
     Ok(())
 }
 
-// ---- a debug_info_item as positions: what the deodexer needs to move the positions of a method it lays out anew ----
-
-/// What a position says.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DbgEv {
-    /// DBG_SET_PROLOGUE_END
+
     Prologue,
-    /// a line number entry (a special opcode)
+
     Line(u32),
 }
 
-/// A debug_info_item that holds nothing but line numbers and the end of the prologue.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct DebugPlain {
     pub line_start: u32,
-    /// the parameter names as they are stored (string index, NO_INDEX = none)
+
     pub params: Vec<u32>,
-    /// (code address, what), in the order of the item
+
     pub events: Vec<(u32, DbgEv)>,
 }
 
 const DBG_FIRST_SPECIAL: u8 = 0x0a;
 const DBG_LINE_BASE: i64 = -4;
 const DBG_LINE_RANGE: u8 = 15;
-/// line numbers are kept within what a Java int holds (the assembler's arithmetic)
+
 const DBG_MAX_LINE: i64 = 0x7fff_ffff;
 
-/// Reads the debug_info_item at the cursor. `None`: it holds something else than line numbers and the prologue end (a
-/// local variable, a source file, the epilogue), or a number that does not fit; the cursor is then somewhere inside.
 pub fn debug_plain(c: &mut Cur) -> Res<Option<DebugPlain>> {
     let line_start = c.uleb()?;
     let np = c.uleb()?;
     let np = src_count(c, np, "debug info")?;
-    let mut params = Vec::new(); // grows as entries are read: a count alone reserves nothing
+    let mut params = Vec::new();
     for _ in 0..np {
         params.push(c.ulebp1()?);
     }
@@ -304,10 +285,6 @@ pub fn debug_plain(c: &mut Cur) -> Res<Option<DebugPlain>> {
     Ok(Some(DebugPlain { line_start, params, events }))
 }
 
-/// Writes the item the way dexlib2's DebugWriter does (the assembler the VM porter uses): a line entry is one special
-/// opcode, with DBG_ADVANCE_LINE before it when the line moves by less than -4 or more than 10, and DBG_ADVANCE_PC
-/// before it when the address moves by more than 16 (15 when the line moves by 2 or more); the prologue end is
-/// DBG_ADVANCE_PC, when the address moved, and its opcode. Addresses must not go back.
 pub fn debug_plain_bytes(d: &DebugPlain) -> Res<Vec<u8>> {
     let mut out = Buf::new();
     out.uleb(d.line_start);
@@ -345,7 +322,7 @@ pub fn debug_plain_bytes(d: &DebugPlain) -> Res<Vec<u8>> {
                     out.uleb(ad);
                     ad = 0;
                 }
-                // ld is -4..=10 and ad at most 16 (15 from ld 2 on): 10 + 14 + 15 * 15 and 10 + 5 + 15 * 16 fit a byte
+
                 let special = i64::from(DBG_FIRST_SPECIAL).saturating_add(ld.saturating_sub(DBG_LINE_BASE)).saturating_add(i64::from(ad).saturating_mul(i64::from(DBG_LINE_RANGE)));
                 match u8::try_from(special) {
                     Ok(b) => out.u1(b),
@@ -360,7 +337,6 @@ pub fn debug_plain_bytes(d: &DebugPlain) -> Res<Vec<u8>> {
     Ok(out.v)
 }
 
-/// An annotations directory, read into offsets (all offsets of the file it was read from).
 pub struct Dir {
     pub class_set: u32,
     pub fields: Vec<(u32, u32)>,
@@ -387,22 +363,18 @@ pub fn read_dir(d: &DexFile, off: u32) -> Res<Dir> {
     Ok(dir)
 }
 
-/// An annotation set (offsets of items) or an annotation set reference list (offsets of sets, 0 = none).
 pub fn read_offs(d: &DexFile, off: u32, what: &'static str) -> Res<Vec<u32>> {
     aligned4(off, what)?;
     let mut c = d.cur(off, what)?;
     let n = c.u4()?;
     let n = src_count(&c, n, what)?;
-    let mut l = Vec::new(); // grows as entries are read: a count alone reserves nothing
+    let mut l = Vec::new();
     for _ in 0..n {
         l.push(c.u4()?);
     }
     Ok(l)
 }
 
-/// Everything an annotations directory reaches, in the order of the directory: members through `r`, items transcoded to
-/// `out`. Used to bring the indices over (importer) and to compare two directories by name (hash); the writer lays the
-/// same items out itself.
 pub fn annotations<R: Remap>(r: &mut R, d: &DexFile, off: u32, out: &mut Buf) -> Res<()> {
     let dir = read_dir(d, off)?;
     fn set<R: Remap>(r: &mut R, d: &DexFile, off: u32, out: &mut Buf) -> Res<()> {
@@ -442,7 +414,6 @@ pub fn annotations<R: Remap>(r: &mut R, d: &DexFile, off: u32, out: &mut Buf) ->
     Ok(())
 }
 
-/// Rewrites the pool indices of a method's instructions in place. `allow_optimized`: let optimized opcodes through.
 pub fn remap_units<R: Remap>(r: &mut R, ins: &mut [u16], allow_optimized: bool) -> Res<()> {
     let mut at = 0;
     while let Some(&u) = ins.get(at) {
@@ -463,8 +434,8 @@ pub fn remap_units<R: Remap>(r: &mut R, ins: &mut [u16], allow_optimized: bool) 
         if oi.fmt == Fmt::F31c {
             let old = u32::from(ins.v(i1)?) | (u32::from(ins.v(i2)?) << 16);
             let n = r.s(old, "const-string/jumbo")?;
-            ins.put_at(i1, u16::try_from(n & 0xffff).unwrap_or(0))?; // masked to 16 bits
-            ins.put_at(i2, u16::try_from(n >> 16).unwrap_or(0))?; // the upper 16 bits of a u32
+            ins.put_at(i1, u16::try_from(n & 0xffff).unwrap_or(0))?;
+            ins.put_at(i2, u16::try_from(n >> 16).unwrap_or(0))?;
         } else {
             let old = u32::from(ins.v(i1)?);
             let n = match oi.rf {

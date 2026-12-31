@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.2.2 (AGPL-3.0, as this package): Android Auto turn-by-turn is no longer switched off by silence.
-
-    src/tbt/guide.py <smali tree of an HKMC_GPM result>
-
-The periodic check of the GPM build (LeafiaGuide.beat0) ended an Android Auto guidance when the phone sent no turn or distance
-message for 60 seconds. On a long straight road the navigation app sends nothing new for longer, so the cluster and the HUD
-went off and on again. For Android Auto this step leaves that time rule out: the guidance ends when the session ends or the phone
-ends its guidance (releaseGuidance and the navigation bridge, unchanged). CarPlay keeps its rule.
-
-One place, found exactly once in LeafiaGuide.beat0; otherwise nothing is written and the exit status is 1.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys

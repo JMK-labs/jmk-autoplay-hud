@@ -11,14 +11,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * JMK's own (AGPL-3.0 compatible). All service I/O of a process inside a stock app runs on ONE helper thread; the stock thread
- * hands the call over and waits on a latch for at most {@code budgetMs}. A busy helper counts as a failure (null); a second helper
- * is never started. Never a socket connect with a timeout (not supported on Android): a plain connect refuses at once when nobody
- * listens, and the budget covers the rest.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
 public final class Helper {
-    /** Called when an answer arrives after the caller gave up. */
+
     public interface Late { void late(String what, long ms); }
 
     private final ExecutorService ex;
@@ -38,7 +38,7 @@ public final class Helper {
         });
     }
 
-    /** The result, or null when the helper is busy, the call threw, or the budget passed (then {@code late} is told when it ends). */
+
     public <T> T call(final String what, final Callable<T> c, long budgetMs) {
         if (!busy.compareAndSet(false, true)) return null;
         final long t0 = clock.el();
@@ -64,7 +64,7 @@ public final class Helper {
             return f.get(Math.max(1, budgetMs), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             gaveUp.set(true);
-            if (f.isDone() && late != null && reported.compareAndSet(false, true)) late.late(what, clock.el() - t0);   // finished between the timeout and the flag
+            if (f.isDone() && late != null && reported.compareAndSet(false, true)) late.late(what, clock.el() - t0);
             return null;
         } catch (InterruptedException e) {
             gaveUp.set(true);

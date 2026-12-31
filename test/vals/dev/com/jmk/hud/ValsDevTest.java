@@ -1,6 +1,6 @@
 package com.jmk.hud;
 
-/** jmk-autoplay-hud 0.3.17: run on an Android 19 emulator by test/vals/run-vals.sh: the real SystemProperties, the real Vals: what the six slots read as. Prints one line. */
+
 public final class ValsDevTest {
     public static void main(String[] args) {
         Vals.connect();

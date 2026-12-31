@@ -1,9 +1,6 @@
-"""build.py <out dir>: jmk-autoplay-hud (AGPL-3.0): assembles aaver.S (clang, thumbv7) and writes
-   <out>/aaver.bin  the code and its strings (the .text section), padded to a multiple of four
-   <out>/aaver.spec the recipe-spec lines for aa-guidance-infobank (PROCESS-FLOWS 5k): placed at the end of the added segment 'hook' (its data is HOOK0 bytes today)
-Run: python3 -I src/aaver/build.py <out>. Needs clang (Apple's works: -target thumbv7-linux-androideabi)."""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os, subprocess, struct, sys
-HOOK0 = 0x1820          # the added segment's data length before the reader (6,176 bytes)
+HOOK0 = 0x1820
 here = os.path.dirname(os.path.abspath(__file__)); out = sys.argv[1]; os.makedirs(out, exist_ok=True)
 obj = os.path.join(out, 'aaver.o')
 subprocess.check_call(['clang', '-target', 'thumbv7-linux-androideabi', '-c', os.path.join(here, 'aaver.S'), '-o', obj])

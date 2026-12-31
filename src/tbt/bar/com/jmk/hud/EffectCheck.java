@@ -2,33 +2,33 @@ package com.jmk.hud;
 
 import android.util.Log;
 
-/**
- * jmk-autoplay-hud (AGPL-3.0, JMK clean-room): report-only guidance effect telemetry (porter redesign 4.9).
- *
- * Counts incoming guidance updates against cluster/HUD turn outputs per projection (aa / cp),
- * excluding intentional blocks (HUD switch off, stock navi priority, AA rule C / TurnWait drops),
- * and checks output sanity (known cluster turn icon table, distance >= 0, AA distance unit 0..7).
- *
- * Strictly report-only: writes only "EVT eff-sum ..." to tag JMKHUD for daily aggregation in
- * lp-evt.sh ("hud effect check"). Never triggers PortCanary, never writes files, never starts a
- * timer or thread, and never alters any display value. Every entry catches Throwable.
- *
- * Kill-switch (default ON): server flag hud_effcheck=0 -> persist.gen5w.hud.effchk.off=1 (28 B <= 31 B).
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
 public final class EffectCheck {
     private static final String TAG = "JMKHUD";
-    /** 28 B <= 31 B KitKat property name limit; "1" disables all counting and logging. */
+
     static final String P_OFF = "persist.gen5w.hud.effchk.off";
-    /** Minimum unblocked inputs with zero outputs to flag zero=1. */
+
     static final int ZERO_MIN = 20;
-    /** Maximum bad-ratio threshold in percent (> 5% flags bad=1). */
+
     static final int BAD_PCT = 5;
-    /** Periodic summary flush interval (outputs or inputs). */
+
     static final int SUM_EVERY = 500;
 
     private static final int AA = 0, CP = 1;
 
-    /** tests: lines go here instead of android.util.Log (null = Log.i). */
+
     static StringBuilder sink;
 
     private static final Object LOCK = new Object();
@@ -56,35 +56,35 @@ public final class EffectCheck {
         }
     }
 
-    /** True when id is a known Hyundai/Kia Gen5W cluster TBT displayType (near layout or far icon). */
+
     static boolean validTurn(int id) {
-        if (id >= 65 && id <= 73) return true;      // straight, slight/turn/sharp R/L, U-turn L/R
-        if (id >= 96 && id <= 107) return true;     // roundabout A family
-        if (id >= 192 && id <= 203) return true;    // roundabout B family (left-hand traffic)
-        if (id >= 160 && id <= 165) return true;    // KR expressway on-ramp / off-ramp
-        if (id >= 172 && id <= 176) return true;    // stock US ramps / ferry
-        if (id >= 43 && id <= 46) return true;      // overpass / underpass near layouts
+        if (id >= 65 && id <= 73) return true;
+        if (id >= 96 && id <= 107) return true;
+        if (id >= 192 && id <= 203) return true;
+        if (id >= 160 && id <= 165) return true;
+        if (id >= 172 && id <= 176) return true;
+        if (id >= 43 && id <= 46) return true;
         switch (id) {
-            case 3:                                 // AA arrival flag
-            case 8:                                 // NO_ICON / cleared / idle
-            case 13:                                // NEAR_TURN
-            case 17: case 18:                       // NEAR_EXIT_RIGHT / LEFT
-            case 25:                                // NEAR_FORK
-            case 31:                                // U_TURN (Navigation$DisplayType.U_TURN = 0x1f)
-            case 32: case 33:                       // NEAR_ROUND_CCW / CW
-            case 81: case 82: case 84: case 85:     // facility beside-road overpass / underpass
-            case 86:                                // stock off-ramp
-            case 87: case 88: case 90: case 91:     // facility entry overpass / underpass
-            case 112:                               // destination / arrival
-            case 178:                               // toll booth
-            case 183:                               // rest area
+            case 3:
+            case 8:
+            case 13:
+            case 17: case 18:
+            case 25:
+            case 31:
+            case 32: case 33:
+            case 81: case 82: case 84: case 85:
+            case 86:
+            case 87: case 88: case 90: case 91:
+            case 112:
+            case 178:
+            case 183:
                 return true;
             default:
                 return false;
         }
     }
 
-    /** Android Auto onNextTurnDistance incoming hook (called from Out.aaSeenDist). */
+
     public static void aaIn(int meters, int unit) {
         try {
             if (isOff()) return;
@@ -111,11 +111,11 @@ public final class EffectCheck {
             }
             if (emit != null) line(emit);
         } catch (Throwable ignored) {
-            // report-only: never affect guidance
+
         }
     }
 
-    /** Android Auto intentional drop (rule C, TurnWait, or PhoneGate in Out.aaGo). */
+
     public static void aaDrop() {
         try {
             if (isOff()) return;
@@ -127,11 +127,11 @@ public final class EffectCheck {
                 }
             }
         } catch (Throwable ignored) {
-            // report-only
+
         }
     }
 
-    /** CarPlay iAP2 0x5202 maneuver update incoming hook (called from RawLanes.cur). */
+
     public static void cpIn() {
         try {
             if (isOff()) return;
@@ -152,11 +152,11 @@ public final class EffectCheck {
             }
             if (emit != null) line(emit);
         } catch (Throwable ignored) {
-            // report-only
+
         }
     }
 
-    /** Cluster turn frame outgoing hook (called from Out.cl). */
+
     public static void out(String proj, int far, int display, boolean hasMeters, int meters) {
         try {
             if (isOff()) return;
@@ -175,11 +175,11 @@ public final class EffectCheck {
             }
             if (emit != null) line(emit);
         } catch (Throwable ignored) {
-            // report-only
+
         }
     }
 
-    /** Guidance ended (called from Out.end): flushes pending counts and refreshes kill-switch for next session. */
+
     public static void end(String proj) {
         try {
             int p = "aa".equals(proj) ? AA : CP;
@@ -192,7 +192,7 @@ public final class EffectCheck {
             }
             if (emit != null) line(emit);
         } catch (Throwable ignored) {
-            // report-only
+
         }
     }
 
@@ -236,11 +236,11 @@ public final class EffectCheck {
             if (sink != null) sink.append(full).append('\n');
             else Log.i(TAG, full);
         } catch (Throwable ignored) {
-            // report-only
+
         }
     }
 
-    /** tests: clear all state and re-read kill-switch. */
+
     static void reset() {
         synchronized (LOCK) {
             offRead = false;

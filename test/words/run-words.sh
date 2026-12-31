@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# jmk-autoplay-hud 0.3.20: Words (the wording test aid) on the Mac JVM.
-#   bash test/words/run-words.sh
-# 0.3.19.4: and the fleet line's masks through the real Word.cp (WordsOrderTest; the android-19 jar of the Android SDK behind the stubs, as c46.sh uses it).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 src=$here/../../src/tbt

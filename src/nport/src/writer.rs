@@ -1,12 +1,3 @@
-//! Writes the model as a standalone DEX 035 file, and checks what it wrote.
-//!
-//! The id pools are sorted the way the format demands (strings by UTF-16 code unit, types by string, prototypes by return
-//! type then parameters, fields and methods by class, name, type/prototype) and every index in the file is rewritten:
-//! in the instructions, class data, catch handlers, debug info, annotations, static values and class definitions.
-//!
-//! Data section, in this order: type lists, string data, debug info, code, class data, static value arrays, annotation
-//! items, annotation sets, annotation set reference lists, annotation directories, map. An item that several places of
-//! the source point at is written once.
 use crate::bail;
 use crate::bail_tool;
 use crate::dexfile::DexFile;
@@ -17,7 +8,6 @@ use crate::opcodes::{self as op, info, insn_width, is_payload, Fmt};
 use crate::util::{add, adler32, mul, mutf8_cmp, sha1, sub, to_u16, to_u32, us, Buf, Get, Map, NO_INDEX};
 use std::rc::Rc;
 
-/// index before -> index in the written file, per pool; NO_INDEX = no such entry
 struct Maps {
     smap: Vec<u32>,
     tmap: Vec<u32>,
@@ -25,7 +15,6 @@ struct Maps {
     mmap: Vec<u32>,
 }
 
-/// The maps of one source file, as the `Remap` of the transcoders.
 struct Via<'a>(&'a Maps);
 
 fn via(map: &[u32], old: u32, what: &str, pool: &str) -> Res<u32> {
@@ -54,17 +43,16 @@ impl Remap for Via<'_> {
 }
 
 struct W<'a> {
-    /// let optimized opcodes through (only to build odex-like test inputs)
+
     allow_optimized: bool,
     m: &'a Model,
-    /// model index -> index in the written file (also the maps of source file 0, whose indices the model kept)
+
     fin: Maps,
     pmap: Vec<u32>,
-    /// the same for the indices of each further source file
+
     per: Vec<Maps>,
 }
 
-/// old -> new for a pool, given the new order (new -> old)
 fn invert(order: &[u32]) -> Res<Vec<u32>> {
     let mut map = vec![0u32; order.len()];
     for (new, &old) in (0u32..).zip(order.iter()) {
@@ -73,7 +61,6 @@ fn invert(order: &[u32]) -> Res<Vec<u32>> {
     Ok(map)
 }
 
-/// The new order (new -> old) of a pool whose entries have these sort keys; a key that is there twice is a tool error.
 fn order_by<K: Ord>(keys: Vec<K>, what: &str) -> Res<Vec<u32>> {
     to_u32(keys.len())?;
     let mut v: Vec<(K, u32)> = keys.into_iter().zip(0u32..).collect();
@@ -101,7 +88,7 @@ impl<'a> W<'a> {
     fn me(&self, old: u32, what: &str) -> Res<u32> {
         via(&self.fin.mmap, old, what, "method")
     }
-    /// the file a tagged source offset points into, its maps, and the plain offset
+
     fn at(&self, tagged: u32) -> Res<(&'a DexFile, Via<'_>, usize, u32)> {
         let (si, off) = untag_off(tagged);
         Ok((self.m.src_dex(si)?, self.via_of(si)?, si, off))
@@ -127,7 +114,7 @@ impl<'a> W<'a> {
         let mut at = 0;
         while let Some(&u) = ins.get(at) {
             let w = insn_width(ins, at)?;
-            // the whole instruction or payload
+
             let body = ins.span(at, w)?;
             at = add(at, w)?;
             if is_payload(u) {
@@ -147,7 +134,7 @@ impl<'a> W<'a> {
                 }
             } else if oi.fmt == Fmt::F31c {
                 let old = u32::from(body.v(1)?) | (u32::from(body.v(2)?) << 16);
-                out.u4(self.s(old, "const-string/jumbo")?); // low unit first
+                out.u4(self.s(old, "const-string/jumbo")?);
             } else {
                 let old = u32::from(body.v(1)?);
                 let n = match oi.rf {
@@ -206,7 +193,7 @@ struct Uniq {
 }
 
 impl Uniq {
-    /// notes a source offset; true when it is new
+
     fn add(&mut self, off: u32) -> bool {
         if self.at.contains_key(&off) {
             return false;
@@ -223,18 +210,16 @@ impl Uniq {
     }
 }
 
-/// Serializes the model. Errors of the input are "cannot" (10); a model that cannot be right is a tool error (1).
 pub fn write(m: &Model) -> Res<Vec<u8>> {
     write_opt(m, false)
 }
 
-/// As `write`, but lets optimized opcodes through: the dex of an odex file. Only the tests use it, to build inputs.
 pub fn write_optimized(m: &Model) -> Res<Vec<u8>> {
     write_opt(m, true)
 }
 
 fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
-    // ---- sort the pools ----
+
     to_u32(m.strs.len())?;
     let mut so: Vec<u32> = (0u32..).zip(m.strs.iter()).map(|(i, _)| i).collect();
     let sdata = |i: u32| m.strs.get(us(i)).map_or(&[][..], |s| s.data.as_slice());
@@ -282,7 +267,7 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
     let mo = order_by(keys, "method")?;
     let mmap = invert(&mo)?;
     let fin = Maps { smap, tmap, fmap, mmap };
-    // a further source file: its index -> model index (as far as it was brought over) -> index in the written file
+
     let through = |first: &[u32], then: &[u32]| -> Vec<u32> { first.iter().map(|&i| then.get(us(i)).copied().unwrap_or(NO_INDEX)).collect() };
     let per: Vec<Maps> = m
         .extra
@@ -301,10 +286,9 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
     let data_off = add(class_defs, mul(32, nc)?)?;
     let mut out = Buf::new();
     out.v.resize(data_off, 0);
-    // (type code, count, offset) of the data items, in the order written
+
     let mut map: Vec<(u16, u32, u32)> = Vec::new();
 
-    // ---- type lists ---- (the id tables end on a 4-byte boundary, so the first list starts here)
     let mut tl_at: Map<Vec<u32>, u32> = Map::default();
     let mut tl_n = 0u32;
     let tl_first = out.off()?;
@@ -342,7 +326,6 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
         map.push((0x1001, tl_n, tl_first));
     }
 
-    // ---- string data ----
     let mut str_off = Vec::with_capacity(ns);
     if ns != 0 {
         map.push((0x2002, to_u32(ns)?, out.off()?));
@@ -355,9 +338,6 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
         out.u1(0);
     }
 
-    // ---- the code items in the order a reader of the written file meets them: classes in order, direct then virtual
-    // methods, each list by its new index. (A model as parsed holds them in this order already; members that were
-    // added lie at the end of their lists until here.) An item no method points at is not written.
     let mut code_order: Vec<usize> = Vec::new();
     let mut code_seen = vec![false; m.codes.len()];
     for c in &m.classes {
@@ -379,9 +359,6 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
         }
     }
 
-    // ---- debug info: one item per method that has one, in the order of the code items; an item of a source file that
-    // several methods point at is written once, where the first of them stands. An item made here (`debug_own`)
-    // belongs to its method alone and holds indices of source file 0. ----
     let mut dbg = Uniq::default();
     let mut dbg_own = vec![0u32; m.codes.len()];
     let mut ndbg = 0u32;
@@ -412,7 +389,6 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
         map.push((0x2003, ndbg, dbg_first));
     }
 
-    // ---- code ----
     let mut code_off = vec![0u32; m.codes.len()];
     if !code_order.is_empty() {
         out.align4();
@@ -432,7 +408,6 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
         w.code(c, d, &mut out)?;
     }
 
-    // ---- class data ----
     let mut cdata_off = Vec::with_capacity(nc);
     let ncd = m.classes.iter().filter(|c| c.has_data).count();
     if ncd != 0 {
@@ -451,7 +426,7 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
         out.uleb(to_u32(c.ifl.len())?);
         out.uleb(to_u32(c.dm.len())?);
         out.uleb(to_u32(c.vm.len())?);
-        // members go out in the order of their new index, whatever order the model holds them in
+
         for l in [&c.sf, &c.ifl] {
             let mut v: Vec<(u32, u32)> = Vec::with_capacity(l.len());
             for f in l.iter() {
@@ -491,10 +466,8 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
         }
     }
 
-    // ---- static values ---- (in the order of the classes; an array several classes of the source share is written once)
     let mut sv: Map<u32, u32> = Map::default();
-    // the array of a class whose array is put together from the elements of the source array and zeros (a class that
-    // got static fields)
+
     let mut sv_planned: Map<usize, u32> = Map::default();
     let sv_first = out.off()?;
     let mut sv_n = 0u32;
@@ -532,11 +505,9 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
         map.push((0x2005, sv_n, sv_first));
     }
 
-    // ---- annotations: read the directories, then write items, sets, reference lists, directories ----
-    // dir_data, set_data and ref_data hold one entry per offset in dirs.order, sets.order and refs.order
     let mut dirs = Uniq::default();
     let mut dir_data: Vec<Dir> = Vec::new();
-    // the source file of each directory (its member indices are that file's)
+
     let mut dir_src: Vec<usize> = Vec::new();
     let mut sets = Uniq::default();
     let mut set_data: Vec<Vec<u32>> = Vec::new();
@@ -547,7 +518,7 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
         if c.annotations_off == 0 || !dirs.add(c.annotations_off) {
             continue;
         }
-        // offsets read from a source file are that file's: they are kept with its tag
+
         let (d, _, si, raw) = w.at(c.annotations_off)?;
         let mut dir = trans::read_dir(d, raw)?;
         dir.class_set = tag_off(si, dir.class_set)?;
@@ -576,7 +547,7 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
             if sets.add(so) {
                 let mut l = trans::read_offs(d, untag_off(so).1, "annotation set")?;
                 for io in l.iter_mut() {
-                    // an item at offset 0 cannot be; the tag keeps 0 as 0 and the item reader then refuses it
+
                     *io = tag_off(si, *io)?;
                     items.add(*io);
                 }
@@ -666,7 +637,6 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
         dirs.at.insert(off, at);
     }
 
-    // ---- map ----
     out.align4();
     let map_off = out.off()?;
     let mut entries: Vec<(u16, u32, u32)> = vec![(0x0000, 1, 0)];
@@ -697,7 +667,6 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
     }
     let total = out.len();
 
-    // ---- id tables ----
     let b = &mut out;
     for (new, &o) in str_off.iter().enumerate() {
         b.set4(add(str_ids, mul(4, new)?)?, o)?;
@@ -715,7 +684,7 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
     for (new, &old) in fo.iter().enumerate() {
         let f = m.fields.at(us(old))?;
         let at = add(field_ids, mul(8, new)?)?;
-        // class_idx and type_idx are 16 bits each (there are at most 65536 types)
+
         b.set4(at, w.t(f.cls, "field")? | (w.t(f.typ, "field")? << 16))?;
         b.set4(add(at, 4)?, w.s(f.name, "field")?)?;
     }
@@ -749,7 +718,6 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
         b.set4(add(at, 28)?, svo)?;
     }
 
-    // ---- header ----
     b.set_bytes(0, crate::dexfile::DEX_MAGIC)?;
     b.set4(32, to_u32(total)?)?;
     b.set4(36, 0x70)?;
@@ -768,8 +736,6 @@ fn write_opt(m: &Model, allow_optimized: bool) -> Res<Vec<u8>> {
     Ok(out.v)
 }
 
-// ---- self-check ----
-
 struct Hash(u64, u64);
 impl Hash {
     fn put(&mut self, b: &[u8]) {
@@ -777,7 +743,7 @@ impl Hash {
             self.0 = (self.0 ^ u64::from(x)).wrapping_mul(0x0000_0100_0000_01b3);
             self.1 = (self.1.rotate_left(5) ^ u64::from(x)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         }
-        // a separator, so that ("ab","c") and ("a","bc") differ
+
         self.0 = (self.0 ^ 0xff).wrapping_mul(0x0000_0100_0000_01b3);
         self.1 = (self.1.rotate_left(5) ^ 0xff).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     }
@@ -790,8 +756,6 @@ impl Hash {
     }
 }
 
-/// A digest of what the model means, with every index replaced by what it names: classes, members, code, handlers.
-/// Two models with the same digest describe the same program, whatever their index numbering.
 pub fn digest(m: &Model) -> Res<(u64, u64)> {
     let mut h = Hash(0xcbf2_9ce4_8422_2325, 0x1234_5678_9abc_def1);
     let ty = |h: &mut Hash, t: u32| -> Res<()> {
@@ -896,8 +860,7 @@ pub fn digest(m: &Model) -> Res<(u64, u64)> {
         }
         h.n(u32::from(c.annotations_off != 0));
         h.n(u32::from(c.static_values_off != 0 || c.static_plan.is_some()));
-        // members count in the order of their names, whatever order the model holds them in (the writer sorts them):
-        // each member is hashed on its own, and the hashes go in sorted
+
         for l in [&c.sf, &c.ifl] {
             h.len(l.len())?;
             let mut parts: Vec<(u64, u64)> = Vec::with_capacity(l.len());
@@ -931,12 +894,10 @@ pub fn digest(m: &Model) -> Res<(u64, u64)> {
     Ok((h.0, h.1))
 }
 
-/// Writes the model and proves the result: it parses as a strict dex, means the same as the model, and writing what was
-/// parsed back gives the same bytes. Any failure here is a tool error (exit 1): the output must not be used.
 pub fn write_checked(m: &Model) -> Res<Vec<u8>> {
     let bytes = write(m)?;
     let tool = |what: &str, e: crate::err::Error| crate::err::Error::tool(format!("self-check: {}: {}", what, e.msg));
-    // the model was written, so every index in it is in range: a failure to digest it is the tool's own
+
     let want = digest(m).map_err(|e| tool("digest", e))?;
     let buf = Rc::new(bytes);
     let d = DexFile::open(buf.clone(), 0, buf.len(), "output").map_err(|e| tool("the output does not open", e))?;

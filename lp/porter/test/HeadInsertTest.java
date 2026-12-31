@@ -4,10 +4,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/**
- * jmk patch 2 (the head-insert rule, Fp.headInsert): its unit cases, in the style of NEMESIS's porter/test (a main that prints ok / FAIL and exits 1 on a failure).
- *   javac -cp porter-host.jar:<libs> -d out HeadInsertTest.java && java -cp out:porter-host.jar:<libs> porter.HeadInsertTest
- */
+
+
+
+
 public final class HeadInsertTest {
     static int fails, oks;
 

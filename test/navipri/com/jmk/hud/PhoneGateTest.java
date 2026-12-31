@@ -5,10 +5,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * JVM tests of {@link PhoneGate} (the phone side: it only reads): off() = userOff() || naviStock(), the 1 s caches, the value format and its
- * staleness, a missing / unreadable / malformed file, a throwing environment, and "nothing set" = always send (today).
- */
+
+
+
+
 public final class PhoneGateTest {
     static int ok, bad;
 
@@ -25,7 +25,7 @@ public final class PhoneGateTest {
         final Map<String, String> props = new HashMap<String, String>();
         String file;
         long now = 50000L;
-        long boot = 1765000000L;   // this boot's start, wall-clock seconds
+        long boot = 1765000000L;
         int propReads, fileReads;
         boolean throwAll;
         final List<String> logs = new ArrayList<String>();
@@ -74,7 +74,7 @@ public final class PhoneGateTest {
     }
 
     public static void main(String[] a) {
-        // --- nothing set (both server flags off): always send, today's behaviour
+
         Fake f = setup();
         boolean sendAll = true;
         for (int i = 0; i < 100; i++) {
@@ -85,7 +85,7 @@ public final class PhoneGateTest {
         check("  at most one property read and two file looks a second (6z.6: who says it, then its line)", f.propReads <= 11 && f.fileReads <= 22);
         check("  one log line only (the first answer)", f.logs.size() == 1 && f.logs.get(0).equals("PhoneGate: navi says phone"));
 
-        // --- user.off
+
         f = setup();
         f.props.put(PhoneGate.PROP_USER_OFF, "1");
         check("user.off=1: off()", PhoneGate.off() && PhoneGate.userOff() && !PhoneGate.naviStock());
@@ -97,7 +97,7 @@ public final class PhoneGateTest {
         f.now += 1000;
         check("user.off=0: send", !PhoneGate.off());
 
-        // --- naviStock
+
         f = setup();
         f.file = f.line(f.now - 100) + "\n";
         check("a fresh \"stock <ms>\" line: naviStock and off()", PhoneGate.naviStock() && PhoneGate.off() && !PhoneGate.userOff());
@@ -118,7 +118,7 @@ public final class PhoneGateTest {
         PhoneGate.resetForTest();
         check("dead navigation: the line older than 8 s is phone", !PhoneGate.naviStock());
 
-        // --- the format
+
         long n = 1000000L, bt = 1765000000L;
         String b = " b" + bt;
         String[] badLines = {null, "", "stock", "stock ", "stock -5" + b, "stock 12a" + b, "phone " + n + b, "STOCK " + n + b, " stock " + n + b, "stock  " + n + b,
@@ -136,12 +136,12 @@ public final class PhoneGateTest {
         check("good: \"stock <now> b<boot>\\n\", \"stock <now-8000> b<boot>\", the boot second within the slack", PhoneGate.naviLine("stock " + n + b + "\n", n, bt)
                 && PhoneGate.naviLine("stock " + (n - 8000) + b, n, bt) && PhoneGate.naviLine("stock " + n + " b" + (bt + PhoneGate.BOOT_SLACK_S), n, bt)
                 && PhoneGate.naviLine("stock " + n + " b" + (bt - PhoneGate.BOOT_SLACK_S), n, bt));
-        // review 12-16 #5: the last boot ended while the stock won at uptime 3 600 000; this boot's uptime passes 3 604 000. Its own boot started later.
+
         check("review #5: a line the last boot left reads as phone once this boot's uptime passes it", !PhoneGate.naviLine("stock 3600000 b" + (bt - 3700), 3604000L, bt)
                 && PhoneGate.naviLine("stock 3600000 b" + bt, 3604000L, bt));
         check("a boot second before 1970 (clock at 0 after a reset) still parses", PhoneGate.naviLine("stock " + n + " b-3", n, -3L));
 
-        // --- a throwing environment: send (today)
+
         f = setup();
         f.file = f.line(f.now);
         f.props.put(PhoneGate.PROP_USER_OFF, "1");

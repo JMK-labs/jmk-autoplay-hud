@@ -1,20 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.1.29 (AGPL-3.0, as this package): the CarPlay lane frame of the DiPO bridge build gets the lane values
-of com/jmk/hud/Lanes.java (the reference lane rule: component glyphs for a multi-direction lane, white / blue / grey by the
-phone's LaneStatus and highlight).
-
-    src/tbt/lanes.py <smali tree>        (the DiPO tree with com/leafia/kr/LeafiaLane.smali and com/daudio/app/dipo/e/u.smali)
-
-Three hooks, all in com/daudio/app/dipo/e/u.smali, nothing else of the build is edited (not LeafiaLane.encodeCp, not
-LeafiaPhoneFrame, whose lane() the non-CarPlay navigation source also uses):
-  1. u.applyLanes (the lane builder, called once per 0x5204): Lanes.begin() at the start;
-  2. u.laneOne (one lane group): Lanes.record(status, angles, highlight) with the raw LaneStatus, LaneAngles and
-     LaneAngleHighlight arrays it already holds, just before it hands them to LeafiaLane.cpLane;
-  3. u.applyLanes again: Lanes.patch(frame) after LeafiaLane.cp has rewritten the 81-byte 0xF1 frame and before cpGate and
-     updateLaneInfo.
-Each place must be found exactly once (and Lanes not be there yet); otherwise nothing is written and the exit status is 1.
-Lanes.smali itself is added by the caller (src/tbt/lanes.sh).
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys
@@ -63,7 +48,6 @@ def regs(body):
     return int(m.group(1))
 
 
-# ---- u.applyLanes: begin() first, patch(frame) after LeafiaLane.cp
 h_apply = '.method public static applyLanes(Ljava/lang/Object;)V'
 apply_old = method(s, h_apply)
 apply_new = replace_once(apply_old, '    .registers 16\n\n',
@@ -74,7 +58,6 @@ apply_new = replace_once(apply_new, cp_call + gate,
                          cp_call + '    invoke-static {v2}, Lcom/jmk/hud/Lanes;->patch([B)V\n\n' + gate,
                          'LeafiaLane.cp followed by cpGate in applyLanes')
 
-# ---- u.laneOne: record(status, angles, highlight) before LeafiaLane.cpLane
 h_one = '.method private static laneOne(Lcom/tcc/iap2/Iap2NotiMsg$Iap2ObjGroup;)[I'
 one_old = method(s, h_one)
 if regs(one_old) < 8:

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# HUD add-on 0.5.1: scripts/preinstall.sh puts the legacy HUD's output back first when it is left in /system without the legacy package (lp-common.sh leftover_restore).
-# A fake car root (JMK_HUD_TEST_ROOT) in the shape the 0.2.x update leaves: the package is gone, the records / made list / stock copies stay, GPM apk + odex are still ours ("O:..."), the stock copies are "S:...".
-# The unknown-code question (tools/hud-step unknown) is a stub that says 11 while the live GPM odex is ours, as the real one does for a code no profile knows.
 here="$(cd "$(dirname "$0")" && pwd)"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/jmk-leftover.XXXXXX"); trap 'chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 PK=$WORK/pkg; cp -R "$here/../package" "$PK"; printf 'id=jmk-autoplay-hud\npackage-version=0.5.1\n' > "$PK/NEMESIS.data"
@@ -19,7 +16,6 @@ df() { echo "Filesystem               Size   Used   Free   Blksize"; echo "/syst
 app_process() { return 1; }
 SH
 printf '#!/bin/sh\n[ "$1" = check ] && echo "status=NATIVE"; exit 0\n' > "$WORK/lpatch"; chmod +x "$WORK/lpatch"; export JMK_LPATCH=$WORK/lpatch
-# the unknown-code stub: 11 while the live GPM odex is ours (what the real hud-step says for a code of no profile), else 0
 cp "$PK/tools/hud-step" "$WORK/hud-step.real"
 cat > "$PK/tools/hud-step" <<'S'
 #!/bin/sh
@@ -28,7 +24,6 @@ case "$(cat "$JMK_HUD_TEST_ROOT/system/app/HKMC_GPM.odex" 2>/dev/null)" in O:*) 
 echo "unknown=none"; exit 0
 S
 mk() { printf '%s\n' "$2" > "$1"; }
-# car <name> <livepatch status text>: the legacy package is gone, its output stays
 car() {
     T=$WORK/car.$1; rm -rf "$T"
     mkdir -p "$T/system/app" "$T/system/lib" "$T/system/xbin" "$T/proc" "$T/data/nemesis/jmk-autoplay-hud" "$T/data/nemesis/backups/jmk-autoplay-hud" "$T/data/nemesis/apps/jmk-autoplay" "$T/data/local/tmp/jmk-map-menu/outbox"
@@ -106,7 +101,6 @@ check "/system read-only and NEMESIS cannot remount: the restore fails (70), not
 check "  files untouched" is_ours
 check "  reported as leftover-failed" rep leftover-failed
 
-# the shipped scripts keep to the car's tool shell (no printf, sed, awk, ...): the generic check of lp-gates-test covers the package; here the new function only
 bad=$(awk '{ sub(/#.*$/, ""); if ($0 ~ /(^|[ |;(`$])(printf|sed|awk|head|tail|cut|tr|find|basename|busybox)( |$)/) print NR ":" $0 }' "$here/../package/scripts/lp-common.sh" | head -3)
 check "lp-common.sh leftover_restore uses no command the head unit's tool shell lacks" test -z "$bad"; [ -z "$bad" ] || echo "$bad"
 cp "$WORK/hud-step.real" "$PK/tools/hud-step"

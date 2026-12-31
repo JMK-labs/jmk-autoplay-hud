@@ -3,7 +3,7 @@ package com.jmk.hud;
 import java.util.HashMap;
 import java.util.Map;
 
-/** JVM test of AaReady: the answer for every state of the stock's phone entry, and that nothing else is touched. The stand-ins keep the stock's shape and order of steps. */
+
 public final class AaReadyTest {
     static int ok, bad;
     static int props;
@@ -16,14 +16,14 @@ public final class AaReadyTest {
     static final class Entry { Object mDevice = "phone"; Object mDevice_Registry; }
     static final class OldEntry { Object mCthread; }
 
-    /** The stock's connectWireless / setProjectionThread / handleStartRequest, with the guard where h41_wire puts it. */
+
     static final class Explorer {
         final HashMap<String, Object> mALConnectedThread = new HashMap<String, Object>();
         final StringBuilder did = new StringBuilder();
         void setProjectionThread(String a) {
             Entry e = (Entry) mALConnectedThread.get(a);
             if (e == null) { did.append("no-thread "); return; }
-            did.append("registry=").append(e.mDevice_Registry.toString()).append(' ');   // the stock's unchecked read
+            did.append("registry=").append(e.mDevice_Registry.toString()).append(' ');
         }
         void connectWireless(String a) {
             if (AaReady.unanswered(this, a)) return;

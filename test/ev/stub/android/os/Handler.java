@@ -1,7 +1,7 @@
 package android.os;
 import java.util.ArrayList;
 import java.util.List;
-/** test/ev: every handler's work in one queue on the test's clock; {@link #run(long)} lets time pass */
+
 public class Handler {
     static final class Job { long at; Runnable r; Handler h; }
     static final List<Job> Q = new ArrayList<Job>();

@@ -1,6 +1,6 @@
 package com.jmk.hud;
 
-/** One scenario per JVM: java com.jmk.hud.BtKeepTest <scenario>. The scenarios "noflags" and "noprop" run with a class path that lacks the class they read. */
+
 public final class BtKeepTest {
     static int fails;
 
@@ -11,10 +11,10 @@ public final class BtKeepTest {
     static void set(boolean wireless, boolean usb, String sw) {
         try {
             Class.forName("com.ev6.cpwl.Bridge").getMethod("set", boolean.class, boolean.class).invoke(null, wireless, usb);
-        } catch (Throwable t) { /* the scenario without the class */ }
+        } catch (Throwable t) {  }
         try {
             Class.forName("android.os.SystemProperties").getField("value").set(null, sw);
-        } catch (Throwable t) { /* the scenario without the class */ }
+        } catch (Throwable t) {  }
     }
 
     public static void main(String[] a) throws Exception {
@@ -51,7 +51,7 @@ public final class BtKeepTest {
             set(true, false, "");
             check("the system properties cannot be read: the stock code runs", !BtKeep.keep(true));
         } else if (sc.equals("log")) {
-            set(true, false, "1");   // 0.3.10: the switch must be "1" (a missing value is off)
+            set(true, false, "1");
             BtKeep.keep(true);
             String last = android.util.Log.LINES.get(android.util.Log.LINES.size() - 1);
             check("one log line with the decision and its reason", last.startsWith("BtKeep: connect=true wireless=true usb=false switch=on") && last.contains("-> kept (wireless)"));

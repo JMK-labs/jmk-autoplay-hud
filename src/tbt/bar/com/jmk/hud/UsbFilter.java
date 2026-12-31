@@ -2,15 +2,15 @@ package com.jmk.hud;
 
 import java.lang.reflect.Method;
 
-/**
- * jmk-autoplay-hud 0.6.9 (AGPL-3.0, as this package; JMK's own code).
- * USB interface class exclusion filter for StartReceiver.leafiaNotPhone.
- *
- * Excludes non-phone USB classes: Mass Storage (0x08), Hub (0x09), and Wireless Controller (0xE0)
- * so external USB Wi-Fi/BT dongles do not trigger phone projection teardown on attach/detach.
- *
- * Off-switch: persist.gen5w.hud.usbe0.off=1 disables 0xE0 exclusion (keeps 0x08/0x09 only).
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
 public final class UsbFilter {
     static final String P_E0_OFF = "persist.gen5w.hud.usbe0.off";
     static final int CLASS_MASS_STORAGE = 0x08;
@@ -44,7 +44,7 @@ public final class UsbFilter {
         }
     }
 
-    /** True when a single USB interface class is non-phone (0x08, 0x09, and 0xE0 unless switched off). */
+
     public static boolean isExcludedClass(int ifaceClass) {
         try {
             if (ifaceClass == CLASS_MASS_STORAGE || ifaceClass == CLASS_HUB) return true;
@@ -55,7 +55,7 @@ public final class UsbFilter {
         }
     }
 
-    /** Pure helper for JVM unit tests: true iff non-empty and every interface class is excluded. */
+
     static boolean isNotPhone(int[] ifaceClasses) {
         if (ifaceClasses == null || ifaceClasses.length == 0) return false;
         for (int i = 0; i < ifaceClasses.length; i++) {

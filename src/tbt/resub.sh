@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# 0.3.4: an HKMC_DiPO bridge result dex that already holds com/jmk/hud/Evt (cpend.sh) and RawLanes (rawlanes.sh) -> the same build that subscribes the CarPlay route
-# guidance again once per wireless CarPlay connection (com/jmk/hud/Resub.java):   src/tbt/resub.sh <DiPO bridge result dex> <out dex>
-# Steps: javac (Java 7 classes, Resub against the Evt class the dex holds already; Evt is changed in 0.3.4 too, see evt34.sh) + the Android SDK's d8 (--min-api 19) build Resub;
-# baksmali 2.5.2 (-a 19) takes both dexes apart; resub.py edits the tree (status 1 when a place is not found exactly once or the edit is there already); smali 2.5.2
-# (-a 19, one thread: the same input gives the same bytes) puts it back together. Needs a JDK, ANDROID_HOME (or ~/Library/Android/sdk) with platforms/android-19 and
-# build-tools/35.0.0, python3, and the smali / baksmali 2.5.2 jars (SMALI_JARS, default: the repository's tools/bin).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 2 ] || { sed -n '2,3p' "$0"; exit 2; }
@@ -15,7 +9,7 @@ d8=$sdk/build-tools/35.0.0/d8
 jars=${SMALI_JARS:-$here/../../../../tools/bin}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-javac -source 7 -target 7 -Xlint:-options -bootclasspath "$platform" -d "$work/evtc" "$here/com/jmk/hud/Evt.java"      # compile-only: Evt is in the dex already
+javac -source 7 -target 7 -Xlint:-options -bootclasspath "$platform" -d "$work/evtc" "$here/com/jmk/hud/Evt.java"
 javac -source 7 -target 7 -Xlint:-options -bootclasspath "$platform" -cp "$work/evtc" -d "$work/classes" "$here/com/jmk/hud/Resub.java"
 (cd "$work/evtc" && jar cf "$work/evt.jar" com)
 (cd "$work/classes" && jar cf "$work/resub.jar" com)

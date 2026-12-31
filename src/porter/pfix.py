@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""HUD porter path (PROCESS-FLOWS 6t): the smali part of the porter-source fixes, on the baksmali tree of one table result (after pfix.sh put the recompiled classes of ours in).
-
-    src/porter/pfix.py <variant> <smali tree>
-
-Each edit names the exact lines it expects and fails (exit 3) when the base is not the expected one; an edit is never applied twice. Variants and edits:
-  gpm          F1 LeafiaTurn.m   F6 navigation/a.handleMessage: the stock switch table back, the unit tick (what 8) at the method head
-  navi         F1 LeafiaTurn.m   F2 LeafiaLane.proj calls b/i.projectionRoute() directly (was Class.forName("com.mnsoft.navi.b.i") + getMethod)
-  dipo-tbt     (Java only: Keep, Stock)  F2 accessors: none needed (e/u.nS is public)
-  dipo-bridge  F1 LeafiaTurn.m   F2 accessors e/c.jmkBd, e/u.jmkAk, service/au.jmkWL / jmkWM   F4 e/LeafiaRgRestart -> com/leafia/kr/LeafiaRgRestart (public)
-  iap2-bridge  F4 iap2server/Ev6BtTrigger -> com/ev6/cpwl/Ev6BtTrigger (public); its access$500 / $600 / $700 calls -> the accessors Iap2Service.jmkSerial / jmkConnect / jmkDisconnect
-               A5 (0.6.2) the lane block -> com/jmk/hud/CpDeclare.lanes (one line left in getComponentInfo); accessors jmkLock / jmkHandle (iap2Send, was reflection) and jmkComponent
-  iap2-tbt, pp-bridge   nothing: writes <tree>/.pfix-none (pfix.sh then copies the table result unchanged)
-Every line it writes is logged on stdout ("pfix <variant>: …").
-F1: LeafiaTurn.m's `const p0, 0x7fffffff` (int maximum when the metres are negative) becomes `const/high16 p0, -0x80000000` + `not-int p0, p0`: the same value, no 0x7f+6 hex token.
-"""
 import os, re, sys
 
 variant, root = sys.argv[1], sys.argv[2]
@@ -135,7 +120,6 @@ def f2_dipo_accessors():
 
 
 def move_class(old, new, fix_text):
-    """F4: one class of ours out of a stock package: renamed in its own file and in every reference of the tree, made public"""
     t = read(old)
     os.makedirs(os.path.dirname(path(new)), exist_ok=True)
     t = fix_text(t.replace('L%s;' % old, 'L%s;' % new))
@@ -194,9 +178,6 @@ def f4_ev6_trigger():
 
 
 def a1_gpm_conn():
-    """L1 anchor (HUD 0.6.1): the Android Auto connection hook AaConn.connect() leaves the head of GalConnectionSession.initGalReceiver (a body that differs
-    on V035-V038: 10 of 16 held builds) for the head of GalReceiver.init()V, which only initGalReceiver calls (after it made the receiver) and whose body is the same on all 16 (anchors.py).
-    AaConn.connect only reads this connection's settings and writes a log line; nothing between the two points reads them (the receiver's constructor has no hook of ours)."""
     S = 'com/google/android/projection/service/GalConnectionSession'
     G = 'com/google/android/projection/protocol/GalReceiver'
     call = '    invoke-static {}, Lcom/jmk/hud/AaConn;->connect()V\n'
@@ -224,8 +205,6 @@ def a1_gpm_conn():
 
 
 def a2_dipo_tbtclear():
-    """L1 (0.6.1): DipoService.onCreate's TbtClear.register(this, e/u.class) goes from after super.onCreate() to the method head (patch 2 places a head-only change on any body; the Service's base
-    context is attached before onCreate runs, so registering a receiver there is valid). onCreate's body differs on V034 / V035 (DL3HEV, KA4) / V039 LX2PE."""
     S = 'com/daudio/app/dipo/service/DipoService'
     t = read(S)
     span = method(t, '.method public onCreate()V')
@@ -237,7 +216,7 @@ def a2_dipo_tbtclear():
     if m.count(sup + ins) != 1:
         die('DipoService.onCreate is not the table result with TbtClear.register right after super.onCreate()')
     m = m.replace(sup + ins, sup, 1)
-    link = '    invoke-static {p0}, Lcom/jmk/hud/Link;->register(Landroid/content/Context;)V\n'   # the bridge build's local-service link, registered at the same point
+    link = '    invoke-static {p0}, Lcom/jmk/hud/Link;->register(Landroid/content/Context;)V\n'
     head = ins
     if (sup + '\n' + link) in m or (sup + link) in m:
         m = m.replace(sup + '\n' + link, sup, 1) if (sup + '\n' + link) in m else m.replace(sup + link, sup, 1)
@@ -249,8 +228,7 @@ def a2_dipo_tbtclear():
 
 
 def a4_pp_attach():
-    """L1 (0.6.1): WirelessPhoneProjectionService.onCreate's LeafiaExistingAp.attachPp(this) goes from after super.onCreate() to the method head (a head-only change patch 2 places on any
-    body; it only keeps the service object; the base context is attached before onCreate). The body differs on LX2PE V039."""
+    """AGPL-3.0 (see LICENSE and NOTICE.md)."""
     S = 'com/daudio/app/phoneprojection/wireless/service/WirelessPhoneProjectionService'
     t = read(S)
     span = method(t, '.method public onCreate()V')
@@ -273,10 +251,6 @@ LANE_END = '    :cond_b6\n    :goto_b6\n'
 
 
 def a5_iap2():
-    """0.6.2 (V040, design Z4 §3): the Iap2 hooks carry no stock name a renamed build breaks.
-    CpDeclare: the lane declaration (items 7 and 8 of the route guidance component) leaves the stock getComponentInfo for our class com/jmk/hud/CpDeclare.lanes(group);
-      one line stays in the stock body, right after its last addObject. accessors: Iap2Service.jmkLock(Object) / jmkHandle(Object) (getmLock / getmHandleIap2): LeafiaExistingAp.iap2Send
-      calls them directly instead of reflection by those names."""
     G = 'com/tcc/iap2server/Iap2InitInformationMsg$RouteGuidanceComponent$RouteGuidanceItem'
     t = read(G)
     span = method(t, '.method public getComponentInfo(Lcom/tcc/iap2/Iap2NotiMsg;)V')
@@ -289,7 +263,6 @@ def a5_iap2():
     block = m[i:j]
     m = m[:i] + '    invoke-static {v0}, Lcom/jmk/hud/CpDeclare;->lanes(Lcom/tcc/iap2/Iap2NotiMsg$Iap2ObjGroup;)V\n\n' + m[j:]
     write(G, t[:span[0]] + m + t[span[1]:])
-    # the block as a static method: the group v0 -> p0 (.registers 9: v0..v7 locals, p0 = v8), the constants it read from the stock method (v5 = 1, v6 = 0, v7 = 5) set first
     body = re.sub(r'\bv0\b', 'p0', block)
     cls = ('.class public final Lcom/jmk/hud/CpDeclare;\n.super Ljava/lang/Object;\n.source "CpDeclare"\n\n\n# the lane declaration of the CarPlay route guidance component (items 7, 8), moved out of the stock\n'
            '# getComponentInfo (HUD 0.6.2, PROCESS-FLOWS 6t): persist.leafia.cp.lanes on (default) adds them, a log line either way\n'
@@ -316,8 +289,6 @@ def a5_iap2():
             x = pat.sub('    invoke-static {v0}, Lcom/tcc/iap2server/Iap2Service;->%s(Ljava/lang/Object;)Ljava/lang/Object;\n' % acc, x)
         write(L, x)
         say('%s.iap2Send: getmLock / getmHandleIap2 through Iap2Service.jmkLock / jmkHandle (A5: no reflection by name)' % L)
-    # Ev6BtTrigger reads the connected component through an accessor too (V040 renames getComponent): after this our classes name only jmk* accessors, isConnected and the native
-    # Iap2WiFiAccessoryConfigInformation of Iap2Service (src/porter/pfix-family.py checks that list before it moves them to another family)
     if not re.search(r'^\.method public static getComponent\(\)I$', read(S), re.M):
         die('Iap2Service has no public static getComponent()I')
     add_method(S, '.method public static jmkComponent()I', '    .registers 1\n\n    invoke-static {}, Lcom/tcc/iap2server/Iap2Service;->getComponent()I\n\n    move-result v0\n\n    return v0',
@@ -326,8 +297,6 @@ def a5_iap2():
 
 
 def rename_added(cls, olds, new_of):
-    """A3 (0.6.1): a method WE add to a stock class under a short / stock-like name collides on a build that has a method of that name (porter: "added method already exists in target"):
-    static methods only (no override can depend on the name), renamed in the class and in every reference of the tree"""
     t = read(cls)
     for o in olds:
         name, sig = o.split('(', 1)
@@ -379,7 +348,6 @@ elif variant in ('iap2-tbt',):
 else:
     die('unknown variant')
 
-# the rule the pack is checked with as well (pack.py): no class of ours may carry a 0x7f+6 hex token (porter's Names.TOK resource pattern)
 TOK = re.compile(r'(?<![A-Za-z0-9_])(0x7f[0-9a-f]{6})(?![A-Za-z0-9_])')
 OURS = ('com/jmk/', 'com/leafia/', 'jmkhud/', 'com/ev6/')
 left = []

@@ -5,10 +5,10 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * jmk patch 1 (Names.refIds): a 0x7f+6 hex token that is not a resource id of the pack's ref apk is a constant, left as it is; a ref resource the target lacks still fails the port.
- * In the style of NEMESIS's porter/test (a main that prints ok / FAIL and exits 1 on a failure).
- */
+
+
+
+
 public final class NonResTest {
     static int fails, oks;
 
@@ -19,7 +19,7 @@ public final class NonResTest {
 
     public static void main(String[] a) {
         Map<String, String> res = new LinkedHashMap<String, String>();
-        res.put("0x7f020001", "0x7f020005");   // ref id -> the target's id of the same resource name
+        res.put("0x7f020001", "0x7f020005");
         Names.refIds = new HashSet<String>(Arrays.asList("0x7f020001", "0x7f020002"));
         Names n = new Names(new LinkedHashMap<String, String>(), new LinkedHashMap<String, String>(), res);
         check("a ref resource id is translated to the target's", n.toTgt("const v0, 0x7f020001").equals("const v0, 0x7f020005"));

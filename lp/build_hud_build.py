@@ -1,32 +1,4 @@
 #!/usr/bin/env python3
-"""tools/p/build: the build values of this HUD's frozen set, with no name in it (the judge spec v3, AutoPlay and HUD; PROCESS-FLOWS 6x, the HUD side; owner 12-16 "3가").
-
-    python3 lp/build_hud_build.py <frozen set text> <judge id> <judge hash12 | AutoPlay's judges.txt> [<out>]      (default out: stdout)
-    python3 lp/build_hud_build.py --skeleton <frozen set text> <judge id>                                           (the judgement skeleton, for tests)
-
-Given a file, the hash is read from its "<judge id> <hash12>" line; a judge id the file does not list is refused (no build is made).
-
-The public build table carries no profile name, app name, part, piece, knob name, recipe id or library (PROCESS-FLOWS 6q): only
-    set <hN>                   this build's set id (it stays the set= of every report)
-    judge <jN> <hash12>        the judgement table this build was made against, and its pin (AutoPlay's judges.txt)
-    v <value>                  one line per build slot of the set, in the set's text order
-Every name stays in Wireless AutoPlay's judgement table j<n>, which is the same set text with each build slot written "-" (the skeleton below);
-AutoPlay's join fills the slot COLUMNS below in order, by line kind (not every "-": a p line's variant may itself be "-"). A value is hex, or hex joined by "+" (a patch made of several pieces); the knob slot is the hex of a
-bit mask over the judgement's knob list. Anything else is refused here (check_opaque) and in the zip check (lp/test/build-leak-test.sh).
-
-The slots, walking the set text in order (bp, bf, u, r and profile lines have none):
-    l <part> <kind> <name> <stock> <patch> <result>    two slots: patch, result
-    kn <keys ...>                                      one slot: the mask (bit i = the i-th name of the "knobs" line)
-    g <recipe> <stock> <result>                        one slot: result
-    k <file> <md5>                                     one slot: md5
-    d <pack> <app> <part> <sha256>                     one slot: sha256
-    p <recipe> <lib> <sha256> <part> [variant]         one slot: sha256
-The knob list is every kn name of the set in the order it first appears; a kn line must list its names in that order (AutoPlay's join writes them so)
-and is never empty. No value (nor any "+" piece of one) may equal a stock md5 of the set (l stock, u, bf, g stock). Agreed with autoplay-core 12-16 (v3). The skeleton (AutoPlay's, closed) is
-    judge <jN>, knobs <names ...>, then every line with its slots written "-" (kn becomes "kn -").
-A change that only changes values joins with the same judgement (a HUD build alone); a new line, pack or knob changes the skeleton, which is a new
-judge id carried by a new AutoPlay. Stock md5s, products (bp) and framework md5s (bf) never go here.
-"""
 import re
 import sys
 
@@ -34,7 +6,6 @@ VALUE = re.compile(r'[0-9a-f]+(\+[0-9a-f]+)*\Z')
 HEAD_SET = re.compile(r'set h[0-9]+\Z')
 HEAD_JUDGE = re.compile(r'judge j[0-9]+ [0-9a-f]{12}\Z')
 
-# the columns of the build slots in each line kind
 SLOTS = {'l': (5, 6), 'g': (3,), 'k': (2,), 'd': (4,), 'p': (3,)}
 JUDGE_ONLY = ('profile', 'bp', 'bf', 'u', 'r')
 
@@ -44,7 +15,6 @@ class BuildError(Exception):
 
 
 def _lines(set_text):
-    """the set's lines as word lists, comments ('#' to the end of the line) and blank lines left out"""
     for n, raw in enumerate(set_text.split('\n'), 1):
         w = raw.split('#', 1)[0].split()
         if w:
@@ -52,7 +22,6 @@ def _lines(set_text):
 
 
 def split(set_text, judge_id):
-    """(set id, knob list, skeleton lines, values): the set cut into AutoPlay's skeleton and this HUD's values"""
     if not judge_id or judge_id[0] != 'j' or not judge_id[1:].isdigit():
         raise BuildError('the judge id must be j<n>: %r' % judge_id)
     set_id = None
@@ -131,7 +100,6 @@ def build_text(set_text, judge_id, judge_hash):
 
 
 def stock_md5s(set_text):
-    """the stock md5s of the judgement: l column 4, u column 2, every bf value, g column 2 (autoplay-core's rule (b): no build value may be one)"""
     out = set()
     for _, w in _lines(set_text):
         if w[0] == 'l' and len(w) > 4:
@@ -146,7 +114,6 @@ def stock_md5s(set_text):
 
 
 def names_of(set_text):
-    """every name the set holds: profiles, parts, kinds, pieces, files, knobs, recipes, libraries, packs, apps, variants (what the build must not carry)"""
     out = set()
     for _, w in _lines(set_text):
         k = w[0]
@@ -168,7 +135,6 @@ def names_of(set_text):
 
 
 def check_opaque(build, set_text=None):
-    """refuse a build table that is not the three-line grammar, or (given the set) that holds one of the set's names as a word"""
     lines = build.rstrip('\n').split('\n')
     if len(lines) < 2 or not HEAD_SET.match(lines[0]) or not HEAD_JUDGE.match(lines[1]):
         raise BuildError('the build table does not start with "set h<n>" and "judge j<n> <hash12>"')
@@ -182,15 +148,11 @@ def check_opaque(build, set_text=None):
     return True
 
 
-# a profile name that is also something else in the public files: Leafia's Java package (com/leafia/kr, com.leafia.kr) and the English "us".
-# Those two are only caught when a line holds two or more profile names (a table); every other name is caught alone.
 NOT_A_PROFILE = re.compile(r'leafia[/.]kr\b')
 SHORT_OK = ('kr', 'us')
 
 
 def profile_leaks(name, data, profiles):
-    """the leaks of one public file: [why, ...]. tools/p/build must be the opaque grammar; no other file names a profile (a name of 3+ letters as a
-    word, or any two profile names on one line). Binary files (a NUL in the first 8 KB) are left to the build-table rule."""
     out = []
     if name.endswith('tools/p/build'):
         try:
@@ -213,7 +175,6 @@ def profile_leaks(name, data, profiles):
 
 
 def profiles_of(sets_dir):
-    """every profile name of every frozen set in sets_dir"""
     import glob, os
     out = set()
     for f in glob.glob(os.path.join(sets_dir, 'h*.txt')):
@@ -224,7 +185,6 @@ def profiles_of(sets_dir):
 
 
 def judge_hash_from(judge_id, arg):
-    """arg: the 12-hex hash itself, or the path of AutoPlay's judges.txt ("<id> <hash12>" lines, '#' comments)."""
     import os
     if not os.path.isfile(arg):
         return arg

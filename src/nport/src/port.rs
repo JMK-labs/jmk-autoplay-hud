@@ -1,16 +1,3 @@
-//! Step 2: applies a rule file (JNP1) to a deodexed app.
-//!
-//! A rule file is made on the build machine from one pack and its reference stock app (see mkrules.rs): the difference
-//! between the deodexed stock and what the VM porter makes of it. It holds no stock code:
-//!   * a dex with our own classes, whole, and for each stock class that gets members a class of the same name that holds
-//!     only the members to add;
-//!   * a template for each stock method that changes: which ranges of the stock method to copy, our instructions between
-//!     them, and by how much single copied units change (branch distances that grew);
-//!   * pins: hashes, by name, of the stock methods that change and of the stock classes our code touches or names.
-//!
-//! Here every pin is checked against the app at hand first. Only when all fit is anything changed, and then the result
-//! of each template is checked against the hash of the method the VM porter made. Anything that does not fit is
-//! "cannot" (exit 10): the caller falls back to the VM porter. Nothing is guessed.
 use crate::bail;
 use crate::dexfile::{DexFile, ACC_PRIVATE, ACC_STATIC};
 use crate::err::Res;
@@ -24,23 +11,20 @@ use std::rc::Rc;
 pub const ACC_CONSTRUCTOR: u32 = 0x10000;
 pub const MAGIC: &[u8; 4] = b"JNP1";
 pub const VERSION: u32 = 1;
-/// JNP2: shared rule-dex format (stores 32-byte dex SHA-256 instead of inline dex bytes; resolves from rules/dex/<hex16>.dex).
+
 pub const MAGIC_V2: &[u8; 4] = b"JNP2";
 pub const VERSION_V2: u32 = 2;
-/// the stock class has exactly this shape: flags, superclass, interfaces, and every field and method with its flags
+
 pub const PIN_SIG: u8 = 1;
-/// the shape and the code of every method of the stock class
+
 pub const PIN_BODY: u8 = 2;
-/// the stock method is exactly this method: flags, registers, every instruction and handler, references by name
+
 pub const PIN_METHOD: u8 = 3;
-/// longest method a template may make, in code units
+
 const MAX_UNITS: usize = 1 << 20;
 
 pub type Hash = [u8; 32];
 
-// ---- hashes by name ----
-
-/// Feeds what the indices of a model name into a hash; as a `Remap` it answers 0 for every index.
 pub struct Names<'a> {
     pub m: &'a Model,
     pub h: Sha256,
@@ -117,7 +101,7 @@ fn method_into(n: &mut Names, access: u32, code: Option<&MCode>) -> Res<()> {
     n.h.n(u32::from(code.regs));
     n.h.n(u32::from(code.ins));
     n.h.n(u32::from(code.outs));
-    // the names the instructions refer to, in order; then the instructions with those indices blanked
+
     let mut units = code.insns.clone();
     trans::remap_units(n, &mut units, false)?;
     n.h.n(to_u32(units.len())?);
@@ -139,8 +123,6 @@ fn method_into(n: &mut Names, access: u32, code: Option<&MCode>) -> Res<()> {
     Ok(())
 }
 
-/// A method by what it is: flags, registers, instructions and handlers, with every reference by name. Debug info is not
-/// part of it.
 pub fn method_hash(m: &Model, access: u32, code: Option<&MCode>) -> Res<Hash> {
     let mut n = Names::new(m);
     method_into(&mut n, access, code)?;
@@ -183,27 +165,23 @@ fn class_into(n: &mut Names, k: &MClass, bodies: bool) -> Res<()> {
     Ok(())
 }
 
-/// The shape of a class: flags, superclass, interfaces, and each field and method with its flags, by name.
 pub fn class_sig_hash(m: &Model, k: &MClass) -> Res<Hash> {
     let mut n = Names::new(m);
     class_into(&mut n, k, false)?;
     Ok(n.h.finish())
 }
 
-/// The shape of a class and the code of its methods.
 pub fn class_body_hash(m: &Model, k: &MClass) -> Res<Hash> {
     let mut n = Names::new(m);
     class_into(&mut n, k, true)?;
     Ok(n.h.finish())
 }
 
-// ---- the rule file ----
-
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Seg {
-    /// code units [from, from+len) of the stock method
+
     Copy { from: u32, len: u32 },
-    /// our instructions; their pool indices are those of the rule file's dex
+
     Ours(Vec<u16>),
 }
 
@@ -215,28 +193,28 @@ pub struct TCatch {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Template {
-    /// method index in the rule file's dex: names the stock method (class, name, prototype)
+
     pub method: u32,
-    /// the flags it gets
+
     pub access: u32,
     pub regs: u16,
     pub ins: u16,
     pub outs: u16,
     pub segs: Vec<Seg>,
-    /// (code unit of the result, what to add to it, wrapping): branch distances of copied instructions that changed
+
     pub fixes: Vec<(u32, u16)>,
-    /// (start, count, handler list)
+
     pub tries: Vec<(u32, u32, u32)>,
-    /// catch types are type indices of the rule file's dex
+
     pub lists: Vec<TCatch>,
-    /// hash of the method this must give (`method_hash`)
+
     pub result: Hash,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Pin {
     pub kind: u8,
-    /// PIN_SIG, PIN_BODY: type index; PIN_METHOD: method index (of the rule file's dex)
+
     pub idx: u32,
     pub hash: Hash,
 }
@@ -245,15 +223,14 @@ pub struct Pin {
 pub struct Rules {
     pub pack: String,
     pub app: String,
-    /// where the rules came from, for people
+
     pub note: String,
-    /// what the VM porter's report said for the reference app: methods it placed by its head-insert and context-hunk
-    /// rules. This tool reproduces that result, so its own report says the same numbers.
+
     pub head: u32,
     pub ctx: u32,
-    /// our classes, and the classes that only carry members to add
+
     pub dex: Vec<u8>,
-    /// type indices (rule dex) of the classes that only carry members for a stock class
+
     pub partial: Vec<u32>,
     pub pins: Vec<Pin>,
     pub templates: Vec<Template>,
@@ -269,11 +246,10 @@ fn rd_str(c: &mut Cur) -> Res<String> {
 
 fn rd_hash(c: &mut Cur) -> Res<Hash> {
     let mut h = [0u8; 32];
-    h.copy_from_slice(c.bytes(32)?); // 32 bytes were asked for
+    h.copy_from_slice(c.bytes(32)?);
     Ok(h)
 }
 
-/// A count read from the file: each entry takes at least `min` bytes, so more entries than bytes left cannot be.
 fn rd_count(c: &mut Cur, min: usize) -> Res<usize> {
     let n = us(c.u4()?);
     if n > c.left().checked_div(min).unwrap_or(0) {
@@ -289,12 +265,11 @@ fn wr_str(b: &mut Buf, s: &str) -> Res<()> {
 }
 
 impl Rules {
-    /// Reads a JNP1 rule file (inline dex). Everything is bounds-checked; a file that is damaged, cut or of another version is "cannot".
+
     pub fn parse(file: &[u8]) -> Res<Rules> {
         Self::parse_with_dex_dir(file, None)
     }
 
-    /// Reads a JNP1 (inline dex) or JNP2 (external shared dex in `dex_dir/<sha256[:16]>.dex`) rule file.
     pub fn parse_with_dex_dir(file: &[u8], dex_dir: Option<&Path>) -> Res<Rules> {
         let mut c = Cur::new(file, 0, "rule file")?;
         let magic = c.bytes(4)?;
@@ -396,7 +371,6 @@ impl Rules {
         self.serialize_inner(false).map(|(v, _)| v)
     }
 
-    /// Serializes as JNP2 (32-byte dex SHA-256 instead of inline dex bytes); returns `(jnp2_bytes, dex_sha256)`.
     pub fn serialize_v2(&self) -> Res<(Vec<u8>, Hash)> {
         self.serialize_inner(true)
     }
@@ -487,10 +461,8 @@ impl Rules {
     }
 }
 
-// ---- bringing classes of another dex into a model ----
-
 impl Model {
-    /// Makes `other` a further source file of this model; answers its slot. Nothing is brought over yet.
+
     pub fn attach(&mut self, other: &Model) -> Res<usize> {
         let dex = match &other.src {
             Some(d) => d.clone(),
@@ -511,13 +483,11 @@ impl Model {
     }
 }
 
-/// Brings items of `src` (a model parsed from a dex that is attached to `dst` at `slot`) into `dst`: every index is
-/// looked up by name in `dst`, or added there. As a `Remap`: index of `src` -> index of `dst`.
 pub struct Importer<'a> {
     pub dst: &'a mut Model,
     pub src: &'a Model,
     pub slot: usize,
-    /// code item of `src` -> code item of `dst`
+
     codes: Map<usize, usize>,
 }
 
@@ -545,7 +515,6 @@ impl<'a> Importer<'a> {
         Ok(n)
     }
 
-    /// A code item: instructions and handlers re-indexed; its debug info stays in the source file.
     pub fn code(&mut self, ci: usize) -> Res<usize> {
         if let Some(&n) = self.codes.get(&ci) {
             return Ok(n);
@@ -563,7 +532,7 @@ impl<'a> Importer<'a> {
             lists.push(MCatch { src_off: l.src_off, pairs, all: l.all });
         }
         if c.debug_own.is_some() {
-            // only the deodexer makes such an item, and what is brought over here was parsed from a file
+
             crate::bail_tool!("a code item to bring over has debug info that is not in its file");
         }
         let debug_off = if c.debug_off == 0 { 0 } else { self.item(c.debug_off, trans::debug_info)? };
@@ -573,7 +542,6 @@ impl<'a> Importer<'a> {
         Ok(n)
     }
 
-    /// Brings over the indices an item of the source file names, and answers the item's offset with the file's tag.
     fn item(&mut self, off: u32, walk: fn(&mut Self, &DexFile, u32, &mut Buf) -> Res<()>) -> Res<u32> {
         let (si, raw) = untag_off(off);
         if si != 0 {
@@ -607,7 +575,6 @@ impl<'a> Importer<'a> {
         Ok(MEncMethod { idx, access: e.access, code })
     }
 
-    /// A whole class: definition, members, code; its annotations, static values and debug info stay in the source file.
     pub fn class(&mut self, k: &MClass) -> Res<MClass> {
         if k.static_plan.is_some() {
             crate::bail_tool!("a class to bring over has a planned static values array");
@@ -663,7 +630,7 @@ impl Remap for Importer<'_> {
         }
         let src = self.src;
         let n = self.dst.intern_type(src.type_desc(old)?)?;
-        // the descriptor is a string of the source file too: bring that index over with it
+
         let s = src.types.v(us(old))?;
         let ds = self.dst.types.v(us(n))?;
         self.ex()?.strs.put_at(us(s), ds)?;
@@ -694,8 +661,6 @@ impl Remap for Importer<'_> {
     }
 }
 
-// ---- applying the rules ----
-
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PortStats {
     pub pins: u32,
@@ -709,7 +674,6 @@ pub fn is_direct(access: u32) -> bool {
     access & (ACC_STATIC | ACC_PRIVATE | ACC_CONSTRUCTOR) != 0
 }
 
-/// an index as a `Remap` that changes nothing (to split an encoded array into its elements)
 struct Same;
 impl Remap for Same {
     fn s(&mut self, old: u32, _: &str) -> Res<u32> {
@@ -726,11 +690,6 @@ impl Remap for Same {
     }
 }
 
-/// The static values array of a class that got static fields. `stock` is how many of `k.sf` (at the front) the class had.
-///
-/// The array holds one element per static field in the order of the file (name, then type), up to the last one that is
-/// not zero. The stock array stays as it is when every new field sorts behind its last element; otherwise a zero goes
-/// in for each new field in between. (The new fields themselves have no value: the rule file may not give them one.)
 fn static_plan(m: &Model, k: &MClass, stock: usize) -> Res<Option<Vec<SvItem>>> {
     if k.static_values_off == 0 {
         return Ok(None);
@@ -746,10 +705,10 @@ fn static_plan(m: &Model, k: &MClass, stock: usize) -> Res<Option<Vec<SvItem>>> 
         bail!("{}: more static values than static fields", String::from_utf8_lossy(m.type_desc(k.cls)?));
     }
     if trans::enc_is_default(last) {
-        // an assembler would cut such an array short, and every value behind the cut would read differently
+
         bail!("{}: the static values end with a zero", String::from_utf8_lossy(m.type_desc(k.cls)?));
     }
-    // (name, type, position in k.sf)
+
     let mut order: Vec<(&[u8], &[u8], usize)> = Vec::with_capacity(k.sf.len());
     for (i, f) in k.sf.iter().enumerate() {
         let x = m.fields.at(us(f.idx))?;
@@ -789,7 +748,6 @@ fn method_name(m: &Model, mi: u32) -> String {
     name(m).unwrap_or_default()
 }
 
-/// (direct?, position) of a method in a class
 fn find_method(k: &MClass, mi: u32) -> Option<(bool, usize)> {
     if let Some(p) = k.dm.iter().position(|e| e.idx == mi) {
         return Some((true, p));
@@ -797,18 +755,15 @@ fn find_method(k: &MClass, mi: u32) -> Option<(bool, usize)> {
     k.vm.iter().position(|e| e.idx == mi).map(|p| (false, p))
 }
 
-/// A rule file ready to use: the rules and the model of their dex.
 pub struct Prepared {
     pub rules: Rules,
     pub ours: Model,
 }
 
-/// Reads a JNP1 rule file and the dex inside it.
 pub fn prepare(file: &[u8]) -> Res<Prepared> {
     prepare_with_dex_dir(file, None)
 }
 
-/// Reads a JNP1 or JNP2 rule file (resolving shared dex from `dex_dir` when JNP2) and parses its rule dex.
 pub fn prepare_with_dex_dir(file: &[u8], dex_dir: Option<&Path>) -> Res<Prepared> {
     let rules = Rules::parse_with_dex_dir(file, dex_dir)?;
     let buf = Rc::new(rules.dex.clone());
@@ -817,7 +772,6 @@ pub fn prepare_with_dex_dir(file: &[u8], dex_dir: Option<&Path>) -> Res<Prepared
     Ok(Prepared { rules, ours })
 }
 
-/// class definitions of an app by type
 fn class_index(m: &Model) -> Map<u32, usize> {
     let mut cls_at: Map<u32, usize> = Map::default();
     for (i, k) in m.classes.iter().enumerate() {
@@ -830,7 +784,6 @@ fn ours_desc(ours: &Model, t: u32) -> String {
     desc(ours, t)
 }
 
-/// the method of the app that a method index of the rule dex names, if the app has every name it is made of
 fn look_method(m: &Model, ours: &Model, mi: u32) -> Res<Option<u32>> {
     let x = ours.methods.at(us(mi))?;
     let p = ours.protos.at(us(x.proto))?;
@@ -848,12 +801,10 @@ fn look_method(m: &Model, ours: &Model, mi: u32) -> Res<Option<u32>> {
     Ok(m.find_proto(ret, &params).and_then(|pr| m.find_method(cls, name, pr)))
 }
 
-/// Checks every pin of the rules against the app and changes nothing: Ok(number of pins) when the app is one the rules
-/// were made for.
 pub fn fits(m: &Model, p: &Prepared) -> Res<u32> {
     let (rules, ours) = (&p.rules, &p.ours);
     if rules.pins.is_empty() {
-        // rules that fit every app say nothing about what the porter does to this one
+
         bail!("rule file: no pins");
     }
     let cls_at = class_index(m);
@@ -897,13 +848,13 @@ pub fn fits(m: &Model, p: &Prepared) -> Res<u32> {
         }
         n = n.saturating_add(1);
     }
-    // a method that changes must be pinned: the template copies from it by position
+
     for t in &rules.templates {
         if !rules.pins.iter().any(|p| p.kind == PIN_METHOD && p.idx == t.method) {
             bail!("rule file: a template without a pin on its method");
         }
     }
-    // none of our classes may be there already
+
     for k in &ours.classes {
         if rules.partial.contains(&k.cls) {
             continue;
@@ -915,8 +866,6 @@ pub fn fits(m: &Model, p: &Prepared) -> Res<u32> {
     Ok(n)
 }
 
-/// Applies the rules to a deodexed app: every pin first (`fits`), then the changes. On an error after the pins the
-/// model is left half changed and must not be written.
 pub fn apply(m: &mut Model, p: &Prepared) -> Res<PortStats> {
     let mut st = PortStats { pins: fits(m, p)?, ..Default::default() };
     let (rules, ours) = (&p.rules, &p.ours);
@@ -931,7 +880,6 @@ pub fn apply(m: &mut Model, p: &Prepared) -> Res<PortStats> {
     }
     let mut imp = Importer::new(m, ours, slot);
 
-    // ---- 2. templates: the stock methods that change ----
     for t in &rules.templates {
         let mi = imp.me(t.method, "template")?;
         let cls = imp.dst.methods.at(us(mi))?.cls;
@@ -973,7 +921,7 @@ pub fn apply(m: &mut Model, p: &Prepared) -> Res<PortStats> {
             let u = out.at_mut(us(p))?;
             *u = u.wrapping_add(d);
         }
-        // every instruction whole and inside (the hash below then says it is the right method)
+
         let mut at = 0;
         while at < out.len() {
             at = add(at, insn_width(&out, at)?)?;
@@ -1025,7 +973,7 @@ pub fn apply(m: &mut Model, p: &Prepared) -> Res<PortStats> {
         if is_direct(t.access) == direct {
             *(if direct { k.dm.at_mut(pos)? } else { k.vm.at_mut(pos)? }) = new;
         } else {
-            // it changes lists (a private method made public, say): out of the one, into the other
+
             let (from, to) = if direct { (&mut k.dm, &mut k.vm) } else { (&mut k.vm, &mut k.dm) };
             if pos < from.len() {
                 from.remove(pos);
@@ -1035,7 +983,6 @@ pub fn apply(m: &mut Model, p: &Prepared) -> Res<PortStats> {
         st.merged = st.merged.saturating_add(1);
     }
 
-    // ---- 3. members for stock classes, and our own classes ----
     let mut fresh: Vec<MClass> = Vec::new();
     for k in &ours.classes {
         if !partial.contains_key(&k.cls) {
@@ -1098,8 +1045,7 @@ pub fn apply(m: &mut Model, p: &Prepared) -> Res<PortStats> {
             imp.dst.classes.at_mut(ci)?.static_plan = plan;
         }
     }
-    // our classes go behind the stock ones, in the order of the rule dex; a class must come after its superclass and
-    // interfaces when those are in the file too
+
     let mut waiting: Map<u32, ()> = Map::default();
     for c in &fresh {
         waiting.insert(c.cls, ());

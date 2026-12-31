@@ -2,11 +2,11 @@ package com.jmk.hud;
 
 import java.util.HashMap;
 
-/**
- * jmk-autoplay-hud 0.3.12 / 0.3.17: the passed-maneuver rule (Release) on the JVM, against arbitrary values of slot r (the near limit, the margin, the longest tick, the switch): every case
- * is relative to what the slot says. Switch off writes "EVT release rel=would" and clears nothing; on writes rel=done and makes the clearing calls once; no slot: the rule does not run.
- *   java com.jmk.hud.ReleaseTest
- */
+
+
+
+
+
 public final class ReleaseTest {
     static int ok, bad;
 
@@ -14,7 +14,7 @@ public final class ReleaseTest {
         if (good) { ok++; } else { bad++; System.out.println("FAIL " + what); }
     }
 
-    /** slot r: arbitrary near limit, margin, longest tick (ms); the first number after the format is the switch */
+
     static final int NEAR = 25, MARGIN = 17, MAXDT = 2400;
     static final String R_OFF = "1;0;25;17;2400", R_ON = "1;1;25;17;2400";
     static int kmh, clears;
@@ -22,7 +22,7 @@ public final class ReleaseTest {
     static int laneClears;
 
 
-    /** audit D-07: MainOwner as the car has it (on), or bypassed (off: persist.gen5w.hud.owner.off=1, every clear allowed) */
+
     static final java.util.HashMap<String, String> OWN = new java.util.HashMap<String, String>();
 
     static void owner(boolean on) {
@@ -77,12 +77,12 @@ public final class ReleaseTest {
     }
 
     public static void main(String[] args) {
-        int small = NEAR / 2;                    // a distance well inside the near limit
-        // the rule: the distance in the near limit, the car travelled it plus the margin, no new update
+        int small = NEAR / 2;
+
         setup(R_ON);
-        kmh = 36;                                // 10 m/s
+        kmh = 36;
         Trig.update("aa", "left", small, 1, -1, 0);
-        int need = (small + MARGIN + 9) / 10;    // seconds at 10 m/s
+        int need = (small + MARGIN + 9) / 10;
         ticks(1, need - 1);
         check("not yet travelled the distance plus the margin: nothing", clears == 0);
         ticks(need, need);
@@ -100,7 +100,7 @@ public final class ReleaseTest {
         check("a new small distance after a new maneuver is released again", clears == 2);
         check("done lines, each with the distance and the speed", count(Release.sink.toString(), "EVT release rel=done proj=aa m=" + small + " kmh=36 seq=") == 1 && count(Release.sink.toString(), "rel=done proj=aa m=" + (small - 3)) == 1);
 
-        // the edges of the near limit
+
         setup(R_ON);
         kmh = 72;
         Trig.update("aa", "left", NEAR, 1, -1, 0);
@@ -112,14 +112,14 @@ public final class ReleaseTest {
         ticks(1, 6);
         check("one over the near limit does not", clears == 0);
 
-        // the longest tick: a stall of the ticker is not travel
+
         setup(R_ON);
         kmh = 36;
         Trig.update("aa", "left", small, 1, -1, 0);
-        at(1000000L + 20000L); Release.tick();      // one tick 20 s after the start: only the longest tick counts
+        at(1000000L + 20000L); Release.tick();
         check("a ticker that stalled travels only the slot's longest tick", clears == 0);
 
-        // speed and end
+
         setup(R_ON);
         kmh = 0;
         Trig.update("cp", "left", small, 1, 4, 0);
@@ -135,7 +135,7 @@ public final class ReleaseTest {
         Trig.ended();
         ticks(2, 10);
         check("the guidance ended: nothing", clears == 0);
-        // 0.6.4: the ticker stops by itself after the guidance ended and a new guidance starts it again (the loop's own check, keepTicking)
+
         setup(R_ON);
         Trig.update("aa", "left", small, 1, -1, 0);
         check("ticker: a live guidance keeps it going", Release.keepTicking());
@@ -144,7 +144,7 @@ public final class ReleaseTest {
         Trig.update("aa", "left", small, 1, -1, 0);
         check("ticker: the next guidance goes on again", Release.keepTicking());
 
-        // the switch and the calls
+
         setup(R_OFF);
         kmh = 72;
         Trig.update("aa", "left", small, 1, -1, 0);
@@ -163,7 +163,7 @@ public final class ReleaseTest {
         ticks(1, 5);
         check("a throwing call never escapes the ticker", true);
 
-        // no slot: the rule does not run, nothing is written
+
         setup(null);
         kmh = 72;
         Trig.update("aa", "left", small, 1, -1, 0);
@@ -174,7 +174,7 @@ public final class ReleaseTest {
         for (int i = 0; i < badR.length; i++) { Vals.set(null, null, badR[i], null, null, null); if (Vals.r() != null) { allOff = false; System.out.println("not off: " + badR[i]); } }
         check("a slot r that is empty, of another format, short, long, with a switch over 1, no longest tick or a field that is not a number: not there", allOff);
 
-        // the lane picture of CarPlay goes with it
+
         setup(R_OFF);
         laneOn = true;
         kmh = 72;
@@ -206,7 +206,7 @@ public final class ReleaseTest {
         ticks(1, 5);
         check("lane, the cluster cannot be cleared: the lane is not cleared either", laneClears == 0);
 
-        // 0.6.9 sleep-mode idle-stop guard: stationary/no-update for IDLE_STOP_MS (3 min) stops JMKRelease cleanly
+
         setup(R_ON);
         kmh = 0;
         Trig.update("cp", "left", small, 1, 4, 0);
@@ -218,20 +218,20 @@ public final class ReleaseTest {
         check("idle-stop: at IDLE_STOP_MS while stationary (kmh=0) stops cleanly (tickerOn=false)", !Release.keepTicking() && !Release.tickerOn() && clears == 0);
         Trig.update("cp", "left", small, 1, 4, 0);
         check("idle-stop: subsequent update() re-arms cleanly", Release.keepTicking());
-        // heartbeat update (same distance, changed=false) refreshes idle deadline
+
         at(1000000L + Release.IDLE_STOP_MS + 100000L);
         Trig.update("cp", "left", small, 1, 4, 0);
         at(1000000L + Release.IDLE_STOP_MS + 100000L + Release.IDLE_STOP_MS - 1000L);
         Release.tick();
         check("idle-stop: repeated same-distance update refreshes idle deadline", Release.keepTicking());
-        // far distance / no slot r also stops at IDLE_STOP_MS without leaking forever
+
         setup(null);
         Trig.update("aa", "left", NEAR + 50, 1, -1, 0);
         at(1000000L + Release.IDLE_STOP_MS);
         Release.tick();
         check("idle-stop: stops cleanly at IDLE_STOP_MS even with no slot r / far distance", !Release.keepTicking() && !Release.tickerOn());
 
-        // review 12-16 #2b: the phone side is off (PhoneGate: the HUD switch, or the stock navigation wins): the speed rule clears nothing, writes no EVT, one line
+
         setup(R_ON);
         phoneOff(true);
         kmh = 36;
@@ -246,7 +246,7 @@ public final class ReleaseTest {
         ticks(1, need);
         check("phone side on again: released once as before", clears == 1);
 
-        // audit D-07: the cluster is another owner's: nothing cleared, one line; ours: as before. Both rules' projections
+
         for (String pj : new String[] { "aa", "cp" }) {
             int role = "cp".equals(pj) ? MainOwner.ROLE_CP : MainOwner.ROLE_AA, other = "cp".equals(pj) ? MainOwner.ROLE_AA : MainOwner.ROLE_CP;
             for (int k = 0; k < 3; k++) {
@@ -270,7 +270,7 @@ public final class ReleaseTest {
 
     static int bad_() { return bad; }
 
-    /** review 12-16 #2b: PhoneGate with the HUD switch off (persist.gen5w.hud.user.off=1) or on */
+
     static void phoneOff(final boolean off) {
         PhoneGate.env = new PhoneGate.Env() {
             public String getProp(String key) { return off && PhoneGate.PROP_USER_OFF.equals(key) ? "1" : ""; }

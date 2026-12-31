@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.21 (AGPL-3.0, as this package): every reference into com/jmk/hud of a smali tree names a class, method and field the tree has.
-
-    src/tbt/linkcheck.py <smali tree>
-
-A result is assembled from classes of different versions (the classes a step replaces, and the ones of the base it keeps): a call to a method that the kept class does not have would
-only fail on the car, when the call runs. This reads every .smali file of the tree, collects the methods and fields of com/jmk/hud, and checks each invoke / field access to a
-Lcom/jmk/hud/ class (inherited members: through .super inside the tree; a super outside com/jmk/hud is the framework's and is not checked). Exit 1 with the list when one is missing.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys

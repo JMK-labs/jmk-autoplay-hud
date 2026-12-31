@@ -5,17 +5,17 @@ import com.tcc.iap2.Iap2NotiMsg;
 import java.util.HashMap;
 import java.util.Random;
 
-/**
- * jmk-autoplay-hud 0.8.5 on the Mac JVM (test/jvm/run-jvm.sh runs it): FrameWait in its place, the real Near, Word and TurnsOut, through every order of what can happen to a CarPlay update: the
- * maneuver goes on, back, on again; its own metres, the old ones, a rest of them, none; silence and the limit; the route made again; another owner on the display; no limit to be had. After every step:
- * <pre>
- * the maneuver on the screen is the phone's, 3 s after the phone named it at the latest, whatever the updates between were (while CarPlay has the display)
- * a new maneuver with the old one's metres, or none, goes out only when those 3 s are over (or no limit could be set)
- * the road name goes with the frame; what has its own metres goes out at once
- * a limit is under way only while a frame waits on a set route (1) with the switch on; the stock's update is never run again in another state (0, 2, 6), after a disconnect, switched off, for an
- * older wait, on another's display, or for a wait that a reset ends in that very moment (every posted limit does come here: none is taken off)
- * </pre>
- */
+
+
+
+
+
+
+
+
+
+
+
 public final class FrameWaitWalkTest {
     static final HashMap<String, String> P = new HashMap<String, String>();
     static final String[] EV = { "own metres", "10 m less", "next, own metres", "next, old metres", "next, a rest", "next, no metres", "back to the shown", "old metres again", "no metres", "1 s", "3 s", "rerouting (6)", "arrived (2)", "cancelled (0)", "disconnected", "switch off", "switch on", "another owner", "ours again", "no limits", "a reset meets the limit", "the stock alone: cancelled", "the stock alone: rerouting" };
@@ -29,7 +29,7 @@ public final class FrameWaitWalkTest {
         long t = 1000000L;
         int idx = 4, m = 600, state = 1;
         boolean ours = true, can = true;
-        // the truth: the metres of this update belong to idx; since when the screen is not the phone's maneuver
+
         boolean own = true;
         long since = -1;
         boolean odd;
@@ -37,7 +37,7 @@ public final class FrameWaitWalkTest {
         Runnable[] q = new Runnable[64];
         long[] at = new long[64];
 
-        public boolean can(Object u) { return true; }   // (a stock without the method: CpWaitTest)
+        public boolean can(Object u) { return true; }
         public boolean post(Runnable r, long ms) {
             if (!can) return false;
             for (int i = 0; i < q.length; i++) if (q[i] == null) { q[i] = r; at[i] = t + ms; return true; }
@@ -45,18 +45,18 @@ public final class FrameWaitWalkTest {
             return false;
         }
         public boolean ours() {
-            if (!ours) spent = true;   // the limit came and went: the wait is open without one, the phone's next update ends it
+            if (!ours) spent = true;
             return ours;
         }
         boolean spent;
-        /** e/u.a(Integer, Object) once more: the same facts */
+
         public void run(Object u, Object id, Object x) {
             limits++;
             if (!ours) bad("our limit draws on a display that is another's");
             if (since < 0 || t - since < FrameWait.LIMIT_MS) bad("an old limit runs an update");
             if (state != 1) bad("the stock's update is run again with route state " + state);
             if (off()) bad("the stock's update is run again, switched off");
-            if (meets) {   // RawLanes, on the phone's thread and without the update's lock
+            if (meets) {
                 Near.cpReset();
                 shown = shownM = held = -1;
                 since = -1;
@@ -72,12 +72,12 @@ public final class FrameWaitWalkTest {
             updates++;
             c.bd = new int[] { idx };
             missed = spent = false;
-            if (!limit) RawLanes.cur(message(), 1);   // e/u.c: the route message first
+            if (!limit) RawLanes.cur(message(), 1);
             told = state;
-            if (state == 0) { mixed = false; shown = shownM = held = -1; since = -1; return; }   // e/u.a: Keep.zero, nS(); the road name step is never reached
+            if (state == 0) { mixed = false; shown = shownM = held = -1; since = -1; return; }
             String road = Word.cp("u", "id", c, "r" + idx);
             if (off() || state != 1) {
-                mixed = state == 1;   // 0.8.4's rules have run: whose the next metres are is theirs to say (CpDistTest) until the route begins anew
+                mixed = state == 1;
                 shown = shownM = held = -1;
                 since = -1;
                 if (TurnsOut.cpFar("u", "id", c, 0, 65) == 0) bad("it waits, " + (off() ? "switched off" : "route state " + state));
@@ -108,18 +108,18 @@ public final class FrameWaitWalkTest {
 
         boolean off() { return P.containsKey(Near.P_CPWAIT_OFF); }
 
-        /** LeafiaCpStandard.facts: what the stock holds now */
+
         int[] facts() { return new int[] { 2, 0, 0, 0, 0, state, m }; }
 
-        /** the route state of the last message (it is told when it changes) */
+
         int told = -1, out;
         boolean mixed;
-        /** a reset comes between the limit's look and its update */
+
         boolean meets;
-        /** the stock's route state has changed and nothing of ours was told */
+
         boolean missed;
 
-        /** no route, before anything */
+
         Iap2NotiMsg message0() { state = 0; return message(); }
 
         Iap2NotiMsg message() {
@@ -137,13 +137,13 @@ public final class FrameWaitWalkTest {
             x.group.items.add(i);
         }
 
-        /** a limit could be set when this wait began */
+
         boolean can0 = true;
 
         void say(int i, int metres, boolean o) {
             if (shown >= 0 && i != shown && since < 0) { since = t; can0 = can; }
             if (i == shown) since = -1;
-            if (i == shown && metres >= 0 && metres != shownM) odd = shownM >= 0 && metres > shownM;   // its metres rose: 0.7.1's own rules (the held jump, a rise just before) say whose the next ones are (CpDistTest)
+            if (i == shown && metres >= 0 && metres != shownM) odd = shownM >= 0 && metres > shownM;
             if (i != idx || i == shown) held = -1;
             if (!o && metres >= 0) held = metres;
             idx = i;
@@ -158,20 +158,20 @@ public final class FrameWaitWalkTest {
             boolean was = idx == shown;
             switch (e) {
                 case 0: say(idx, 700 + idx, true); break;
-                case 1: say(idx, m > 10 ? m - 10 : 650 + idx, held != 12 || m <= 10 || shownM == 12); break;   // going on counting under the new index: the phone has only numbered the same junction again (225 of 734 waits of the field)
+                case 1: say(idx, m > 10 ? m - 10 : 650 + idx, held != 12 || m <= 10 || shownM == 12); break;
                 case 2: say(idx + 1, 701 + idx, true); break;
                 case 3: say(idx + 1, shownM, false); break;
-                case 4: say(idx + 1, 12, shownM < 12); break;   // (nothing told before: a small number is as good as its own)
+                case 4: say(idx + 1, 12, shownM < 12); break;
                 case 5: say(idx + 1, -1, false); break;
                 case 6: if (shown >= 0) say(shown, shownM, true); break;
-                case 7: say(idx, shownM, was || (held >= 0 && held < shownM - 20)); break;   // (after a small rest a big number is a rise: its own)
+                case 7: say(idx, shownM, was || (held >= 0 && held < shownM - 20)); break;
                 case 8: say(idx, -1, was); break;
                 case 9: pass(1000); break;
                 case 10: pass(3000); break;
                 case 11: state = 6; m = -1; update(false); break;
                 case 12: state = 2; m = -1; update(false); break;
                 case 13: state = 0; m = -1; update(false); break;
-                case 14:   // e/c.ad: LeafiaCpStandard.routeReset
+                case 14:
                     mixed = false;
                     Near.cpForget(c);
                     shown = shownM = held = -1;
@@ -185,7 +185,7 @@ public final class FrameWaitWalkTest {
                 case 18: ours = true; break;
                 case 19: can = !can; break;
                 case 20: meets = !meets; break;
-                default: state = e == 21 ? 0 : 6; missed = true;   // our hook on the message missed it (it threw): only the limit's own look can know
+                default: state = e == 21 ? 0 : 6; missed = true;
             }
         }
 
@@ -206,13 +206,13 @@ public final class FrameWaitWalkTest {
         }
 
         void look(int e) {
-            // the table's last lines: a limit is under way only while a frame waits on a set route; the switch ends it at the next update (or the limit finds it off)
+
             if (Near.cpWaits(c) && !missed && (state != 1 || since < 0)) bad("a wait is open with route state " + state + (since < 0 ? ", and nothing waits" : ""));
             if (Near.cpWaits(c) && off() && (e < 9 || (e == 10 && !spent))) bad("a wait is open, switched off");
             if (state == 1 && !off() && !meets && ours && can0 && lateOwner <= since && shown >= 0 && since >= 0 && t - since > FrameWait.LIMIT_MS) bad("maneuver " + shown + " is still up, " + (t - since) + " ms after the phone named " + idx);
         }
 
-        /** when the display was last not ours: a limit that came then did nothing, the phone's next update asks again */
+
         long lateOwner = -1;
     }
 
@@ -240,7 +240,7 @@ public final class FrameWaitWalkTest {
         return n;
     }
 
-    /** the same mistake with as few steps as leaving steps out gives */
+
     static String shorter(int[] o, int n) {
         int[] best = java.util.Arrays.copyOf(o, n);
         String what = wrong;
@@ -275,7 +275,7 @@ public final class FrameWaitWalkTest {
         Word.facts = new Word.Facts() { public int[] get(Object u, Object x, Object y) { return NOW.facts(); } };
         java.io.PrintStream err = System.err;
         System.setErr(new java.io.PrintStream(new java.io.OutputStream() { public void write(int x) { } public void write(byte[] x, int i, int n) { } }));
-        int bad = 0, depth = a.length > 0 ? Integer.parseInt(a[0]) : 4;   // 23 events: 292,000 orders
+        int bad = 0, depth = a.length > 0 ? Integer.parseInt(a[0]) : 4;
         long orders = 0;
         int[] o = new int[60];
         for (int n = 1; n <= depth && bad == 0; n++) {

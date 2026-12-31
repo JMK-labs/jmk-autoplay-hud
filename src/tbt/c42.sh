@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# 0.3.12: a 0.3.11 result dex of HKMC_GPM, or of the HKMC_DiPO bridge build -> the same build with the 0.3.12 changes (the passed-maneuver release: Release added, Trig, LaneStale; in the GPM build one hook, release.py):
-#   src/tbt/c42.sh <gpm|dipo> <result dex> <out dex>
-#     Near, AaEnd, Guide, GuideKind, SpeedWindow, Trig, Word (and in the bridge build Evt, RawLanes, Lanes, BtKeep) replaced as in c39.sh, LaneStale added: the highlight angle rule (Lanes), the far-maneuver hold and the
-#     stale lane clear (RawLanes, Trig, LaneStale, Near), the cp-desc line with the road name and the app token (Word, Evt), the jump / reuse triggers (Trig), the class lock of Word.facts
-#     No smali hook is added: the hooks of word.py (0.3.9) and of the earlier versions already call these classes.
-# Steps and tools as c39.sh: javac (Java 7, android-19; -encoding UTF-8), the Android SDK's d8 (--min-api 19), baksmali / smali 2.5.2 (-a 19, one thread).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 3 ] || { sed -n '2,4p' "$0"; exit 2; }
@@ -33,6 +27,6 @@ for f in $fam; do
     rm -f "$work/tree/com/jmk/hud/$f.smali" "$work/tree/com/jmk/hud/$f"\$*.smali
     cp "$work/new/com/jmk/hud/$f.smali" "$work/tree/com/jmk/hud/" && for g in "$work/new/com/jmk/hud/$f"\$*.smali; do [ -f "$g" ] && cp "$g" "$work/tree/com/jmk/hud/"; done
 done
-[ "$kind" = gpm ] && python3 -I "$here/release.py" "$work/tree" >&2   # 0.3.12: the one hook (the cluster object of the AA manager)
+[ "$kind" = gpm ] && python3 -I "$here/release.py" "$work/tree" >&2
 java -jar "$jars/smali-2.5.2.jar" a -a 19 -j 1 "$work/tree" -o "$out"
 md5 -q "$out" 2>/dev/null || md5sum "$out"

@@ -9,10 +9,10 @@ import jmkhud.link.Log;
 import jmkhud.link.Transport;
 import jmkhud.link.Wire;
 
-/**
- * audit 12-23: a one-way line arrives though the hook closed at once. The server here keeps the local service's rules:
- * what was written before the close is still read; a request without noreply=1 is answered; the first write to a closed end gives the connection up.
- */
+
+
+
+
 public final class HookTellTest {
     static int ok, bad;
 
@@ -30,7 +30,7 @@ public final class HookTellTest {
         public int peerPid() { return 1; }
         public synchronized void close() { closed = true; notifyAll(); }
 
-        /** the verbs the server handled after the hook had closed */
+
         synchronized String serve() throws Exception {
             while (!closed) wait(5000);
             StringBuilder b = new StringBuilder();

@@ -3,7 +3,7 @@ package com.jmk.hud;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 
-/** Evt on the JVM: java com.jmk.hud.EvtTest (one JVM, the cases in order). */
+
 public final class EvtTest {
     static int fails;
 
@@ -19,7 +19,7 @@ public final class EvtTest {
         return b.toString();
     }
 
-    static byte[] msg(int id) {   // 0x40 0x40, length 6 + 2, id, two bytes of a parameter
+    static byte[] msg(int id) {
         return new byte[] { 0x40, 0x40, 0, 8, (byte) (id >> 8), (byte) id, 0, 0 };
     }
 

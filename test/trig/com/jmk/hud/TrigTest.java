@@ -2,7 +2,7 @@ package com.jmk.hud;
 
 import java.util.HashMap;
 
-/** jmk-autoplay-hud 0.3.8: the capture triggers (Trig) on the Mac JVM, one case per reason with a fake clock, speed and properties; test/check-scripts.sh runs it. */
+
 public final class TrigTest {
     static int ok, bad;
     static int kmh = 50;
@@ -26,7 +26,7 @@ public final class TrigTest {
         return n;
     }
 
-    /** slot l with arbitrary values (the wait, stale on, far on, cur, index floor, hold off, the lead): the rules are tested against whatever the slot says */
+
     static final String SL = "1;800;1;1;0;4;0;1100", SLH = "1;800;1;1;0;4;1;1100";
 
     static void fresh() {
@@ -39,7 +39,7 @@ public final class TrigTest {
 
     static void at(long s) { Trig.clock = s * 1000L; }
 
-    /** ticks every 5 s from the current second to second s */
+
     static void run(long from, long to) { for (long s = from; s <= to; s += 5) { at(s); Trig.tick(); } }
 
     public static void main(String[] a) {
@@ -50,7 +50,7 @@ public final class TrigTest {
         };
         StringBuilder b;
 
-        // ---- frozen: the raw distance unchanged for 30 s at 30 km/h or more, the maneuver within 3000 m
+
         fresh(); b = sink();
         at(0); Trig.update("aa", "right", 800, 100, -1, 3);
         run(5, 30);
@@ -73,7 +73,7 @@ public final class TrigTest {
         at(0); Trig.update("aa", "right", 8300, 100, -1, 3); run(5, 120);
         eq("frozen: a far maneuver (8300 m) is updated slowly: nothing", 0, count(b, "frozen"));
 
-        // ---- stuck-near: the last distance at most 30 m, nothing new for 12 s at 15 km/h or more
+
         fresh(); b = sink(); kmh = 20;
         at(0); Trig.update("cp", "fork_right", 5, 52, 3, 52);
         run(5, 15);
@@ -87,7 +87,7 @@ public final class TrigTest {
         at(0); Trig.update("cp", "fork_right", 5, 52, 3, 52); run(5, 100);
         eq("stuck-near: at 10 km/h nothing", 0, count(b, "stuck-near"));
 
-        // ---- jump: the same maneuver with the distance up by more than 500 m; a CarPlay index going back
+
         fresh(); b = sink();
         at(0); Trig.update("aa", "left", 100, 70, -1, 4); at(1); Trig.update("aa", "left", 500, 70, -1, 4);
         eq("jump: +400 m is not a jump", 0, count(b, "jump"));
@@ -102,7 +102,7 @@ public final class TrigTest {
         at(0); Trig.update("cp", "left", 300, 1, 5, 1); at(1); Trig.update("cp", "right", 3000, 2, 6, 2);
         eq("jump: a new maneuver with a higher index is not a jump", 0, count(b, "jump"));
 
-        // ---- 0.3.10: a rise from a few metres is the next maneuver of the same kind (not a jump); on CarPlay with the same index it is "step"
+
         fresh(); b = sink();
         at(0); Trig.update("aa", "left", 8, 70, -1, 4); at(1); Trig.update("aa", "left", 1200, 70, -1, 4);
         eq("jump: m=8 then 1200 with the same kind (Android Auto): no jump, no step (no index)", "0/0", count(b, "jump") + "/" + count(b, "step"));
@@ -119,7 +119,7 @@ public final class TrigTest {
         at(0); Trig.update("aa", "left", 8, 70, -1, 4); at(1); Trig.update("aa", "left", 1200, 70, -1, 4);
         eq("jump: the last-distance threshold is tunable (0: back to the 0.3.9 rule)", 1, count(b, "jump")); P.remove("persist.gen5w.hud.tr.jump.last");
 
-        // ---- type-unknown: a type without a token, once per number
+
         fresh(); b = sink();
         at(0); Trig.update("cp", "none", 100, 77, 2, 77); at(1); Trig.update("cp", "none", 90, 77, 2, 77); at(2); Trig.update("cp", "none", 80, 78, 2, 78);
         eq("type-unknown: once per type number (77, 78)", 2, count(b, "type-unknown"));
@@ -131,7 +131,7 @@ public final class TrigTest {
         at(0); Trig.update("aa", "none", 100, 1, 2, 1); at(1); Trig.update("aa", "none", 90, 1, 2, 2); at(2); Trig.update("aa", "none", 80, 1, 2, 77); at(3); Trig.update("cp", "none", 70, 1, 2, 2);
         eq("type-unknown: Android Auto events 1 and 2 are silent (depart, name change); 77 and a CarPlay 2 are not", 2, count(b, "type-unknown"));
 
-        // ---- end-moving: the guidance ended while the car moves and the session did not end
+
         fresh(); b = sink();
         at(0); Trig.update("aa", "right", 2000, 100, -1, 3); at(10); Trig.ended(); at(16); Trig.endCheck();
         eq("end-moving: ended at 50 km/h, no session end, 2000 m from the maneuver", 1, count(b, "end-moving"));
@@ -155,7 +155,7 @@ public final class TrigTest {
         at(0); Trig.update("aa", "right", 2000, 100, -1, 3); at(10); Trig.ended(); at(12); Trig.update("aa", "right", 1990, 100, -1, 3); at(16); Trig.endCheck();
         eq("end-moving: the guidance came back within 5 s: not an end", 0, count(b, "end-moving"));
 
-        // ---- flicker: the guidance starting 4 times in 60 s
+
         fresh(); b = sink();
         for (int i = 0; i < 4; i++) { at(i * 10); Trig.update("aa", "right", 500, 100, -1, 3); at(i * 10 + 5); Trig.ended(); }
         eq("flicker: the 4th start within 60 s", 1, count(b, "flicker"));
@@ -163,7 +163,7 @@ public final class TrigTest {
         for (int i = 0; i < 4; i++) { at(i * 40); Trig.update("aa", "right", 500, 100, -1, 3); at(i * 40 + 5); Trig.ended(); }
         eq("flicker: 4 starts in 120 s are fine", 0, count(b, "flicker"));
 
-        // ---- the property names (Android 4.4 refuses 32 characters and more)
+
         String[][] names = { {"drop-moving", "live", "persist.gen5w.hud.tr.dmove.live"}, {"drop-moving", "kmh", "persist.gen5w.hud.tr.dmove.kmh"}, {"stuck-near", "kmh", "persist.gen5w.hud.tr.snear.kmh"},
             {"stuck-near", "s", "persist.gen5w.hud.tr.snear.s"}, {"stuck-near", "m", "persist.gen5w.hud.tr.snear.m"}, {"end-moving", "kmh", "persist.gen5w.hud.tr.emove.kmh"},
             {"jump", "last", "persist.gen5w.hud.tr.jump.last"} };
@@ -173,7 +173,7 @@ public final class TrigTest {
             eq("  ... at most 31 characters", true, k.length() <= 31);
         }
 
-        // ---- the lanes
+
         fresh(); b = sink();
         at(0); Trig.laneHold(5, 3); at(5); Trig.laneHold(2, 1); eq("lane-hold: the normal pair (idx = cur + 1, and idx 5 cur 3) is not a capture", 0, count(b, "lane-hold"));
         at(5); Trig.laneHold(5, 0); at(10); Trig.laneHold(5, 0);
@@ -210,7 +210,7 @@ public final class TrigTest {
         for (int i = 0; i < 12; i++) { at(i); Trig.lanes(true, 350, 5); }
         eq("lane-flip: the same picture again and again is not a flip", 0, count(b, "lane-flip"));
 
-        // ---- hook-error: a Throwable in a hook, once per site
+
         fresh(); b = sink();
         Trig.err("near-aa", new RuntimeException("x")); Trig.err("near-aa", new RuntimeException("y")); Trig.err("guide", new IllegalStateException());
         eq("hook-error: once per site (2 sites)", 2, count(b, "hook-error"));
@@ -218,7 +218,7 @@ public final class TrigTest {
         Trig.err("Bad Site!", new RuntimeException()); Trig.err(null, null);
         eq("hook-error: a site that is not a plain word is ignored", 2, count(b, "hook-error"));
 
-        // ---- the tunables and the switches
+
         fresh(); b = sink();
         P.put("persist.gen5w.hud.tr.frozen.s", "10"); P.put("persist.gen5w.hud.tr.frozen.kmh", "40");
         at(0); Trig.update("aa", "right", 800, 100, -1, 3); run(5, 20);
@@ -236,13 +236,13 @@ public final class TrigTest {
         at(0); Trig.update("cp", "fork_right", 5, 52, 3, 52); run(5, 10);
         eq("tunable: the name of stuck-near in the key has no dash (stucknear)", 1, count(b, "stuck-near"));
 
-        // ---- no phone update, no ticks: nothing live, nothing fires
+
         fresh(); b = sink();
         run(5, 100); Trig.ended(); Trig.endCheck(); Trig.sessionEnd();
         eq("idle: nothing live, nothing fires", 0, b.length());
 
         Trig.sink = null; Trig.clock = -1L; Trig.reset();
-        // audit D-08: every trigger's off switch has a name Android 4.4 can set (31 at most), no two the same, and it works
+
         java.util.HashSet<String> offs = new java.util.HashSet<String>();
         String[] codes = { "jump", "step", "type-unknown", "flicker", "stuck-near", "frozen", "drop-moving", "end-moving", "lane-hold", "lane-grey", "lane-flip", "hook-error" };
         boolean fits = true;

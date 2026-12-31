@@ -4,28 +4,28 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.lang.reflect.Method;
 
-/**
- * jmk-autoplay-hud (AGPL-3.0, JMK clean-room; PROCESS-FLOWS 6z.6): "does the process that said this still live?", in place of "it was said long ago, so it is dead".
- * A process of this boot is told by its pid and its start time (field 22 of /proc/&lt;pid&gt;/stat, 1/100 s since the boot): a pid that was given out again has another one.
- * It only reads (/proc, readable by every uid on Android 4.4); no thread, no timer, no Binder call. It never throws.
- *   {@link #GONE}     sure: no such process, or another one has the pid
- *   {@link #HERE}     sure: it lives
- *   {@link #UNKNOWN}  a record of another boot, /proc cannot be read, or the numbers do not fit: the caller's old age rule decides
- * Switch: hud_ev, ships on; {@link #PROP_OFF} "1" (hud_ev=0 or a damaged list) = nobody asks here: the old seconds.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
 final class Alive {
-    /** 24 B; the HUD settings service is its only writer */
+
     static final String PROP_OFF = "persist.gen5w.hud.ev.off";
     static final int GONE = -1, UNKNOWN = 0, HERE = 1;
     static final long CACHE_MS = 1000L;
-    /** a process that wrote at uptime t started before t; the two clocks are the same one, this is for their rounding and for a clock that a driver keeps on its own */
+
     static final long SLACK_MS = 2000L;
     private static final long NO_FILE = -1L, NO_ANSWER = -2L;
 
     interface Env {
         String getProp(String key);
 
-        /** the first bytes of a file as text; null: it cannot be read */
+
         String read(String path);
 
         boolean exists(String path);
@@ -67,7 +67,7 @@ final class Alive {
                 try {
                     if (in != null) in.close();
                 } catch (Throwable t) {
-                    // nothing
+
                 }
             }
         }
@@ -96,7 +96,7 @@ final class Alive {
     private Alive() {
     }
 
-    /** the switch, kept 1 s */
+
     static synchronized boolean on() {
         try {
             long now = env.nowMs();
@@ -110,7 +110,7 @@ final class Alive {
         }
     }
 
-    /** The process that wrote something at uptime {@code atMs}: a process that has its pid now but started after that is another one: not known here (the old age rule ends it). */
+
     static int wrote(int pid, long atMs) {
         try {
             long s = start(pid);
@@ -121,7 +121,7 @@ final class Alive {
         }
     }
 
-    /** This process as one record, "&lt;pid&gt; &lt;start&gt; &lt;boot id&gt;"; null when it cannot be read. */
+
     static String me() {
         try {
             int p = env.pid();
@@ -133,7 +133,7 @@ final class Alive {
         }
     }
 
-    /** the process of a record made by {@link #me()}; a record that is no such one, or was left by another boot and says nothing of this one, is UNKNOWN */
+
     static int same(String record) {
         try {
             String[] a = record.split(" ", -1);
@@ -158,25 +158,25 @@ final class Alive {
         return boot;
     }
 
-    /** the start time, {@link #NO_FILE} = there is no such process (only where /proc shows this very process), {@link #NO_ANSWER} = not known */
+
     private static long start(int pid) {
         if (pid <= 0) return NO_ANSWER;
         String p = "/proc/" + pid + "/stat";
         String s = env.read(p);
         if (s == null) return !env.exists(p) && env.exists("/proc/" + env.pid() + "/stat") ? NO_FILE : NO_ANSWER;
-        int i = s.lastIndexOf(") ");   // the name may hold blanks and brackets
+        int i = s.lastIndexOf(") ");
         if (i < 0) return NO_ANSWER;
         String[] f = s.substring(i + 2).split(" ");
         if (f.length < 20) return NO_ANSWER;
         try {
-            long v = Long.parseLong(f[19]);   // field 3 is f[0]
+            long v = Long.parseLong(f[19]);
             return v >= 0 ? v : NO_ANSWER;
         } catch (NumberFormatException e) {
             return NO_ANSWER;
         }
     }
 
-    /** Tests only. */
+
     static synchronized void resetForTest() {
         onRead = false;
         boot = null;

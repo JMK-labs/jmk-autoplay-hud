@@ -1,6 +1,6 @@
 package com.hkmc.cluster;
 
-/** Test double of the cluster service: records every lane frame it is given. */
+
 public class NavigationCluster {
     public static final java.util.List<byte[]> FRAMES = new java.util.ArrayList<byte[]>();
     public NavigationCluster(android.content.Context c) { }

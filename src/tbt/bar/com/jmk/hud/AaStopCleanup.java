@@ -6,47 +6,47 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.WeakHashMap;
 
-/**
- * jmk-autoplay-hud (AGPL-3.0, JMK clean-room): residual state, cache, and ownership cleanup when
- * GpmNaviTBTManager.stop() is entered without a prior onStatus(2) (silent Android Auto disconnect,
- * native focus switch, or stock navigation launch).
- *
- * Problem solved:
- *   When HKMC_GPM enters GpmNaviTBTManager.stop() -> destroy() without receiving NAVIGATION_STATUS_INACTIVE (2),
- *   mClusterService is cleared before releaseGuidance() ever runs. The last AA turn arrow, destination name,
- *   HUD list, and cross-process MainOwner receipt stay stranded on the cluster.
- *
- * Behaviour:
- *   1. Always cleans up GPM's local non-cluster caches/state (BarOut, Guide, Out step state) regardless of
- *      cross-process ownership.
- *   2. Checks the off-switch {@link #PROP_OFF} ("persist.gen5w.hud.aastop.off", 28 B <= 31B). When "1", skips
- *      synthetic inactive cleanup and preserves legacy stop() behaviour.
- *   3. Checks idempotency and liveness: if the manager is already inactive ({@code navLive == false}) or already
- *      cleaned for this guidance episode, does not emit a second blank.
- *   4. Checks {@link MainOwner#canClear(int)} for {@link MainOwner#ROLE_AA}:
- *        - If another owner (e.g., CarPlay or a newer GPM process) already took over the cluster, VETOES cluster
- *          clearing (preserves the new owner's guidance) and only revokes local ownership.
- *        - If AA still owns the cluster, executes the inactive cleanup (onStatus(2) -> releaseGuidance() + field
- *          resets) and commits {@link MainOwner#commitCleared(int)}.
- *
- * Integration calling conventions for HKMC_GPM (GpmNaviTBTManager.stop() entry, before destroy()):
- *   Option A (direct smali call to this.onStatus(2), zero reflection):
- *     1. At GpmNaviTBTManager.onStatus(1) / updateTBTInfo():
- *          AaStopCleanup.onGuidanceActive(this);
- *     2. At GpmNaviTBTManager.stop() entry (read mNavLive or AaStopCleanup.isManagerLive(this)):
- *          if (AaStopCleanup.shouldInvokeInactive(this, navLive)) {
- *              this.onStatus(2);
- *              AaStopCleanup.afterInactive(this);
- *          }
- *   Option B (single Java entry point):
- *     AaStopCleanup.onStop(this, navLive);   // invokes this.onStatus(2) via reflection when permitted
- *
- * Nothing here ever throws into stock code.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class AaStopCleanup {
     private static final String TAG = "JMKHUD";
 
-    /** Off-switch property (28 bytes <= 31B). "1" disables silent-stop cleanup and preserves legacy stop(). */
+
     public static final String PROP_OFF = "persist.gen5w.hud.aastop.off";
 
     public static final int STATUS_ACTIVE = 1;
@@ -58,7 +58,7 @@ public final class AaStopCleanup {
     public static final int OUTCOME_CLEANED = 3;
     public static final int OUTCOME_CLEAR_FAILED = 4;
 
-    /** Pluggable callbacks for deterministic JVM unit tests. */
+
     interface Hooks {
         String getProp(String key);
         void clearLocalCaches(Object mgr);
@@ -130,13 +130,13 @@ public final class AaStopCleanup {
                 Method m = k.getMethod(methodName);
                 m.invoke(null);
             } catch (Throwable t) {
-                // optional helper in minimal test builds
+
             }
         }
     }
 
     private static final Object LOCK = new Object();
-    /** Weak map keyed by GpmNaviTBTManager instance: true once cleaned for the current guidance episode. */
+
     private static final WeakHashMap<Object, Boolean> CLEANED = new WeakHashMap<Object, Boolean>();
 
     static Hooks hooks = new AndroidHooks();
@@ -145,7 +145,7 @@ public final class AaStopCleanup {
     private AaStopCleanup() {
     }
 
-    /** Returns true when {@link #PROP_OFF} is set to "1". */
+
     public static boolean isOff() {
         try {
             return "1".equals(hooks.getProp(PROP_OFF));
@@ -154,10 +154,10 @@ public final class AaStopCleanup {
         }
     }
 
-    /**
-     * Marks a manager instance as having active guidance (called on onStatus(1) or updateTBTInfo),
-     * re-arming silent-stop cleanup for the new guidance episode.
-     */
+
+
+
+
     public static void onGuidanceActive(Object mgr) {
         try {
             if (mgr == null) return;
@@ -165,14 +165,14 @@ public final class AaStopCleanup {
                 CLEANED.remove(mgr);
             }
         } catch (Throwable t) {
-            // nothing
+
         }
     }
 
-    /**
-     * Marks a manager instance as having cleanly ended via normal onStatus(2) / releaseGuidance(),
-     * preventing duplicate silent-stop cleanup when stop() arrives later.
-     */
+
+
+
+
     public static void onNormalInactive(Object mgr) {
         try {
             if (mgr == null) return;
@@ -180,14 +180,14 @@ public final class AaStopCleanup {
                 CLEANED.put(mgr, Boolean.TRUE);
             }
         } catch (Throwable t) {
-            // nothing
+
         }
     }
 
-    /**
-     * Inspects stock GpmNaviTBTManager fields (mNavLive / mDisplayType / mChangedDistance) to determine
-     * whether the manager still holds live guidance state.
-     */
+
+
+
+
     public static boolean isManagerLive(Object mgr) {
         if (mgr == null) return false;
         try {
@@ -202,7 +202,7 @@ public final class AaStopCleanup {
                 }
             }
         } catch (Throwable t) {
-            // fall through to displayType / distance check
+
         }
         try {
             Field dt = findField(mgr.getClass(), "mDisplayType");
@@ -216,18 +216,18 @@ public final class AaStopCleanup {
                 if (dist.getFloat(mgr) > 0f) return true;
             }
         } catch (Throwable t) {
-            // nothing
+
         }
         return false;
     }
 
-    /**
-     * Option A smali entry point: runs local cache cleanup, checks off-switch, idempotency, and MainOwner veto.
-     *
-     * @param mgr     GpmNaviTBTManager instance
-     * @param navLive true if guidance is still live (e.g. mNavLive != 0 or {@link #isManagerLive(Object)})
-     * @return true ONLY when the caller should invoke {@code mgr.onStatus(2)} followed by {@link #afterInactive(Object)}
-     */
+
+
+
+
+
+
+
     public static boolean shouldInvokeInactive(Object mgr, boolean navLive) {
         try {
             hooks.clearLocalCaches(mgr);
@@ -264,10 +264,10 @@ public final class AaStopCleanup {
         }
     }
 
-    /**
-     * Option A completion callback: called immediately after {@code mgr.onStatus(2)} returns when
-     * {@link #shouldInvokeInactive(Object, boolean)} returned true.
-     */
+
+
+
+
     public static void afterInactive(Object mgr) {
         try {
             hooks.commitMainCleared();
@@ -282,12 +282,12 @@ public final class AaStopCleanup {
         }
     }
 
-    /**
-     * Option B single-call entry point: performs local cleanup, checks off-switch / idempotency / MainOwner,
-     * and invokes {@code mgr.onStatus(2)} + {@code MainOwner.commitCleared(ROLE_AA)} when permitted.
-     *
-     * @return one of OUTCOME_* constants
-     */
+
+
+
+
+
+
     public static int onStop(Object mgr, boolean navLive) {
         try {
             hooks.clearLocalCaches(mgr);
@@ -352,11 +352,11 @@ public final class AaStopCleanup {
             if (sink != null) sink.append(msg).append('\n');
             else Log.i(TAG, msg);
         } catch (Throwable t) {
-            // nothing
+
         }
     }
 
-    /** Tests only: clear cleaned manager tracking map. */
+
     static void resetForTest() {
         synchronized (LOCK) {
             CLEANED.clear();

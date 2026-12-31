@@ -1,12 +1,8 @@
-# jmk-autoplay-hud (LivePatch build): the install refusals as questions (AGPL-3.0, see LICENSE and NOTICE.md). Sourced by scripts/preflight.sh (MAP runs it BEFORE anything is removed) and by
-# scripts/preinstall.sh (NEMESIS runs it AFTER an update removed the old add-on, so there only a first install is refused on these).
-# Needs R, NEMESIS_BIN and (gate_hud_unknown) the path of tools/hud-step from the caller. A gate WRITES NOTHING and logs nothing: it returns 0 (fine) or 1 and sets
-#   GATE_CAT (the install report category), GATE_DETAIL (its detail), GATE_MSG (the one line the log / the popup says); GATE_NOTE is a line to log when the gate passed but could not judge.
+# AGPL-3.0 (see LICENSE and NOTICE.md).
 GATE_CAT=; GATE_DETAIL=; GATE_MSG=; GATE_NOTE=; GATE_LPST=
 
 pkg_installed() { [ -d "$R/data/nemesis/apps/$1" ] || [ -d "$R/data/nemesis/packages/$1" ]; }
 
-# NEMESIS 1.17.1 or newer. A version that cannot be read is not judged (GATE_NOTE).
 gate_nemesis_version() {
     local v vn oldifs
     GATE_NOTE=
@@ -23,11 +19,9 @@ gate_nemesis_version() {
     return 0
 }
 
-# the LivePatch wrapper active and safe mode off (`nemesis livepatch status`; a key it does not print is not judged)
 gate_lp_status() {
     local st hd
     st=$("$NEMESIS_BIN" livepatch status 2>/dev/null); GATE_LPST=$st
-    # one line in the detail: the first line of the status (wrapper= safe=)
     hd=${st%%
 *}
     case "$st" in *wrapper=0*) GATE_CAT=lp-wrapper-off; GATE_DETAIL=$hd; GATE_MSG="the NEMESIS LivePatch wrapper is not active"; return 1 ;; esac
@@ -40,8 +34,6 @@ gate_autoplay_present() {
     GATE_CAT=preinstall-no-autoplay; GATE_DETAIL="jmk-autoplay is not installed"; GATE_MSG="JMK Wireless AutoPlay(jmk-autoplay)를 먼저 설치하세요 (install jmk-autoplay first)"; return 1
 }
 
-# Another phone-projection package: EXACT ids only, the same list as Wireless AutoPlay's LivePatch line (LP_CONFLICTS; no refusal by the look of a name).
-# Includes official projection.carplay-aa / projection.turn-by-turn.
 CONFLICT_IDS=" danpung enhanced.projection wireless.carplay.aa wireless.projection korea.projection hmgapi.wireless-carplay-aa wireless.cp.aa.neev.kor projection.carplay-aa projection.turn-by-turn "
 gate_other_projection() {
     local d id
@@ -56,9 +48,6 @@ gate_other_projection() {
     return 0
 }
 
-# A HUD odex whose code is in no profile: `hud-step unknown` (hud-ask's answer: 0 "unknown=none", 11 "app=<App> code=<8 hex>", 1 = no answer).
-#   gate_hud_unknown <path of tools/hud-step> <strict>   strict=1 (the preflight): no answer from hud-ask is a refusal too (hud-step would refuse the same way after the removal: exit 26)
-#   strict=0 (preinstall): only exit 11 refuses, a code that cannot be read is not judged.   No tool in the package: not judged.
 gate_hud_unknown() {
     local hs=$1 strict=$2 out rc
     GATE_NOTE=

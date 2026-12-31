@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-"""gen_legacy_codes.py [--check]: lp/package/tools/legacy-codes from lp-ci/accept.json: every odex code a legacy HUD version wrote ("legacy" of each odex-code target),
-one "<App> <code>" line, sorted. legacy-restore.sh reads it to know an odex of ours by its code (a server stock copy is taken when the
-live code is ours and the copy is this firmware's archive copy; no table pair needed). Codes only (md5 of our own results), no stock bytes. --check: exit 1 when the file differs."""
 import json, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent

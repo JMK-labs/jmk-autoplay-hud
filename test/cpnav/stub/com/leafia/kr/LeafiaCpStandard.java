@@ -2,7 +2,7 @@ package com.leafia.kr;
 
 import java.util.WeakHashMap;
 
-/** test stub: the static map of angles CpNavBridge reads by name; it says whether the reader held this class's lock (as the real class's own methods do) */
+
 public final class LeafiaCpStandard {
     public static int locked, open;
     private static final WeakHashMap<Object, Integer> ANGLE = new WeakHashMap<Object, Integer>() {

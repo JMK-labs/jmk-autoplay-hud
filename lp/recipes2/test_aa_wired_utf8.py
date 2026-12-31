@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for aa-wired-utf8-infobank.r2 and aa-wired-utf8-infobank.S (AGPL-3.0, pure Python 3 stdlib).
-
-Verifies:
-  1. jmk-so-recipe 2 syntax, symbol/window/alt/seg/link/data structure, and recipes2/order membership
-  2. Clean-room Thumb assembly reproducibility against data hook bytes (when clang thumbv7 is available)
-  3. Disassembly instruction invariants (when objdump is available)
-  4. Pure-Python ARMv7 Thumb-1/Thumb-2 execution of the ACTUAL recipe machine code bytes for both
-     jmk_utf8_clamp96 and the full aa_wired_utf8_road hook across all UTF-8 boundary cases,
-     register/stack preservation, NUL termination, and the aa-utf8-off kill-switch.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 
 import hashlib
 import os
@@ -41,7 +32,6 @@ def load_recipe_hook_bytes(path: str = RECIPE_PATH) -> bytes:
 
 
 def wrap_minimal_arm_elf(code: bytes) -> bytes:
-    """Wrap raw Thumb bytes in a minimal relocatable ELF32 ARM object for objdump."""
     ehdr_sz = 52
     strtab = b"\x00.shstrtab\x00.text\x00"
     shdr_off = (ehdr_sz + len(code) + len(strtab) + 3) & ~3
@@ -58,10 +48,6 @@ def wrap_minimal_arm_elf(code: bytes) -> bytes:
     return ehdr + code + strtab + pad + sh0 + sh1 + sh2
 
 
-# ---------------------------------------------------------------------------
-# Pure-Python ARMv7 Thumb-1 / Thumb-2 simulator for the exact instructions
-# emitted by aa-wired-utf8-infobank.S (no external dependencies required).
-# ---------------------------------------------------------------------------
 class ThumbSim:
     def __init__(self, mem_size: int = 0x20000, base_addr: int = 0x10000) -> None:
         self.base = base_addr
@@ -69,7 +55,7 @@ class ThumbSim:
         self.r = [0] * 16
         self.n = self.z = self.c = self.v = 0
         self.syscalls = []
-        self.hooks = {}  # addr (even) -> callable(sim)
+        self.hooks = {}
         self.files = set()
 
     def write_bytes(self, addr: int, data: bytes) -> None:
@@ -164,7 +150,6 @@ class ThumbSim:
                 steps += 1
                 continue
             hw1 = self.read_u16(pc)
-            # 32-bit Thumb-2 instruction?
             if (hw1 & 0xF800) in (0xE800, 0xF000, 0xF800):
                 hw2 = self.read_u16(pc + 2)
                 self._exec32(pc, hw1, hw2)
@@ -174,7 +159,6 @@ class ThumbSim:
         raise RuntimeError("ThumbSim exceeded max_steps at pc=%s" % hex(self.r[15]))
 
     def _exec32(self, pc: int, hw1: int, hw2: int) -> None:
-        # ldr.w Rt, [Rn, #imm12]  (1111 1000 1101 nnnn | tttt iiii iiii iiii)
         if (hw1 & 0xFFF0) == 0xF8D0:
             rn = hw1 & 0xF
             rt = (hw2 >> 12) & 0xF
@@ -182,7 +166,6 @@ class ThumbSim:
             self.r[rt] = self.read_u32((self.r[rn] + imm12) & 0xFFFFFFFF)
             self.r[15] = pc + 4
             return
-        # pop.w {reglist} (ldmia.w sp!, {reglist}: 1110 1000 1011 1101 | reglist)
         if hw1 == 0xE8BD:
             sp = self.r[13]
             for reg in range(16):
@@ -195,7 +178,6 @@ class ThumbSim:
             else:
                 self.r[15] &= ~1
             return
-        # bl imm24 (1111 0 S imm10 | 11 J1 1 J2 imm11)
         if (hw1 & 0xF800) == 0xF000 and (hw2 & 0xD000) == 0xD000:
             s = (hw1 >> 10) & 1
             j1 = (hw2 >> 13) & 1
@@ -209,7 +191,6 @@ class ThumbSim:
             self.r[14] = (pc + 4) | 1
             self.r[15] = (pc + 4 + off) & 0xFFFFFFFE
             return
-        # and.w Rd, Rn, #ThumbExpandImm (1111 0 i 00 000 S nnnn | 0 imm3 dddd imm8)
         if (hw1 & 0xFBE0) == 0xF000 and (hw2 & 0x8000) == 0:
             sbit = (hw1 >> 4) & 1
             rn = hw1 & 0xF
@@ -239,7 +220,6 @@ class ThumbSim:
         raise NotImplementedError("Thumb-2 opcode %04x %04x at %s" % (hw1, hw2, hex(pc)))
 
     def _exec16(self, pc: int, hw: int) -> None:
-        # push {rlist, lr?}  1011 010 M rlist
         if (hw & 0xFE00) == 0xB400:
             m = (hw >> 8) & 1
             regs = [i for i in range(8) if hw & (1 << i)]
@@ -251,54 +231,45 @@ class ThumbSim:
                 self.write_u32(sp + 4 * idx, self.r[reg])
             self.r[15] = pc + 2
             return
-        # sub sp, #imm7*4  1011 0000 1 imm7
         if (hw & 0xFF80) == 0xB080:
             self.r[13] = (self.r[13] - ((hw & 0x7F) << 2)) & 0xFFFFFFFF
             self.r[15] = pc + 2
             return
-        # add sp, #imm7*4  1011 0000 0 imm7
         if (hw & 0xFF80) == 0xB000:
             self.r[13] = (self.r[13] + ((hw & 0x7F) << 2)) & 0xFFFFFFFF
             self.r[15] = pc + 2
             return
-        # movs Rd, #imm8  0010 0 ddd imm8
         if (hw & 0xF800) == 0x2000:
             rd = (hw >> 8) & 7
             self.r[rd] = hw & 0xFF
             self._set_nz(self.r[rd])
             self.r[15] = pc + 2
             return
-        # cmp Rn, #imm8  0010 1 nnn imm8
         if (hw & 0xF800) == 0x2800:
             rn = (hw >> 8) & 7
             self._sub_flags(self.r[rn], hw & 0xFF)
             self.r[15] = pc + 2
             return
-        # subs Rd, Rn, Rm  0001 101 mmm nnn ddd
         if (hw & 0xFE00) == 0x1A00:
             rm, rn, rd = (hw >> 6) & 7, (hw >> 3) & 7, hw & 7
             self.r[rd] = self._sub_flags(self.r[rn], self.r[rm])
             self.r[15] = pc + 2
             return
-        # adds Rd, Rn, #imm3  0001 110 imm3 nnn ddd
         if (hw & 0xFE00) == 0x1C00:
             imm3, rn, rd = (hw >> 6) & 7, (hw >> 3) & 7, hw & 7
             self.r[rd] = self._add_flags(self.r[rn], imm3)
             self.r[15] = pc + 2
             return
-        # subs Rd, Rn, #imm3  0001 111 imm3 nnn ddd
         if (hw & 0xFE00) == 0x1E00:
             imm3, rn, rd = (hw >> 6) & 7, (hw >> 3) & 7, hw & 7
             self.r[rd] = self._sub_flags(self.r[rn], imm3)
             self.r[15] = pc + 2
             return
-        # cmp Rn, Rm (low regs)  0100 0010 10 mmm nnn
         if (hw & 0xFFC0) == 0x4280:
             rm, rn = (hw >> 3) & 7, hw & 7
             self._sub_flags(self.r[rn], self.r[rm])
             self.r[15] = pc + 2
             return
-        # add Rd, Rm (high regs)  0100 0100 D mmmm ddd
         if (hw & 0xFF00) == 0x4400:
             d = (hw >> 7) & 1
             rm = (hw >> 3) & 0xF
@@ -306,7 +277,6 @@ class ThumbSim:
             self.r[rd] = (self.r[rd] + self.r[rm]) & 0xFFFFFFFF
             self.r[15] = pc + 2
             return
-        # mov Rd, Rm (high regs)  0100 0110 D mmmm ddd
         if (hw & 0xFF00) == 0x4600:
             d = (hw >> 7) & 1
             rm = (hw >> 3) & 0xF
@@ -314,68 +284,58 @@ class ThumbSim:
             self.r[rd] = self.r[rm]
             self.r[15] = pc + 2
             return
-        # bx Rm  0100 0111 0 mmmm 000
         if (hw & 0xFF87) == 0x4700:
             rm = (hw >> 3) & 0xF
             self.r[15] = self.r[rm] & ~1
             return
-        # blx Rm  0100 0111 1 mmmm 000
         if (hw & 0xFF87) == 0x4780:
             rm = (hw >> 3) & 0xF
             self.r[14] = (pc + 2) | 1
             self.r[15] = self.r[rm] & ~1
             return
-        # ldrb Rt, [Rn, Rm]  0101 110 mmm nnn ttt
         if (hw & 0xFE00) == 0x5C00:
             rm, rn, rt = (hw >> 6) & 7, (hw >> 3) & 7, hw & 7
             self.r[rt] = self.read_u8((self.r[rn] + self.r[rm]) & 0xFFFFFFFF)
             self.r[15] = pc + 2
             return
-        # strb Rt, [Rn, Rm]  0101 010 mmm nnn ttt
         if (hw & 0xFE00) == 0x5400:
             rm, rn, rt = (hw >> 6) & 7, (hw >> 3) & 7, hw & 7
             self.write_u8((self.r[rn] + self.r[rm]) & 0xFFFFFFFF, self.r[rt])
             self.r[15] = pc + 2
             return
-        # ldr Rt, [Rn, #imm5*4]  0110 1 imm5 nnn ttt
         if (hw & 0xF800) == 0x6800:
             imm5, rn, rt = (hw >> 6) & 0x1F, (hw >> 3) & 7, hw & 7
             self.r[rt] = self.read_u32((self.r[rn] + (imm5 << 2)) & 0xFFFFFFFF)
             self.r[15] = pc + 2
             return
-        # ldr Rt, [sp, #imm8*4]  1001 1 ttt imm8
         if (hw & 0xF800) == 0x9800:
             rt = (hw >> 8) & 7
             imm8 = hw & 0xFF
             self.r[rt] = self.read_u32((self.r[13] + (imm8 << 2)) & 0xFFFFFFFF)
             self.r[15] = pc + 2
             return
-        # adr Rd, label  1010 0 ddd imm8  -> Align(PC+4, 4) + imm8*4
         if (hw & 0xF800) == 0xA000:
             rd = (hw >> 8) & 7
             imm8 = hw & 0xFF
             self.r[rd] = (((pc + 4) & ~3) + (imm8 << 2)) & 0xFFFFFFFF
             self.r[15] = pc + 2
             return
-        # svc #imm8  1101 1111 imm8
         if (hw & 0xFF00) == 0xDF00:
             nr = self.r[7]
-            if nr == 33:  # __NR_access(path, mode)
+            if nr == 33:
                 path = self.read_cstr(self.r[0]).decode("utf-8", "replace")
                 mode = self.r[1]
                 self.syscalls.append(("access", path, mode))
-                self.r[0] = 0 if path in self.files else 0xFFFFFFFE  # 0 or -ENOENT
+                self.r[0] = 0 if path in self.files else 0xFFFFFFFE
             else:
                 raise NotImplementedError("syscall nr=%d" % nr)
             self.r[15] = pc + 2
             return
-        # b<cond> imm8  1101 cond imm8 (cond < 14)
         if (hw & 0xF000) == 0xD000 and ((hw >> 8) & 0xF) < 14:
             cc = (hw >> 8) & 0xF
             off = self._sxt(hw & 0xFF, 8) << 1
             self.r[15] = (pc + 4 + off) & 0xFFFFFFFE if self._cond(cc) else pc + 2
             return
-        # b imm11  1110 0 imm11
         if (hw & 0xF800) == 0xE000:
             off = self._sxt(hw & 0x7FF, 11) << 1
             self.r[15] = (pc + 4 + off) & 0xFFFFFFFE
@@ -412,9 +372,7 @@ class TestAaWiredUtf8Recipe(unittest.TestCase):
         hook = load_recipe_hook_bytes()
         self.assertEqual(len(hook), 184)
         self.assertEqual(len(hook) % 4, 0)
-        # Link slot at hook+0x88 must be zeroed in the recipe
         self.assertEqual(hook[0x88:0x8C], b"\x00\x00\x00\x00")
-        # Kill-switch path stored right after link slot
         self.assertTrue(hook[0x8C:].startswith(KILL_SWITCH_PATH.encode("ascii") + b"\x00"))
 
         with open(ORDER_PATH, "r", encoding="utf-8") as f:
@@ -429,7 +387,6 @@ class TestAaWiredUtf8Recipe(unittest.TestCase):
             subprocess.check_call(
                 ["clang", "-target", "thumbv7-linux-androideabi", "-c", ASM_PATH, "-o", obj]
             )
-            # Zero unresolved relocations in .text
             if shutil.which("objdump"):
                 rel = subprocess.check_output(["objdump", "-r", obj]).decode()
                 self.assertNotIn("R_ARM_", rel, "hook must be position-independent with zero relocations")
@@ -497,19 +454,13 @@ class TestAaWiredUtf8Recipe(unittest.TestCase):
             ("ASCII 97B -> 96B", b"A" * 97, 96),
             ("Korean 31 chars (93B)", "가".encode("utf-8") * 31, 93),
             ("Korean 32 chars (96B exact)", "가".encode("utf-8") * 32, 96),
-            # 33 Korean chars = 99B: bytes 0..95 are 32 complete chars; byte 96 is 0xEA (leading byte) -> 96B
             ("Korean 33 chars (99B -> 32 chars = 96B)", "가".encode("utf-8") * 33, 96),
             ("Mixed 95B (92 ASCII + 1 Korean)", b"A" * 92 + "가".encode("utf-8"), 95),
             ("Mixed 96B (93 ASCII + 1 Korean)", b"A" * 93 + "가".encode("utf-8"), 96),
-            # 94 ASCII + 3B Korean = 97B (bytes 94,95,96 = EA,B0,80): splits at 96 -> backs up to 94
             ("Mixed 97B (94 ASCII + 1 Korean -> 94B)", b"A" * 94 + "가".encode("utf-8"), 94),
-            # 95 ASCII + 3B Korean = 98B (bytes 95,96,97 = EA,B0,80): splits at 96 -> backs up to 95
             ("Mixed 98B (95 ASCII + 1 Korean -> 95B)", b"A" * 95 + "가".encode("utf-8"), 95),
-            # 95 ASCII + 2B UTF-8 = 97B (bytes 95,96 = C3,A9): splits at 96 -> backs up to 95
             ("Mixed 97B 2-byte UTF-8 (95 ASCII + e-acute -> 95B)", b"A" * 95 + "é".encode("utf-8"), 95),
-            # 31 Korean (93B) + 4B emoji = 97B (bytes 93..96 = F0,9F,9A,97): splits at 96 -> backs up to 93B
             ("Korean 31 + 4B emoji (97B -> 93B)", "가".encode("utf-8") * 31 + "🚗".encode("utf-8"), 93),
-            # Malformed all-continuation bytes must stop safely at 0 without underflow
             ("Malformed 100 continuation bytes -> 0B", b"\x80" * 100, 0),
         ]
         for label, raw, expect in cases:
@@ -517,7 +468,6 @@ class TestAaWiredUtf8Recipe(unittest.TestCase):
                 got = self._run_clamp96(raw)
                 self.assertEqual(got, expect, "%s: got %d, want %d" % (label, got, expect))
                 if raw != b"\x80" * 100:
-                    # Result prefix must always decode as strictly valid UTF-8 with no truncated rune
                     decoded = raw[:got].decode("utf-8")
                     self.assertLessEqual(len(decoded.encode("utf-8")), 96)
 
@@ -533,17 +483,14 @@ class TestAaWiredUtf8Recipe(unittest.TestCase):
         src_va = 0x15000
         sp0 = 0x1E000
 
-        # Write so-port v2 link word at hook+0x88: (cb_ret_va | 1) - (hook_va + 0x88)
         link_val = ((cb_ret_va | 1) - (hook_va + 0x88)) & 0xFFFFFFFF
         struct.pack_into("<I", hook, 0x88, link_val)
         sim.write_bytes(hook_va, bytes(hook))
 
-        # JNIEnv* -> vtable -> NewStringUTF at +0x29c
         sim.write_u32(jni_env_va, jni_vtbl_va)
         sim.write_u32(jni_vtbl_va + 0x29C, newstr_fn_va | 1)
         sim.write_u32(sp0 + 0x20, jni_env_va)
 
-        # STLport std::string at r10: +0x14 = _M_start, +0x10 = _M_finish
         if raw is None:
             sim.write_u32(stdstr_va + 0x14, 0)
             sim.write_u32(stdstr_va + 0x10, 0)
@@ -569,7 +516,6 @@ class TestAaWiredUtf8Recipe(unittest.TestCase):
 
         sim.hooks[newstr_fn_va] = fake_new_string_utf
 
-        # Sentinel values in callee-saved registers & lr
         sentinels = {
             4: 0x44444444, 5: 0x55555555, 6: 0x66666666, 7: 0x77777777,
             8: 0x88888888, 9: 0x99999999, 10: stdstr_va, 11: 0xBBBBBBBB,
@@ -580,7 +526,6 @@ class TestAaWiredUtf8Recipe(unittest.TestCase):
 
         sim.run(hook_va, cb_ret_va)
 
-        # Verify AAPCS preservation & return value
         self.assertEqual(sim.r[0], fake_jstring)
         self.assertEqual(sim.r[15], cb_ret_va)
         for reg, val in sentinels.items():
@@ -590,7 +535,6 @@ class TestAaWiredUtf8Recipe(unittest.TestCase):
         return captured, sim.syscalls, src_va
 
     def test_thumb_sim_full_hook_and_killswitch(self) -> None:
-        # 1. Fast path (<= 96B): zero syscalls, zero copy (pointer passed directly)
         for label, raw in [
             ("empty", b""),
             ("ASCII 96B", b"X" * 96),
@@ -604,7 +548,6 @@ class TestAaWiredUtf8Recipe(unittest.TestCase):
                 self.assertEqual(cap["ptr"], src_va, "fast path must pass original pointer without copy")
                 self.assertEqual(cap["bytes"], raw)
 
-        # 2. Slow path (> 96B): access() checked, copied into stack buffer + NUL at UTF-8 boundary
         slow_cases = [
             ("Korean 33 chars -> 32 chars (96B+NUL)", "가".encode("utf-8") * 33, "가".encode("utf-8") * 32),
             ("Mixed 97B (94 ASCII + Korean -> 94B+NUL)", b"A" * 94 + "가".encode("utf-8"), b"A" * 94),
@@ -619,16 +562,14 @@ class TestAaWiredUtf8Recipe(unittest.TestCase):
                 self.assertEqual(sc, [("access", KILL_SWITCH_PATH, 0)])
                 self.assertNotEqual(cap["ptr"], src_va, "slow path must use stack buffer copy")
                 self.assertEqual(cap["bytes"], expect)
-                cap["bytes"].decode("utf-8")  # must be valid UTF-8
+                cap["bytes"].decode("utf-8")
 
-        # 3. Kill-switch active: > 96B bypasses clamp and passes original pointer directly
         long_kr = "가".encode("utf-8") * 35
         cap, sc, src_va = self._run_full_hook(long_kr, kill_switch=True)
         self.assertEqual(sc, [("access", KILL_SWITCH_PATH, 0)])
         self.assertEqual(cap["ptr"], src_va)
         self.assertEqual(cap["bytes"], long_kr)
 
-        # 4. Null pointer and malformed finish < start: safe pass-through, zero syscalls
         cap_null, sc_null, _ = self._run_full_hook(None)
         self.assertEqual(sc_null, [])
         self.assertEqual(cap_null["ptr"], 0)

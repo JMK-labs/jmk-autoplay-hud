@@ -1,5 +1,3 @@
-//! Read-only, bounds-checked views of a dex035 file and of the dey036 file around it.
-//! Every offset and index is checked where it is used; nothing here can panic on bad input.
 use crate::bail;
 use crate::err::Res;
 use crate::util::{add, adler32, mul, rd2, rd4, us, Cur, Get};
@@ -11,13 +9,13 @@ pub const ACC_PROTECTED: u32 = 0x4;
 pub const ACC_STATIC: u32 = 0x8;
 pub const ACC_INTERFACE: u32 = 0x200;
 pub const ACC_ABSTRACT: u32 = 0x400;
-/// dexopt keeps its own marks in class_def.access_flags of an odex; a plain dex must not carry them
+
 pub const CLASS_ISPREVERIFIED: u32 = 1 << 16;
 pub const CLASS_ISOPTIMIZED: u32 = 1 << 17;
 
 pub const DEX_MAGIC: &[u8; 8] = b"dex\n035\0";
 pub const DEY_MAGIC: &[u8; 8] = b"dey\n036\0";
-/// input cap
+
 pub const MAX_FILE: u64 = 32 << 20;
 const HEADER: usize = 0x70;
 
@@ -53,7 +51,7 @@ pub struct ClassDef {
 }
 
 impl DexFile {
-    /// Checks the header and that every id table lies inside the file.
+
     pub fn open(buf: Rc<Vec<u8>>, base: usize, size: usize, name: &str) -> Res<DexFile> {
         let b = match buf.span(base, size) {
             Ok(b) => b,
@@ -74,7 +72,7 @@ impl DexFile {
         if rd4(b, 40)? != 0x1234_5678 {
             bail!("{}: dex endian tag is not little-endian", name);
         }
-        // (count, offset) of an id table: aligned, after the header, inside the file
+
         let table = |what: &str, at: usize, item: usize, max: usize| -> Res<(u32, usize)> {
             let n = rd4(b, at)?;
             let off = us(rd4(b, add(at, 4)?)?);
@@ -116,13 +114,11 @@ impl DexFile {
         })
     }
 
-    /// the bytes of the dex (the range was checked when the file was opened)
     #[inline]
     pub fn bytes(&self) -> &[u8] {
         self.buf.get(self.base..self.base.saturating_add(self.size)).unwrap_or(&[])
     }
 
-    /// the 20 bytes of header.signature
     pub fn sig(&self) -> &[u8] {
         self.bytes().get(12..32).unwrap_or(&[])
     }
@@ -135,12 +131,10 @@ impl DexFile {
         }
     }
 
-    /// offset of item `idx` of a table of `item`-byte entries
     fn item(&self, table: usize, idx: u32, item: usize) -> Res<usize> {
         add(table, mul(us(idx), item)?)
     }
 
-    /// MUTF-8 bytes (without the NUL, which must be inside the file) and the stored UTF-16 length
     pub fn str_ex(&self, idx: u32) -> Res<(&[u8], u32)> {
         if idx >= self.nstr {
             bail!("{}: string index {} out of range", self.name, idx);
@@ -174,7 +168,6 @@ impl DexFile {
         self.str(self.type_str(t)?)
     }
 
-    /// (class type, field type, name string)
     pub fn field(&self, i: u32) -> Res<(u32, u32, u32)> {
         if i >= self.nfield {
             bail!("{}: field index {} out of range", self.name, i);
@@ -184,7 +177,6 @@ impl DexFile {
         Ok((u32::from(rd2(b, p)?), u32::from(rd2(b, add(p, 2)?)?), rd4(b, add(p, 4)?)?))
     }
 
-    /// (class type, proto, name string)
     pub fn method(&self, i: u32) -> Res<(u32, u32, u32)> {
         if i >= self.nmethod {
             bail!("{}: method index {} out of range", self.name, i);
@@ -194,7 +186,6 @@ impl DexFile {
         Ok((u32::from(rd2(b, p)?), u32::from(rd2(b, add(p, 2)?)?), rd4(b, add(p, 4)?)?))
     }
 
-    /// (shorty string, return type, parameters_off)
     pub fn proto(&self, i: u32) -> Res<(u32, u32, u32)> {
         if i >= self.nproto {
             bail!("{}: proto index {} out of range", self.name, i);
@@ -204,7 +195,6 @@ impl DexFile {
         Ok((rd4(b, p)?, rd4(b, add(p, 4)?)?, rd4(b, add(p, 8)?)?))
     }
 
-    /// The u2 items of a type_list as raw bytes (2 per item); empty for offset 0.
     pub fn typelist(&self, off: u32) -> Res<&[u8]> {
         if off == 0 {
             return Ok(&[]);
@@ -239,7 +229,6 @@ impl DexFile {
         })
     }
 
-    /// cursor from `off` to the end of the file
     pub fn cur(&self, off: u32, what: &'static str) -> Res<Cur<'_>> {
         if us(off) < HEADER || us(off) >= self.size {
             bail!("{}: {} offset {} out of bounds", self.name, what, off);
@@ -248,16 +237,15 @@ impl DexFile {
     }
 }
 
-/// items of a raw type list
 pub fn tl_items(raw: &[u8]) -> impl Iterator<Item = u32> + '_ {
     raw.chunks_exact(2).map(|c| match *c {
         [a, b] => u32::from(u16::from_le_bytes([a, b])),
-        _ => 0, // chunks_exact(2) gives two bytes
+        _ => 0,
     })
 }
 
 pub struct OdexDep {
-    /// as stored, e.g. /system/framework/core.odex
+
     pub name: String,
     pub sha1: [u8; 20],
 }
@@ -278,12 +266,11 @@ pub struct Odex {
 }
 
 impl Odex {
-    /// does the adler32 over the dependency and opt data fit
+
     pub fn checksum_ok(&self, file: &[u8]) -> bool {
         file.get(us(self.deps_off)..).is_some_and(|rest| adler32(rest) == self.checksum)
     }
 
-    /// check_sum: also verify the adler32 over deps + opt data
     pub fn parse(b: &[u8], name: &str, check_sum: bool) -> Res<Odex> {
         if b.len() < 40 {
             bail!("{}: odex header truncated", name);

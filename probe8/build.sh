@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# The #8 cluster text test (owner 2026-12-11: one zip on the GitHub issue, this tool only). Private source; the zip holds NEMESIS.data, NEMESIS.sh, p.dex (R8) and
-# no integrity signature (2026-12-24: a build never signs; the release session signs a copy). No stock byte, no test file. Out: dist/cluster-text-test.zip
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; main=/Users/jmk/dev/ioniq5-dev
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}

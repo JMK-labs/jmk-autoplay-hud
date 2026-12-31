@@ -1,27 +1,5 @@
 #!/usr/bin/env python3
-"""HUD porter path, code families (HUD 0.6.2, PROCESS-FLOWS 6t, design Z4): the porter source of a pack for ANOTHER family of stock builds, made from the same porter source as
-the base pack (src/porter/pfix.py's output on the NEEV V039 table result), so both packs carry the same code of ours and the same hooks.
-
-    src/porter/pfix-family.py <family> <variant> <base porter source tree> <family stock tree>
-
-<base porter source tree>: baksmali of the base pack's porter source (pack.py's work-fixed/<pack>/fixed.dex). <family stock tree>: the family's stock code (porter deodex of its
-stock odex); it is turned into the family's porter source in place. Every edit finds its place by what the renamed build keeps (a string constant, a framework call, an
-Android callback name: design Z4 §3), names the lines it expects, and fails (exit 3) when they are not there exactly once. Every line it writes is logged ("pfix-family …").
-
-Families:
-  v040   Iap2ServerApp of the V040 firmware (code 9ce82b1e: ProGuard renamed it, the code is V039's; design Z4 §2 holds the name table)
-         iap2-tbt     c.j() (the ()V method with "com.hkmc.software.connectivity.carplay_wireless" and 0x3e7): the wireless step check 0x3e7 -> 0x0 after c.i() (V039: checkSupportsFeatures)
-         iap2-bridge  the same, and:
-                      z.F (the method with " Route... GetComponet  mName "): CpDeclare.lanes(group) after the last addObject(II[I)V of the group (V039: getComponentInfo)
-                      f.onReceive (the BroadcastReceiver whose outer is Iap2Service): Ev6BtTrigger.handle(outer, intent) at the head (V039: Iap2Service$1)
-                      Iap2Service.aI (the method with "OnSendWifiInformation start"): LeafiaExistingAp.iap2Send(this) at the head (V039: OnSendWifiInformation)
-                      Iap2Service.onCreate: attachIap2 after the super call, Ev6BtTrigger.register after the registerReceiver of its one BroadcastReceiver field;
-                      onDestroy: detach at the head
-                      the accessors our classes call, on the family's names: jmkSerial f(String), jmkConnect B(I), jmkDisconnect C(I), jmkLock ag(), jmkHandle ad(), jmkComponent aE();
-                      each target's body is compared with the base build's member first (the same code up to own names, or exit 3)
-                      our classes (com/ev6, com/jmk, com/leafia) copied from the base porter source; of the members the base Iap2Service declares they may name only those
-                      accessors and isConnected (android.app.Service's own members are kept), and iap2Send's native Iap2WiFiAccessoryConfigInformation must be there (exit 3 otherwise)
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import difflib, os, re, shutil, sys
 
 family, variant, base, root = sys.argv[1:5]
@@ -52,7 +30,6 @@ def write(cls, text):
 
 
 def methods(text):
-    """(head, start, end) of every method"""
     out = []
     for m in re.finditer(r'^\.method [^\n]*$', text, re.M):
         j = text.index('\n.end method', m.end())
@@ -102,13 +79,11 @@ def canon(body):
         if not s or s.startswith('#') or s.startswith(DEBUG):
             continue
         s = LABEL.sub(lambda x: names.setdefault(x.group(0), ':L%d' % len(names)), s)
-        out.append(REG.sub('r', OWN.sub('#', s)))   # registers too: ProGuard's optimiser allocates them again
+        out.append(REG.sub('r', OWN.sub('#', s)))
     return out
 
 
 def same_code(bcls, bhead, fcls, fhead):
-    """the base member and the family member are the same code up to own names and registers (ProGuard renames, the bodies stay): difflib ratio >= 0.95 of the canonical lines
-    (V040: the six accessor targets 0.98-1.00; receiveConnect against C, receiveDisconnect against B 0.81)"""
     def body(cls, head, r):
         t = read(cls, r)
         for h, i, j in methods(t):
@@ -128,7 +103,6 @@ BASE_IIM = 'com/tcc/iap2server/Iap2InitInformationMsg'
 
 
 def v040_wireless_step():
-    # the class with the carplay_wireless feature check (V039 Iap2InitInformationMsg = V040 c)
     cls = 'com/tcc/iap2server/c'
     def fix(m):
         k = re.findall(r'(    invoke-virtual \{p0\}, Lcom/tcc/iap2server/c;->(\w+)\(\)I\n\n    move-result (v\d+)\n\n    const/16 (v\d+), )0x3e7\n', m)
@@ -155,7 +129,6 @@ def v040_lanes():
 
 
 def v040_receiver():
-    # the BroadcastReceiver whose synthetic outer field is the Iap2Service (V039 Iap2Service$1)
     hits = []
     for f in os.listdir(os.path.join(root, 'com/tcc/iap2server')):
         t = open(os.path.join(root, 'com/tcc/iap2server', f), encoding='utf-8').read()
@@ -165,7 +138,6 @@ def v040_receiver():
     if len(hits) != 1:
         die('%d BroadcastReceivers have an Iap2Service outer, not one' % len(hits))
     cls, outer = 'com/tcc/iap2server/' + hits[0][0], hits[0][1]
-    # the base body carries our hook and V039's access$ calls, so the strings are compared: the same intent actions and extras, nothing else
     def strings(c, r):
         t = read(c, r)
         for h, i, j in methods(t):
@@ -183,7 +155,6 @@ def v040_receiver():
 
 def v040_service():
     t = read(S)
-    # the one BroadcastReceiver field (V039 mIap2ServiceReceiver)
     rf = re.findall(r'^\.field private (\w+):Landroid/content/BroadcastReceiver;$', t, re.M)
     if len(rf) != 1:
         die('Iap2Service has %d BroadcastReceiver fields, not one' % len(rf))
@@ -200,7 +171,7 @@ def v040_service():
                              r'    (new-instance|const/4|const/16|const-string|sget-object) (v\d+),' % rf, m, re.M))
         if len(k) != 1:
             die('onCreate: the registerReceiver of %s followed by an instruction that writes a register is there %d times, not once' % (rf, len(k)))
-        r = k[0].group(3)   # the next instruction writes it: free here
+        r = k[0].group(3)
         at = k[0].start(2) - 4
         blk = ('    :try_start_jmk1\n    iget-object %s, p0, Lcom/tcc/iap2server/Iap2Service;->%s:Landroid/content/BroadcastReceiver;\n\n'
                '    invoke-static {p0, %s}, Lcom/ev6/cpwl/Ev6BtTrigger;->register(Lcom/tcc/iap2server/Iap2Service;Landroid/content/BroadcastReceiver;)V\n    :try_end_jmk1\n'
@@ -209,7 +180,6 @@ def v040_service():
     edit_method(S, lambda h, b: h == '.method public onCreate()V', 'attachIap2 after the super call, Ev6BtTrigger.register(this, %s) after its registerReceiver' % rf, create)
     edit_method(S, lambda h, b: h == '.method public onDestroy()V', 'LeafiaExistingAp.detach(this) at the head',
                 lambda m: after_registers(m, '    invoke-static {p0}, Lcom/leafia/kr/usbexisting/LeafiaExistingAp;->detach(Ljava/lang/Object;)V'))
-    # the accessors, on the family's names (Z4 §2), each target compared with the base member first
     acc = [('.method public static jmkSerial(%sLjava/lang/String;)V' % SD, '.method private setDeviceSerial(Ljava/lang/String;)V', '.method private f(Ljava/lang/String;)V',
             '    .registers 2\n\n    invoke-direct {p0, p1}, %s->f(Ljava/lang/String;)V\n\n    return-void' % SD),
            ('.method public static jmkConnect(%sI)V' % SD, '.method private receiveConnect(I)V', '.method private B(I)V', '    .registers 2\n\n    invoke-direct {p0, p1}, %s->B(I)V\n\n    return-void' % SD),
@@ -237,7 +207,6 @@ ALLOWED = {'jmkSerial', 'jmkConnect', 'jmkDisconnect', 'jmkLock', 'jmkHandle', '
 
 def v040_ours():
     n = 0
-    # the members the base Iap2Service declares itself (ProGuard may rename them); the rest our classes call through it are android.app.Service's (registerReceiver …): kept
     own = set(re.findall(r'^\.(?:method|field) [^\n]*?([A-Za-z0-9_$<>]+)[(:]', read(S, base), re.M))
     for top in ('com/ev6', 'com/jmk', 'com/leafia'):
         src = os.path.join(base, top)

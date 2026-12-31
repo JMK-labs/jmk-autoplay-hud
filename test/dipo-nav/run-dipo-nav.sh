@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# jmk-autoplay-hud h41: standalone pure-JVM test runner for DiPO CarPlay nav pure modules
-# (CpTurn and CpJunction). Zero Android stubs required: verifies Java 7 / KitKat API 19 purity.
-#   bash apps/jmk-autoplay-hud/test/dipo-nav/run-dipo-nav.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 P="$(cd "$here/../.." && pwd)"

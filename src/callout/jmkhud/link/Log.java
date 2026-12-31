@@ -1,6 +1,6 @@
 package jmkhud.link;
 
-/** JMK's own (AGPL-3.0 compatible). One log line per call; the caller decides the file or the logcat tag. */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
 public interface Log {
     void line(String s);
 }

@@ -1,18 +1,8 @@
 #!/usr/bin/env python3
-"""The patch set of this HUD must be carried by the AutoPlay the package asks for (jmk-autoplay-hud, AGPL-3.0).
-
-    python3 lp/set_gate.py --hud-zip <the built HUD zip> --ap-zip <the AutoPlay zip that is signed with it>
-
-Both zips are named by the caller: no default path, no guess (a missing argument fails). Only shipped bytes are read:
-  - the HUD zip: tools/p/set (the set id), NEMESIS.data (the floor in depends="jmk-autoplay@>=<floor>,...", the package-version);
-  - the AutoPlay zip: NEMESIS.data (id=jmk-autoplay and package-version == the floor of the HUD zip), bin/hud-sets.txt (plain text, one id a line, newest first) must list the id;
-  - the frozen copy of the set's table (<tree>/pri+vate/hud-sets/<id>.txt, a set that went out is never edited) must exist; JMK_MAIN_TREE names that tree (default: this repo when it has the folder, else the main working tree).
-With --release (release.sh) the floor and the HUD's own version must be plain three-number versions (a lowered floor of a test build cannot leave under a release name). On success the line says the AutoPlay zip's sha256:
-the release record keeps it. Exit 1 on the first condition that does not hold.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import hashlib, os, re, sys, zipfile
 
-PRIV = 'pri' + 'vate'   # the folder of the frozen tables (its name is not written out in the public tree)
+PRIV = 'pri' + 'vate'
 here = os.path.dirname(os.path.abspath(__file__))
 repo = os.path.abspath(os.path.join(here, '..', '..', '..'))
 main = os.environ.get('JMK_MAIN_TREE') or (repo if os.path.isdir(os.path.join(repo, PRIV)) else '/Users/jmk/dev/ioniq5-dev')

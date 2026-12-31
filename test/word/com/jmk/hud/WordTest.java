@@ -2,7 +2,7 @@ package com.jmk.hud;
 
 import java.util.HashMap;
 
-/** jmk-autoplay-hud 0.3.9: the maneuver word and the description counter (Word) on the Mac JVM; test/check-scripts.sh runs it. */
+
 public final class WordTest {
     static int ok, bad;
     static final HashMap<String, String> P = new HashMap<String, String>();
@@ -14,13 +14,13 @@ public final class WordTest {
         if (same) ok++; else { bad++; System.out.println("FAIL " + what + ": want " + want + " got " + got); }
     }
 
-    /** slots w and x with arbitrary values: the angle, the tables (type:code, ...), the longest line; four words */
+
     static final int ANGLE = 55, MAXC = 30;
     static final String WS = "1;55;9:0,8:1,31:2,32:3,5:4,6:5;7:0,6:1;30";
     static final String W0 = "가나", W1 = "다라", W2 = "마바", W3 = "사아";
     static final String XS = "1;" + hex(W0) + ";" + hex(W1) + ";" + hex(W2) + ";" + hex(W3);
 
-    /** UTF-16 hexadecimal, as the slot x carries a word */
+
     static String hex(String t) {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < t.length(); i++) {
@@ -49,7 +49,7 @@ public final class WordTest {
     static void tick() { Trig.clock += 4000L; }
 
     public static void main(String[] a) {
-        // ---- the tables: arbitrary values (the real ones are the local service's); every rule is checked against what the slots say
+
         Vals.set(null, null, null, null, WS, XS);
         final Vals.W WV = Vals.w();
         eq("the slots w and x are read", true, WV != null && WV.words.length == 4);
@@ -84,7 +84,7 @@ public final class WordTest {
         eq("join: exactly the slot's longest line fits", W0 + " " + fit, Word.join(WV, W0, fit.toString()));
         eq("join: one more does not fit: the name as it came", over.toString(), Word.join(WV, W0, over.toString()));
         eq("no slots: no table, no word", null, Word.cpWord(null, 9, 0, 0, false));
-        // slots that are not usable: the word feature is off
+
         String[] badW = { null, "", "2;55;9:0;7:0;30", "1;55;9:0;7:0", "1;55;9:0;7:0;30;1", "1;x;9:0;7:0;30", "1;55;9:7;7:0;30", "1;55;9:0;7:2;30", "1;55;;7:0;30", "1;55;9:0;7:0;0", "1;-5;9:0;7:0;30", "1;55;9-0;7:0;30" };
         boolean allOff = true;
         for (int i = 0; i < badW.length; i++) { Vals.set(null, null, null, null, badW[i], XS); if (Vals.w() != null) { allOff = false; System.out.println("not off: " + badW[i]); } }
@@ -95,7 +95,7 @@ public final class WordTest {
         eq("a slot x that is empty, of another format, short, not hexadecimal, of an odd length or with an empty word: not there", true, allOff);
         Vals.set(null, null, null, null, WS, XS);
 
-        // ---- the CarPlay hook
+
         setup();
         facts = new int[] { 9, 0, 0, -45, 1, 1, 260 };
         eq("switch off: the name as it came", "북대구IC, 침산교", cp("북대구IC, 침산교"));
@@ -128,7 +128,7 @@ public final class WordTest {
         P.put(Word.PROP_ON, "abc");
         tick();
         eq("a wrong switch value is off", "X", cp("X"));
-        // ---- the Android Auto hook
+
         setup();
         eq("aa, switch off", "침산교", Word.aa(7, 1, "침산교"));
         P.put(Word.PROP_ON, "1");
@@ -137,7 +137,7 @@ public final class WordTest {
         eq("aa, switch on: the turn event, right", W3 + " 침산교", Word.aa(6, 2, "침산교"));
         eq("aa, switch on: an event the table does not name has no word", "침산교", Word.aa(3, 2, "침산교"));
         eq("aa, a null name", W2, Word.aa(6, 1, null));
-        // ---- the log lines (words and numbers only, a line once per change)
+
         String log = Word.sink.toString();
         eq("log: the switch line once", 1, count(log, "Word: switch on"));
         eq("log: proj=aa lines carry no road text", false, log.contains("침산교"));
@@ -147,14 +147,14 @@ public final class WordTest {
         facts = new int[] { 9, 0, 0, -45, 1, 1, 100 };
         cp("A"); cp("B"); cp("C");
         eq("log: the same facts log one line", 1, count(Word.sink.toString(), "Word: proj=cp type=9 angle=-45 word=dir-left"));
-        // ---- the description counter
+
         eq("desc: 지하차도", "underpass", Word.descKind("좌측 지하차도 진입"));
         eq("desc: 고가", "overpass", Word.descKind("고가도로 진입 후 직진"));
         eq("desc: 터널", "tunnel", Word.descKind("터널 진입"));
         eq("desc: other text", "none", Word.descKind("300m 앞 직진"));
         eq("desc: empty", "none", Word.descKind(""));
         eq("desc: no text", null, Word.descKind(null));
-        setup();   // switch OFF: the counter still counts
+        setup();
         facts = new int[] { 49, 0, 0, -43, 1, 1, 200 };
         Word.desc(null, "지하차도 진입");
         cp("X");
@@ -175,7 +175,7 @@ public final class WordTest {
         cp("X");
         eq("count: angle unknown -> angle=none", 1, count(Word.sink.toString(), "EVT cp-desc kind=none road=none app=unknown type=1 angle=none seq="));
         eq("switch off: the name is still as it came", "X", cp("X"));
-        // 0.3.10: the class of the road name as well (the road name is the cp parameter `name`); a message with no description but a keyword in the road name still counts
+
         setup();
         facts = new int[] { 3, 0, 0, 0, 0, 1, 300 };
         Word.desc(null, "300m 앞 직진");
@@ -189,7 +189,7 @@ public final class WordTest {
         cp("대구오페라하우스");
         eq("cp-desc: no description, an ordinary road: nothing", 2, count(Word.sink.toString(), "EVT cp-desc"));
         eq("the road name text is not in the log", false, Word.sink.toString().contains("침산"));
-        // ---- 0.3.11: the facility rule (Facility.icon, ported from HMG_Phone_Projection_TBT FacilityGlyphs.road) and the entry word
+        /* AGPL-3.0; includes attribution to HMG_Phone_Projection_TBT / Leafia (see LICENSE and NOTICE.md). */
         int[] fi = new int[2];
         eq("fac: underpass entry, straight, no angle -> 91 (left variant)", 91, Facility.icon(3, 0, 0, "지하차도 진입", "X", fi));
         eq("  info: underpass, entry", "1/1", fi[0] + "/" + fi[1]);
@@ -220,12 +220,12 @@ public final class WordTest {
         eq("fac: a named tunnel with 3 -> none (the picture stays as it is)", 0, Facility.icon(3, 0, 0, "터널 지하차도", null, fi));
         eq("fac: no text at all -> none", 0, Facility.icon(3, 0, 0, null, null, fi));
         eq("  info is reset when there is no facility", "0/0", fi[0] + "/" + fi[1]);
-        // 0.7.1: the toll booth 178 (default on, hud_toll=0 off) and the rest area 183 (opt-in, hud_rarea=1)
+
         eq("fac 0.7.1: toll, straight -> 178", 178, Facility.icon(3, 0, 0, "서울요금소", null, fi, true, false));
         eq("  info 3/0", "3/0", fi[0] + "/" + fi[1]);
         eq("fac 0.7.1: toll in the road name, keep right 14 -> 178", 178, Facility.icon(14, 0, 0, null, "남대전톨게이트", fi, true, false));
         eq("fac 0.7.1: TG -> 178 (184 has no known artwork)", 178, Facility.icon(13, 0, 0, "판교 TG", null, fi, true, false));
-        // external audit 12-17: TG as a word of the text with its spaces (before: the spaces went first, "TG방면" / "TG진입" missed)
+
         eq("fac audit: 동서울 TG 방면 -> 178", 178, Facility.icon(3, 0, 0, "동서울 TG 방면", null, fi, true, false));
         eq("fac audit: TG 진입 -> 178", 178, Facility.icon(14, 0, 0, "TG 진입", null, fi, true, false));
         eq("fac audit: 판교 TG (keep left 13) -> 178", 178, Facility.icon(13, 0, 0, "판교 TG", null, fi, true, false));
@@ -252,7 +252,7 @@ public final class WordTest {
         eq("fac 0.7.1: rest area + toll words -> none", 0, Facility.icon(3, 0, 0, "휴게소 요금소", null, fi, true, true));
         eq("fac 0.7.1: rest area + overpass words, opt-in off -> none (as 0.7.0)", 0, Facility.icon(3, 0, 0, "휴게소 고가차도 진입", null, fi, true, false));
         eq("fac 0.7.1: a roundabout junction toll -> none", 0, Facility.icon(3, 1, 0, "서울요금소", null, fi, true, true));
-        // the entry word and the picture through Word.cp (0.3.11: both under the one word switch, no switch of its own)
+
         setup();
         P.put(Word.PROP_ON, "1");
         facts = new int[] { 3, 0, 0, 0, 0, 1, 300 };
@@ -307,7 +307,7 @@ public final class WordTest {
         facts = null;
         cp("Z");
         eq("facts lost: the picture of the last message is dropped", 0, Word.facilityIcon());
-        setup();   // the word switch is off: neither the word nor the picture, the name stays
+        setup();
         facts = new int[] { 3, 0, 0, 0, 0, 1, 300 };
         Word.desc(null, "지하차도 진입");
         eq("switch off: the name is as it came", "Q", cp("Q"));
@@ -326,7 +326,7 @@ public final class WordTest {
         Word.desc(null, "직진");
         eq("A2: the words only in the road name (no description) -> the entry word", "침산지하차도 진입", cp("침산지하차도"));
         eq("  and the picture 91", 91, Word.facilityIcon());
-        // 0.7.1: the switches through Word.cp (the props the settings service sets from hud_toll / hud_rarea)
+
         setup();
         P.put(Word.PROP_ON, "1");
         facts = new int[] { 3, 0, 0, 0, 0, 1, 300 };
@@ -350,7 +350,7 @@ public final class WordTest {
         cp("경부고속도로");
         eq("0.7.1 Word.cp: the word switch off -> no picture at all", 0, Word.facilityIcon());
         eq("0.7.1 prop name lengths <= 31", true, Word.PROP_TOLL_OFF.length() <= 31 && Word.PROP_RAREA_ON.length() <= 31);
-        // 0.7.1 shorten (opt-in hud_short): only what stops the name from fitting, never a cut word
+
         eq("short: fits -> as it came", "서울 방면", Word.shorten("서울 방면", 39));
         eq("short: the last 방면 goes first", "서울, 수원, 평택, 천안", Word.shorten("서울, 수원, 평택, 천안 방면", 14));
         eq("short: then the spaces around , · /", "서울,수원,평택,천안", Word.shorten("서울, 수원, 평택, 천안 방면", 11));
@@ -359,12 +359,12 @@ public final class WordTest {
         eq("short: the first place alone too long -> as it came", "아주아주긴지명하나, 둘", Word.shorten("아주아주긴지명하나, 둘", 5));
         eq("short: no separator and too long -> as it came", "아주아주긴지명하나방면아님", Word.shorten("아주아주긴지명하나방면아님", 5));
         eq("short: null", null, Word.shorten(null, 5));
-        // review 12-16: · and / inside a word, a comma inside brackets, the facility rule on the raw name
+
         eq("short: 5·16도로 stays one word", "제주시 연동,노형동,아라동,오라동", Word.shorten("제주시 연동, 노형동, 아라동, 오라동, 한라산 성판악 입구 5·16도로 서귀포 방향", 39));
         eq("short: a comma inside ( ) is not a separator", "서울,수원,평택,천안,대전,대구,부산,울산", Word.shorten("서울, 수원, 평택, 천안, 대전, 대구, 부산, 울산, 광주(북구청앞사거리, 남구청앞교차로) 방면", 39));
         eq("short: an open bracket -> as it came", "서울(강남, 서초, 송파, 강동, 강서, 양천, 구로, 금천 방면", Word.shorten("서울(강남, 서초, 송파, 강동, 강서, 양천, 구로, 금천 방면", 20));
         eq("short: A/B without spaces is one word", "A/B대로,C", Word.shorten("A/B대로, C, DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD", 12));
-        String longName = "서울, 수원, 평택, 천안, 대전, 대구, 부산, 울산, 광주, 포항 방면";   // 41 characters
+        String longName = "서울, 수원, 평택, 천안, 대전, 대구, 부산, 울산, 광주, 포항 방면";
         eq("short: the test name is longer than one HUD line", true, longName.length() > Out.HUD_CHARS);
         setup();
         facts = new int[] { 3, 0, 0, 0, 0, 1, 300 };
@@ -375,7 +375,7 @@ public final class WordTest {
         eq("  one Word: short line with lengths only, no text", true, Word.sink.toString().contains("Word: short proj=cp len=41->38") && !Word.sink.toString().contains("서울"));
         eq("  the HUD frame gets the same text for the same name", got, Out.hudText(longName));
         eq("short through Word.aa: switch on", "서울, 수원, 평택, 천안, 대전, 대구, 부산, 울산, 광주, 포항", Word.aa(0, 0, longName));
-        // review 12-16: the facility rule reads the raw name (a cancel word in a dropped place still cancels)
+
         setup();
         P.put(Word.PROP_ON, "1");
         facts = new int[] { 3, 0, 0, 0, 0, 1, 300 };
@@ -389,7 +389,7 @@ public final class WordTest {
         eq("short on: the cancel word in a dropped place still cancels", 0, Word.facilityIcon());
         eq("short on: the shown name is shortened", true, shown.length() <= Out.HUD_CHARS && !shown.contains("금지"));
         eq("0.7.1 short prop name <= 31", true, Word.PROP_SHORT_ON.length() <= 31);
-        // ---- 0.7.1 hud_aafac: the facility pictures on Android Auto (opt-in). Event / side -> the iAP2 type Facility reads
+
         int[][] types = { { 4, 1, 1 }, { 4, 2, 2 }, { 4, 3, -1 }, { 3, 1, 49 }, { 3, 2, 50 }, { 5, 1, 47 }, { 5, 2, 48 }, { 14, 1, 13 }, { 14, 2, 14 }, { 14, 3, 3 }, { 14, 0, 3 },
                 { 9, 1, 13 }, { 9, 2, 14 }, { 9, 3, -1 }, { 7, 0, 9 }, { 8, 1, 22 }, { 8, 2, 23 }, { 8, 3, 8 }, { 6, 1, 4 }, { 2, 0, 5 },
                 { 0, 0, -1 }, { 1, 0, -1 }, { 10, 2, -1 }, { 11, 2, -1 }, { 12, 2, -1 }, { 13, 2, -1 }, { 16, 0, -1 }, { 19, 1, -1 } };
@@ -431,7 +431,7 @@ public final class WordTest {
         P.put(Word.PROP_RAREA_ON, "1");
         eq("aafac on, hud_rarea=1: OFF_RAMP right at a rest area -> 183", 183, Word.aaFacilityIcon(8, 2));
         eq("aafac on: a forbidding word cancels", 0, Word.aaFacilityIcon(4, 2) + facAfter(4, 2, "남산1호지하차도 진입금지"));
-        // the raw name, not the shortened one (d5612e2a): the cancel word in a dropped place still cancels
+
         P.put(Word.PROP_SHORT_ON, "1");
         String shownAa = Word.aa(4, 2, cancelLater);
         eq("aafac + short on: the shown name is shortened", true, shownAa.length() <= Out.HUD_CHARS && !shownAa.contains("금지"));
@@ -439,10 +439,10 @@ public final class WordTest {
         String keepLater = "침산지하차도 진입, 북대구IC, 칠곡, 동대구, 서대구, 수성, 범어, 만촌, 황금동";
         Word.aa(4, 2, keepLater);
         eq("aafac + short on: the raw name's entry -> 90", 90, Word.aaFacilityIcon(4, 2));
-        // ---- 1.0.4 (Issue #83, 20261229-121849): named underpass/overpass on keep/fork (type 13/14: AA FORK 9 & STRAIGHT 14 w/ side, CP keep 13/14)
+
         P.remove(Word.PROP_SHORT_ON);
         tick();
-        String igpeRoad = "광안지하도로";   // 6-char "...지하도로" reproducing IGPE V039 Naver Map ev=9 side=1
+        String igpeRoad = "광안지하도로";
         eq("1.0.4 #83 repro: AA FORK left (ev=9 side=1) named 지하도로 -> word 좌측 광안지하도로 진입", "좌측 " + igpeRoad + " 진입", Word.aa(9, 1, igpeRoad));
         eq("1.0.4 #83 repro: AA FORK left (ev=9 side=1) named 지하도로 -> far 91 (was 71)", 91, Word.aaFacilityIcon(9, 1));
         eq("1.0.4 #83 repro: near icon follows far 91 -> 46", 46, Turns.nearFacility(91));
@@ -458,14 +458,14 @@ public final class WordTest {
                 Facility.icon(13, 0, 0, "", "침산지하차도", fi) + "/" + Facility.icon(14, 0, 0, "", "침산지하차도", fi)
                 + "/" + Facility.icon(13, 0, 0, "", "아현고가차도", fi) + "/" + Facility.icon(14, 0, 0, "", "아현고가도로", fi));
         eq("0.7.1 aafac prop name <= 31", true, Word.PROP_AAFAC_ON.length() <= 31);
-        // ---- 1.0.4 (154847 #2 + 160234): Word.join deduplication + 0-diff picture proof (CP & AA)
+
         final String K0 = "좌측 방향", K1 = "우측 방향", K2 = "좌회전", K3 = "우회전";
         final String KXS = "1;" + hex(K0) + ";" + hex(K1) + ";" + hex(K2) + ";" + hex(K3);
         Vals.set(null, null, null, null, WS, KXS);
         final Vals.W KW = Vals.w();
-        // 1. Direction dedup matrix across all 4 Korean words
+
         String[][] dupCases = {
-            // { word, name, want }
+
             { K3, "우회전", "우회전" },
             { K3, "우회전 후 강남대로", "우회전 후 강남대로" },
             { K3, "강남 방면 우회전", "강남 방면 우회전" },
@@ -487,17 +487,17 @@ public final class WordTest {
             { K0, "좌회전", "좌회전" },
             { K0, "좌측방향", "좌측방향" },
             { K0, "시청 방면 왼쪽", "시청 방면 왼쪽" },
-            // Word-boundary protection: place names containing 좌측/우측 as substring must NOT be deduped!
+
             { K3, "우측교", K3 + " 우측교" },
             { K1, "신우측로", "우측 신우측로 방향" },
             { K2, "좌측동", K2 + " 좌측동" },
             { K0, "신좌측길", "좌측 신좌측길 방향" },
-            // Opposite-side direction: NEVER guess or suppress immediate turn word!
+
             { K3, "좌회전 후 강남", K3 + " 좌회전 후 강남" },
             { K2, "우회전 후 시청", K2 + " 우회전 후 시청" },
             { K3, "좌회전 후 우회전", K3 + " 좌회전 후 우회전" },
             { K2, "우회전 후 좌회전", K2 + " 우회전 후 좌회전" },
-            // Facility entry dedup (underpass & overpass)
+
             { Word.UNDER_ENTRY, "지하차도 진입", "지하차도 진입" },
             { Word.UNDER_ENTRY, "지하차도진입", "지하차도진입" },
             { Word.UNDER_ENTRY, "남산1호지하차도 진입", "남산1호지하차도 진입" },
@@ -507,7 +507,7 @@ public final class WordTest {
             { Word.OVER_ENTRY, "아현고가차도 진입", "아현고가차도 진입" },
             { Word.OVER_ENTRY, "아현고가차도", Word.OVER_ENTRY + " 아현고가차도" },
             { Word.OVER_ENTRY, "아현고가차도 진입로", Word.OVER_ENTRY + " 아현고가차도 진입로" },
-            // Ordinary road names (231735: direction words -> "<side> <name> 방향", turn words unchanged)
+
             { K0, "북대구IC", "좌측 북대구IC 방향" },
             { K1, "북대구IC", "우측 북대구IC 방향" },
             { K2, "북대구IC", K2 + " 북대구IC" },
@@ -516,13 +516,13 @@ public final class WordTest {
         for (int i = 0; i < dupCases.length; i++) {
             eq("154847 join[" + i + "]: " + dupCases[i][0] + " + " + dupCases[i][1], dupCases[i][2], Word.join(KW, dupCases[i][0], dupCases[i][1]));
         }
-        // 2. CP & AA hooks: dup=yes logged, NO road text logged, word= and fac= unchanged!
+
         setup();
         Vals.set(null, null, null, null, WS, KXS);
         P.put(Word.PROP_ON, "1");
         P.put(Word.PROP_AAFAC_ON, "1");
         tick();
-        facts = new int[] { 6, 0, 0, 90, 1, 1, 200 };   // CP right turn -> 우회전
+        facts = new int[] { 6, 0, 0, 90, 1, 1, 200 };
         eq("154847 cp dup: 우회전 + 강남 우회전 -> 강남 우회전", "강남 우회전", cp("강남 우회전"));
         eq("154847 cp dup log has dup=yes and word=turn-right, no road text", true,
                 Word.sink.toString().contains("Word: proj=cp type=6 angle=90 word=turn-right dup=yes") && !Word.sink.toString().contains("강남"));
@@ -530,9 +530,9 @@ public final class WordTest {
         eq("154847 aa dup log has dup=yes and word=turn-right, no road text", true,
                 Word.sink.toString().contains("Word: proj=aa event=6 side=2 word=turn-right dup=yes") && !Word.sink.toString().contains("강남"));
 
-        // 3. 160234 #3: 0-diff picture proof across full (maneuver type x angle x road name) matrix for BOTH CP & AA!
-        //    Verify facilityIcon, aaFacilityIcon, TurnsOut.cpFar, TurnsOut.aaFar produce ZERO differences vs raw Facility/Turns baseline,
-        //    while ONLY display string differs on duplicate names!
+
+
+
         int[] cpTypes = { 1, 2, 3, 5, 6, 8, 9, 13, 14, 31, 32, 49, 50 };
         int[] cpAngles = { -90, -30, 0, 30, 90 };
         String[] matrixNames = {
@@ -606,7 +606,7 @@ public final class WordTest {
         eq("160234 AA matrix (" + aaChecked + " cases): 0 picture diffs (aaFacilityIcon & TurnsOut.aaFar), >0 text dedup diffs (" + aaTextDiff + ")",
                 true, aaPicDiff == 0 && aaTextDiff > 0);
 
-        // ---- 171315 #2: starts-with same side (even with opposite side later) & Korean verb/particle suffixes vs compound place names
+
         eq("171315 #2: 우회전 + 우회전 후 좌회전 -> dedup", "우회전 후 좌회전", Word.join(KW, "우회전", "우회전 후 좌회전"));
         eq("171315 #2: 좌회전 + 좌회전 후 우회전 -> dedup", "좌회전 후 우회전", Word.join(KW, "좌회전", "좌회전 후 우회전"));
         eq("171315 #2: 우회전 + 좌회전 후 우회전 -> keep (starts with opposite)", "우회전 좌회전 후 우회전", Word.join(KW, "우회전", "좌회전 후 우회전"));
@@ -619,9 +619,9 @@ public final class WordTest {
         eq("171315 #2: 고가차도 진입 + 고가차도로 진입 -> dedup", "고가차도로 진입", Word.join(KW, Word.OVER_ENTRY, "고가차도로 진입"));
         eq("171315 #2: 고가차도 진입 + 서부고가차도로 진입하세요 -> dedup", "서부고가차도로 진입하세요", Word.join(KW, Word.OVER_ENTRY, "서부고가차도로 진입하세요"));
 
-        // ---- 171315 #1 (173535: event 7/side 2 carries "우회전" in WS): AA turn-identity sequence (TurnWait + Out.otherName use pre-dedup identity so dedup never collapses distinct turns)
-        // Repro 1: 7/2 "강남대로" 400m -> 7/2 "우회전 강남대로" (turn msg still holds stale 400m) -> dist msg 1500m -> dist msg 1490m
-        // Emitted distances MUST be 400, 1500, 1490 (identical to old code), NOT 400, 400, 1490! (Fails on 231624548 Out.java!)
+
+
+
         setup();
         Vals.set(null, null, null, null, WS, "1;" + hex("좌회전") + ";" + hex("우회전") + ";" + hex("유턴") + ";" + hex("직진"));
         P.put(Word.PROP_ON, "1");
@@ -635,25 +635,25 @@ public final class WordTest {
         eq("171315 #1 seq1 step1 keep=true", true, Out.aaKeep(mgr));
         eq("171315 #1 seq1 step1 go=true", true, Out.aaGo(false));
         Out.aaNameSend(null);
-        // Turn 2 arrives with name "우회전 강남대로" (deduped display == "우회전 강남대로", pre-dedup id == "우회전 우회전 강남대로" != "우회전 강남대로")
-        // Still holding stale 400m from turn 1 -> TurnWait MUST see it as a DIFFERENT turn (own=false, WAIT!) so stale 400m is NOT emitted for turn 2!
+
+
         String s2 = Word.aa(7, 2, "우회전 강남대로");
         eq("171315 #1 seq1 s2 display deduped", "우회전 강남대로", s2);
         Out.aaName(s2);
         eq("171315 #1 seq1 s2 turnMsg w/ stale 400m -> own=false (WAIT, not merged with turn 1!)", false, Out.aaOwn(7, 2, 400));
         eq("171315 #1 seq1 s2 keep=false (held until own distance)", false, Out.aaKeep(mgr));
         eq("171315 #1 seq1 s2 go=false", false, Out.aaGo(false));
-        // Distance message 1500m arrives for turn 2 -> own=true, otherName=true -> rule C accepts 1500m immediately (not rejected against 400m!)
+
         eq("171315 #1 seq1 s3 dist 1500m -> own=true", true, Out.aaOwn(7, 2, 1500));
         eq("171315 #1 seq1 s3 ruleC accepts 1500m", true, Out.decide(7 * 16 + 2, 1500, 2000L, 40));
         eq("171315 #1 seq1 s3 keep=true", true, Out.aaKeep(mgr));
         eq("171315 #1 seq1 s3 go=true", true, Out.aaGo(false));
         Out.aaNameSend(null);
-        // Next distance 1490m arrives -> accepted
+
         eq("171315 #1 seq1 s4 dist 1490m -> own=true", true, Out.aaOwn(7, 2, 1490));
         eq("171315 #1 seq1 s4 ruleC accepts 1490m", true, Out.decide(7 * 16 + 2, 1490, 3000L, 40));
 
-        // Repro 2: 7/2 "" 400m -> 7/2 "우회전" (stale 400m) -> 1500m -> 1490m
+
         Out.reset();
         String e1 = Word.aa(7, 2, "");
         eq("171315 #1 seq2 s1 word attached", "우회전", e1);
@@ -677,14 +677,14 @@ public final class WordTest {
         eq("171315 #1 seq2 s4 dist 1490m -> own=true", true, Out.aaOwn(7, 2, 1490));
         eq("171315 #1 seq2 s4 ruleC accepts 1490m", true, Out.decide(7 * 16 + 2, 1490, 3000L, 40));
 
-        // ---- 1.0.4 (owner 2026-12-29, 225220): facility entry wording order & true-direction prefix (overpass/underpass x CP/AA x left/right/unknown + edge cases)
+
         {
             setup();
             P.put(Word.PROP_ON, "1");
             P.put(Word.PROP_AAFAC_ON, "1");
             tick();
 
-            // 1) All 5 table rows x overpass/underpass x left/right/unknown (CarPlay)
+
             String[][] kinds = {
                 { "고가차도", "고가도로", "고가차도 진입", "아현고가차도", "아현고가도로", "아현고가차도 진입", "좌측 아현고가차도 진입", "우측 아현고가차도 진입", "고가차도 진입로", "아현고가차도, 북대구IC" },
                 { "지하차도", "지하도로", "지하차도 진입", "침산지하차도", "침산지하도로", "침산지하차도 진입", "좌측 침산지하차도 진입", "우측 침산지하차도 진입", "지하차도 진입로", "침산지하차도, 북대구IC" }
@@ -702,7 +702,7 @@ public final class WordTest {
                 int expectLeftPic = ki == 0 ? 88 : 91;
                 int expectRightPic = ki == 0 ? 87 : 90;
 
-                // CarPlay left (type=13, keep left)
+
                 facts = new int[] { 13, 0, 0, 0, 0, 1, 300 };
                 Word.desc(null, entry); eq("225220 CP " + tag + " L named1", "좌측 " + named1 + " 진입", cp(named1)); eq("  pic", expectLeftPic, Word.facilityIcon());
                 Word.desc(null, entry); eq("225220 CP " + tag + " L named2", "좌측 " + named2 + " 진입", cp(named2));
@@ -714,11 +714,11 @@ public final class WordTest {
                 Word.desc(null, entry); eq("225220 CP " + tag + " L jinipro", "좌측 " + jinipro, cp(jinipro));
                 Word.desc(null, entry); eq("225220 CP " + tag + " L comma", "좌측 " + comma, cp(comma));
 
-                // CarPlay left by negative angle (type=3, angle=-25, known=1)
+
                 facts = new int[] { 3, 0, 0, -25, 1, 1, 300 };
                 Word.desc(null, entry); eq("225220 CP " + tag + " neg-angle", "좌측 " + named1 + " 진입", cp(named1));
 
-                // CarPlay right (type=14, keep right)
+
                 facts = new int[] { 14, 0, 0, 0, 0, 1, 300 };
                 Word.desc(null, entry); eq("225220 CP " + tag + " R named1", "우측 " + named1 + " 진입", cp(named1)); eq("  pic", expectRightPic, Word.facilityIcon());
                 Word.desc(null, entry); eq("225220 CP " + tag + " R withEntry", "우측 " + withEntry, cp(withEntry));
@@ -727,7 +727,7 @@ public final class WordTest {
                 Word.desc(null, entry); eq("225220 CP " + tag + " R alreadyRight", withRight, cp(withRight));
                 Word.desc(null, entry); eq("225220 CP " + tag + " R oppLeft", withLeft, cp(withLeft));
 
-                // CarPlay unknown direction (type=3 straight, angle unknown) -> picture is 88/91 but NO "좌측"!
+
                 facts = new int[] { 3, 0, 0, 0, 0, 1, 300 };
                 Word.desc(null, entry); eq("225220 CP " + tag + " U named1 (pic 88/91, NO 좌측)", named1 + " 진입", cp(named1)); eq("  pic", expectLeftPic, Word.facilityIcon());
                 Word.desc(null, entry); eq("225220 CP " + tag + " U withEntry", withEntry, cp(withEntry));
@@ -737,7 +737,7 @@ public final class WordTest {
                 Word.desc(null, entry); eq("225220 CP " + tag + " U jinipro", jinipro, cp(jinipro));
                 Word.desc(null, entry); eq("225220 CP " + tag + " U comma", comma, cp(comma));
 
-                // Android Auto left (ev=9 side=1), right (ev=9 side=2), unknown (ev=14 side=0 straight)
+
                 eq("225220 AA " + tag + " L named1", "좌측 " + named1 + " 진입", Word.aa(9, 1, named1));
                 eq("225220 AA " + tag + " L pic", expectLeftPic, Word.aaFacilityIcon(9, 1));
                 eq("225220 AA " + tag + " L withEntry", "좌측 " + withEntry, Word.aa(4, 1, withEntry));
@@ -752,23 +752,23 @@ public final class WordTest {
                 eq("225220 AA " + tag + " U withEntry", withEntry, Word.aa(14, 0, withEntry));
             }
 
-            // 2) Length limit (30 chars): drop direction first, then fall back to raw name; never cut name
+
             Vals.W w30 = new Vals.W();
             w30.words = new String[] { W0, W1, W2, W3 };
             w30.angle = 35;
             w30.max = 30;
-            // 25 chars ending with 고가차도: "좌측 " + 25 + " 진입" = 31 > 30 -> drops "좌측 " -> 25 + " 진입" = 28 <= 30
-            String n25 = "가나다라마바사아자차카타파하가나다라마바사고가차도"; // 25 chars
+
+            String n25 = "가나다라마바사아자차카타파하가나다라마바사고가차도";
             eq("225220 len30: drop dir first (31->28)", n25 + " 진입", Word.joinFacilityEntry(w30, 2, -1, n25));
-            // 29 chars ending with 고가차도: 29 + " 진입" = 32 > 30 -> raw name untouched (29 chars, never cut)
-            String n29 = "가나다라마바사아자차카타파하가나다라마바사아자차가고가차도"; // 29 chars
+
+            String n29 = "가나다라마바사아자차카타파하가나다라마바사아자차가고가차도";
             eq("225220 len30: still over -> raw name untouched", n29, Word.joinFacilityEntry(w30, 2, -1, n29));
-            // Plain name 22 chars: "좌측 고가차도 진입 " (11) + 22 = 33 > 30; "고가차도 진입 " (8) + 22 = 30 <= 30
-            String p22 = "가나다라마바사아자차카타파하가나다라마바사아"; // 22 chars
+
+            String p22 = "가나다라마바사아자차카타파하가나다라마바사아";
             eq("225220 len30: plain drop dir fits 30", "고가차도 진입 " + p22, Word.joinFacilityEntry(w30, 2, -1, p22));
-            String p23 = p22 + "자"; // 23 chars -> 8 + 23 = 31 > 30 -> raw name untouched
+            String p23 = p22 + "자";
             eq("225220 len30: plain over -> raw name untouched", p23, Word.joinFacilityEntry(w30, 2, -1, p23));
-            // 234309: mid-string same-kind facility word -> direction only (no duplicate facility entry prefix)
+
             eq("234309 comma L", "좌측 아현고가차도, 북대구IC", Word.joinFacilityEntry(w30, 2, -1, "아현고가차도, 북대구IC"));
             eq("234309 comma U", "아현고가차도, 북대구IC", Word.joinFacilityEntry(w30, 2, 0, "아현고가차도, 북대구IC"));
             eq("234309 bangmyeon L", "좌측 아현고가도로 방면", Word.joinFacilityEntry(w30, 2, -1, "아현고가도로 방면"));
@@ -778,13 +778,13 @@ public final class WordTest {
             eq("234309 under bangmyeon R", "우측 광안지하도로 방면", Word.joinFacilityEntry(w30, 1, 1, "광안지하도로 방면"));
             eq("234309 under jinipro L", "좌측 지하차도 진입로", Word.joinFacilityEntry(w30, 1, -1, "지하차도 진입로"));
 
-            // 3) Beside-road (form 2) & regular turns unchanged, and icon diff == 0
+
             facts = new int[] { 49, 0, 0, -45, 1, 1, 300 };
             Word.desc(null, "고가차도 옆길");
             eq("225220 beside-road unchanged", "아현고가차도", cp("아현고가차도"));
             eq("225220 beside-road pic 82", 82, Word.facilityIcon());
 
-            // ---- 1.0.4 (owner 2026-12-29, 230401 [1]+[2]): "방향" overlap trimming + sided exit/fork/ramp words (CP 22/23/52/53, AA 7/8/9)
+
             Vals.W kw = new Vals.W();
             kw.cpType = new int[] { 31, 32, 1, 2 };
             kw.cpCode = new int[] { 2, 3, 4, 5 };
@@ -794,9 +794,9 @@ public final class WordTest {
             kw.angle = 35;
             kw.max = 30;
 
-            // [1] 230401 + 231735: full direction-word-after-name table (left & right), 방면/진입/출구/옆길, empty, same-side, opposite-side, turn words, length limit
+
             String[][] dirCases = {
-                // Ordinary names -> "<side> <name> 방향"
+
                 { "좌측 방향", "강남대로", "좌측 강남대로 방향" },
                 { "우측 방향", "강남대로", "우측 강남대로 방향" },
                 { "좌측 방향", "강남,서초", "좌측 강남,서초 방향" },
@@ -804,7 +804,7 @@ public final class WordTest {
                 { "좌측 방향", "북대구IC", "좌측 북대구IC 방향" },
                 { "우측 방향", "북대구IC", "우측 북대구IC 방향" },
                 { "좌측 방향", "강남(삼성역)", "좌측 강남(삼성역) 방향" },
-                // Already contains 방향 -> "<side> <name>" (no duplicate 방향)
+
                 { "좌측 방향", "부산 방향", "좌측 부산 방향" },
                 { "우측 방향", "부산 방향", "우측 부산 방향" },
                 { "좌측 방향", "경부고속도로 부산방향", "좌측 경부고속도로 부산방향" },
@@ -813,28 +813,28 @@ public final class WordTest {
                 { "우측 방향", "올림픽대로(잠실 방향)", "우측 올림픽대로(잠실 방향)" },
                 { "우측 방향", "1시 방향", "우측 1시 방향" },
                 { "우측 방향", "우측교 방향", "우측 우측교 방향" },
-                // Contains 방면 -> "<side> <name>" (no trailing 방향)
+
                 { "좌측 방향", "강남대로 방면", "좌측 강남대로 방면" },
                 { "우측 방향", "강남대로 방면", "우측 강남대로 방면" },
                 { "좌측 방향", "부산 방면", "좌측 부산 방면" },
                 { "우측 방향", "부산, 대구 방면", "우측 부산, 대구 방면" },
-                // Ends with 진입 / 출구 / 옆길 / 측도 / 진출 / 합류 -> "<side> <name>" (no awkward trailing 방향)
+
                 { "좌측 방향", "북대구IC 진입", "좌측 북대구IC 진입" },
                 { "우측 방향", "북대구IC 진입", "우측 북대구IC 진입" },
                 { "좌측 방향", "강남 출구", "좌측 강남 출구" },
                 { "우측 방향", "강남 출구", "우측 강남 출구" },
                 { "좌측 방향", "신천지하차도 옆길", "좌측 신천지하차도 옆길" },
                 { "우측 방향", "신천지하차도 옆길", "우측 신천지하차도 옆길" },
-                // Empty name -> "<word>"
+
                 { "좌측 방향", "", "좌측 방향" },
                 { "우측 방향", "", "우측 방향" },
-                // Same-side already present -> name unchanged
+
                 { "좌측 방향", "좌측 방향 부산 방향", "좌측 방향 부산 방향" },
                 { "우측 방향", "우측 방향 부산", "우측 방향 부산" },
-                // Opposite-side present -> "<word> <name>" unchanged
+
                 { "좌측 방향", "우측 방향 후 부산 방향", "좌측 방향 우측 방향 후 부산 방향" },
                 { "우측 방향", "좌회전 후 부산 방향", "우측 방향 좌회전 후 부산 방향" },
-                // Turn words (좌회전 / 우회전) unchanged
+
                 { "좌회전", "강남대로", "좌회전 강남대로" },
                 { "우회전", "강남대로", "우회전 강남대로" },
                 { "좌회전", "부산 방향", "좌회전 부산 방향" },
@@ -843,15 +843,15 @@ public final class WordTest {
             for (int i = 0; i < dirCases.length; i++) {
                 eq("231735 join(" + dirCases[i][0] + ", " + dirCases[i][1] + ")", dirCases[i][2], Word.join(kw, dirCases[i][0], dirCases[i][1]));
             }
-            // Length limit (kw.max=30): drop trailing " 방향" first ("우측 " + 26 chars = 29 <= 30, with " 방향" = 32 > 30); if still > 30, raw name only!
-            String len26 = "가나다라마바사아자차카타파하가나다라마바사아자차카타";   // 26 chars
-            String len28 = "가나다라마바사아자차카타파하가나다라마바사아자차카타파하"; // 28 chars
+
+            String len26 = "가나다라마바사아자차카타파하가나다라마바사아자차카타";
+            String len28 = "가나다라마바사아자차카타파하가나다라마바사아자차카타파하";
             eq("231735 len limit: drops trailing 방향 first (right)", "우측 " + len26, Word.join(kw, "우측 방향", len26));
             eq("231735 len limit: drops trailing 방향 first (left)", "좌측 " + len26, Word.join(kw, "좌측 방향", len26));
             eq("231735 len limit: still over -> raw name only (right)", len28, Word.join(kw, "우측 방향", len28));
             eq("231735 len limit: still over -> raw name only (left)", len28, Word.join(kw, "좌측 방향", len28));
 
-            // [2] CP 22/23/52/53 & AA 7/8/9 (side 1/2 -> direction word; side 0 / CP 8/9 -> null; junction != 0 -> null)
+
             eq("230401 [2] CP 22 (off_left) -> 좌측 방향", "좌측 방향", Word.cpWord(kw, 22, 0, 0, false));
             eq("230401 [2] CP 23 (off_right) -> 우측 방향", "우측 방향", Word.cpWord(kw, 23, 0, 0, false));
             eq("230401 [2] CP 52 (fork_left) -> 좌측 방향", "좌측 방향", Word.cpWord(kw, 52, 0, 0, false));
@@ -869,7 +869,7 @@ public final class WordTest {
             eq("230401 [2] AA 9 right -> 우측 방향", "우측 방향", Word.aaWord(kw, 9, 2));
             eq("230401 [2] AA 9 unsided -> null", null, Word.aaWord(kw, 9, 0));
 
-            // End-to-end CP & AA hook check across full 231735 table (left & right × CP & AA) + 0 facility picture diff
+
             Vals.set(null, null, null, null,
                     "1;55;31:2,32:3,1:4,2:5;3:0,4:1,5:1;30",
                     "1;" + hex("좌측 방향") + ";" + hex("우측 방향") + ";" + hex("좌회전") + ";" + hex("우회전"));
@@ -890,7 +890,7 @@ public final class WordTest {
                 { "", "좌측 방향", "우측 방향" },
             };
             for (int i = 0; i < e2e.length; i++) {
-                // CarPlay: 22 (off_left), 23 (off_right), 52 (fork_left), 53 (fork_right), 1@30 (slight left), 2@30 (slight right)
+
                 facts = new int[] { 22, 0, 0, 0, 0, 1, 300 };
                 eq("231735 E2E CP22[" + i + "]", e2e[i][1], cp(e2e[i][0]));
                 facts = new int[] { 23, 0, 0, 0, 0, 1, 300 };
@@ -903,7 +903,7 @@ public final class WordTest {
                 eq("231735 E2E CP1@30[" + i + "]", e2e[i][1], cp(e2e[i][0]));
                 facts = new int[] { 2, 0, 0, 30, 1, 1, 300 };
                 eq("231735 E2E CP2@30[" + i + "]", e2e[i][2], cp(e2e[i][0]));
-                // Android Auto: 3 (slight), 7 (on_ramp), 8 (off_ramp), 9 (fork) × left(1) / right(2)
+
                 int[] aaEvs = { 3, 7, 8, 9 };
                 for (int eIdx = 0; eIdx < aaEvs.length; eIdx++) {
                     eq("231735 E2E AA" + aaEvs[eIdx] + "L[" + i + "]", e2e[i][1], Word.aa(aaEvs[eIdx], 1, e2e[i][0]));
@@ -916,7 +916,7 @@ public final class WordTest {
             eq("230401 E2E AA 7 unsided + 부산 방향", "부산 방향", Word.aa(7, 0, "부산 방향"));
             eq("230401 E2E AA 4 left + 강남대로 (좌회전 kept)", "좌회전 강남대로", Word.aa(4, 1, "강남대로"));
             eq("230401 E2E AA 4 right + 부산 방향 (우회전 kept)", "우회전 부산 방향", Word.aa(4, 2, "부산 방향"));
-            // AA 8 right + 망향휴게소 (restArea=1) -> facility pic 183 unchanged
+
             P.put(Word.PROP_RAREA_ON, "1");
             eq("230401 E2E AA 8 right rest-area pic 183 unchanged", 183, facAfter(8, 2, "망향휴게소"));
             P.remove(Word.PROP_RAREA_ON);
@@ -936,7 +936,7 @@ public final class WordTest {
         public void dispatchMessage(Object m) {}
     }
 
-    /** Word.aa with this name, then the picture for the event / side */
+
     static int facAfter(int event, int side, String name) {
         Word.aa(event, side, name);
         return Word.aaFacilityIcon(event, side);

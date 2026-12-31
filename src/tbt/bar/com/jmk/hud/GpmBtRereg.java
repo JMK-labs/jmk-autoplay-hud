@@ -10,43 +10,43 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-/**
- * jmk-autoplay-hud (AGPL-3.0, JMK clean-room; Issue #61 4b, PROCESS-FLOWS 6z.11):
- * Idempotent {@code BluetoothHfDevice.registerBroadCastEventHandler} re-registration in {@code HKMC_GPM}
- * when {@code BTCM_HFP_STATE_CHANGED} arrives with {@code CONNECTED (2)} (and deferred to main Looper when
- * AA session/call ends).
- *
- * <p>Why: on boot races where {@code HKMC_GPM} registers before {@code HfDeviceService} is ready (or the
- * remote {@code IBluetoothHfDevice} proxy dies / unbinds), {@code onMobisBTCallStatus} callbacks are lost.
- *
- * <p>Safety invariants:
- * <ul>
- *   <li>Kill-switch {@link #PROP_OFF} ({@code persist.gen5w.hud.gbtr.off}, 26 B &le; 31 B KitKat limit;
- *       server flag {@code hud_gpm_bt_rereg=0} sets {@code "1"}, default ON via {@code flag_get}).</li>
- *   <li>Runs ONLY when {@code !isGpmActivated()} (status != 6) AND idle ({@code getMobisBTStatus(10) == 0}).
- *       Otherwise defers until AA session ends ({@code GalConnectionSession.finalizeGal} after {@code clearSession},
- *       {@code GalReceiverService.setGpmStatus(status != 6)}) or call returns to IDLE ({@code onMobisBTCallStatus(0)}).</li>
- *   <li>Deferred runs are ALWAYS posted to the main {@link Looper} ({@link Ops#postMain}) so BT calls never
- *       execute synchronously on Binder threads or inside caller locks.</li>
- *   <li>Dead/unbound proxy detection inspects {@code BluetoothHfDevice.mService} BY NAME (never the earlier
- *       local-binder field {@code mBluetoothStateChangeCallback}); {@code mService == null} or
- *       {@code !mService.asBinder().isBinderAlive()} is treated as dead.</li>
- *   <li>Closing a dead/unbound proxy calls {@code BluetoothHfDevice.closeProxy()} directly (since stock
- *       {@code BluetoothAdapter.closeProfileProxy(100, ...)} is a no-op on this firmware) AND explicitly
- *       unbinds {@code mConnection} from {@code mContext} if {@code mService} was already {@code null}
- *       (since stock {@code closeProxy()} skips {@code unbindService} when {@code mService == null}).</li>
- *   <li>Logs {@code rereg-sent} on registration and {@code rereg-confirmed} only when a real
- *       {@code onMobisBTCallStatus} callback subsequently arrives.</li>
- * </ul>
- *
- * <p>Rule 14 hook answers:
- * (1) Looper: {@code sink/e/e.onReceive} runs on main thread; deferred triggers ({@code finalizeGal},
- *     {@code setGpmStatus}, {@code onMobisBTCallStatus}) post to {@code Looper.getMainLooper()} via {@link Handler}.
- * (2) Binder: outbound calls only ({@code getMobisBTStatus}, {@code registerBroadCastEventHandler},
- *     {@code closeProxy}, {@code unbindService}, {@code getProxy}), all caught with {@code catch (Throwable)};
- *     no incoming Binder stub reply path altered.
- * (3) Transport: BT HFP profile callback ({@code BluetoothHfDevice}), identical on USB dongle and stock Wi-Fi module.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class GpmBtRereg {
     private static final String TAG = "JMKHUD";
     public static final String PROP_OFF = "persist.gen5w.hud.gbtr.off";
@@ -197,11 +197,11 @@ public final class GpmBtRereg {
             }
         }
 
-        /**
-         * Audit H1: inspect {@code mService} BY NAME (never scan fields in declaration order, where the local
-         * {@code mBluetoothStateChangeCallback} binder appears before {@code mService} and is always alive!).
-         * Returns {@code false} when {@code mService} is {@code null} or its underlying IBinder is dead.
-         */
+
+
+
+
+
         public boolean isBinderAlive(Object hfDevice) {
             if (hfDevice == null) return false;
             try {
@@ -236,12 +236,12 @@ public final class GpmBtRereg {
             m.invoke(hfDevice, handler);
         }
 
-        /**
-         * Audit M1: stock {@code BluetoothAdapter.closeProfileProxy(100, ...)} is a no-op on this firmware.
-         * Call {@code BluetoothHfDevice.closeProxy()} directly AND explicitly unbind {@code mConnection} from
-         * {@code mContext} when {@code mService} was already {@code null} (stock {@code closeProxy()} skips
-         * {@code unbindService} if {@code mService == null}, which would otherwise leak the ServiceConnection).
-         */
+
+
+
+
+
+
         public void closeProxy(Object btExplorer, Object hfDevice) {
             if (hfDevice == null) return;
             Object svcBefore = null;
@@ -293,7 +293,7 @@ public final class GpmBtRereg {
 
     private GpmBtRereg() { }
 
-    /** Called from {@code sink/e/e.onReceive} (main thread) on {@code BTCM_HFP_STATE_CHANGED} with {@code CONNECTED (2)}. */
+
     public static void onHfpConnected(Object btExplorer, Context ctx) {
         Object appCtx = null;
         try {
@@ -304,12 +304,12 @@ public final class GpmBtRereg {
         handle(btExplorer, appCtx, "hfp");
     }
 
-    /** Called from {@code GalReceiverService.setGpmStatus(I)} after status is written. */
+
     public static void onGpmStatus(int status) {
         if (status != GPM_ACTIVATED) onIdleCheck();
     }
 
-    /** Called from {@code sink/e/c.onMobisBTCallStatus(II)} when a real BT call-status callback arrives. */
+
     public static void onCallStatus(int callStatus) {
         try {
             if (awaitingCallback) {
@@ -323,11 +323,11 @@ public final class GpmBtRereg {
         if (callStatus == 0) onIdleCheck();
     }
 
-    /**
-     * Called from {@code GalConnectionSession.finalizeGal} (after {@code clearSession}), {@link #onGpmStatus},
-     * or {@link #onCallStatus(int)}. Audit M2: ALWAYS posts deferred execution onto the main Looper outside
-     * any caller lock or Binder thread.
-     */
+
+
+
+
+
     public static void onIdleCheck() {
         if (!deferred) return;
         synchronized (GpmBtRereg.class) {
@@ -404,7 +404,7 @@ public final class GpmBtRereg {
                 o.log("gpm-bt-rereg: up=" + up + "ms src=" + src + " gpmActive=0 btStatus=0 action=rereg-sent");
                 return;
             }
-            // gy == null or mService null / dead binder: close proxy (+ unbind if mService was null), clear gy, requestProxy
+
             if (hf != null) {
                 o.closeProxy(btExplorer, hf);
                 o.clearHfDevice(btExplorer);

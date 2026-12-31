@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# 0.3.14: an HKMC_DiPO bridge result dex of 0.3.13 -> the same build with the connector com/jmk/hud/Link (published source) in place of the earlier receiver:
-#   src/tbt/sl.sh <0.3.13 DiPO bridge result dex> <out dex>
-# Steps: javac (Java 7 classes, Link against the compile-only stubs of the stock CarPlayService, CarPlayConstraint and CarPlayTransferPriority) + the Android SDK's d8 (--min-api 19)
-# build Link; baksmali 2.5.2 (-a 19) takes both dexes apart; sl.py moves the three call sites to Link and removes the earlier receiver (status 1 when an anchor is not found exactly
-# once); smali 2.5.2 (-a 19, one thread: the same input gives the same bytes) puts it back together. Needs a JDK, ANDROID_HOME (or ~/Library/Android/sdk) with platforms/android-19 and
-# build-tools/35.0.0, python3, and the smali / baksmali 2.5.2 jars (SMALI_JARS, default: the repository's tools/bin).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 2 ] || { sed -n '2,3p' "$0"; exit 2; }

@@ -1,5 +1,5 @@
 package com.jmk.hud;
-/** test stub (test/turnsout): the HUD switch's gate; its own test is test/phonegate (PhoneGateTest) */
+
 public final class PhoneGate {
     static boolean off;
     static int asked;

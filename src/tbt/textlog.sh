@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# 0.2.2: an HKMC_GPM or HKMC_DiPO bridge result dex -> the same build that logs the lengths of the texts it hands to the cluster
-# interface (textlog.py; the class is com/jmk/hud/TextLog.java):   src/tbt/textlog.sh <result dex> <out dex>
-# Steps: javac (Java 7 classes, android-19 on the boot class path) + the Android SDK's d8 (--min-api 19) build TextLog; baksmali 2.5.2
-# (-a 19) takes both dexes apart; textlog.py edits the tree (status 1 when the places do not have the counts of the build or the edit is
-# already there); smali 2.5.2 (-a 19, one thread: the same input gives the same bytes) puts it back together.
-# Needs a JDK, ANDROID_HOME (or ~/Library/Android/sdk) with platforms/android-19 and build-tools/35.0.0, python3, and the smali / baksmali
-# 2.5.2 jars (SMALI_JARS, default: the repository's tools/bin).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 2 ] || { sed -n '2,3p' "$0"; exit 2; }

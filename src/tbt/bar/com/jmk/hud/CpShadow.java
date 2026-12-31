@@ -5,45 +5,45 @@ import android.util.Log;
 
 import java.lang.reflect.Method;
 
-/**
- * jmk-autoplay-hud 0.8.3 (AGPL-3.0, JMK clean-room): Dual CarPlay shadow recommended-lane evaluator.
- *
- * <ul>
- *   <li><b>Path B (core, in HKMC_Navi_ExSL {@link StockLanes#gate})</b>: while CarPlay navigates with Tmap / Naver Map / Kakao Navi,
- *       runs our exact AA stock-based pipeline (both v1 {@link StockLanes#rule} and v2 {@link LaneEngineV2}) on the REAL stock
- *       {@code 0x17ef} lane frame + {@code 0x17e6} distance using CarPlay's current/next maneuver + speed, and compares directly
- *       against the CarPlay app's actual blue recommended lanes ({@code 0x5204}). Cluster / HUD output is NEVER touched.</li>
- *   <li><b>Path A (diagnostic, in HKMC_DiPO {@link Lanes#patch})</b>: strips blue from a copy of CarPlay's own {@code 0x5204} frame,
- *       runs v1 and v2 on the identical lane geometry, and compares against CarPlay's blue to isolate algorithm accuracy from
- *       stock-vs-app lane geometry/timing differences.</li>
- * </ul>
- *
- * <p>Switches (all &lt;= 31 B, default OFF):
- * <ul>
- *   <li>{@link #PROP_ON} ({@code persist.gen5w.hud.slsh.on}, 25 B): server flag {@code hud_slshadow}</li>
- *   <li>{@link #PROP_LOG} ({@code persist.gen5w.hud.slsh.log}, 26 B): server flag {@code hud_slshadow_log} (detailed replay log)</li>
- * </ul>
- * Volatile RAM IPC props (written ONLY by DiPO while {@code slsh.on=1}, cleared on OFF or route end):
- * {@link #KEY_CPCUR} ({@code sys.jmk.hud.cpcur}, 17 B) and {@link #KEY_CPNEXT} ({@code sys.jmk.hud.cpnext}, 18 B).
- *
- * <p>next batch: the app's lanes are read as three values from the finished frame: a lane with a blue arrow (2), with a white one and no blue (1), all grey
- * (0). Its recommendation = the blue lanes, or, with no blue lane and at least one grey one, the white lanes ({@link #appRec}). The usable lanes are the
- * lanes 1 and 2. Path A gives our calculation the picture with grey turned back to white ({@link #allWhite}): the app's grey is its answer. Every
- * verdict line also carries the lanes counted apart ({@link #score}) and the branch of the calculation ({@link #branch}); only a recommended lane that
- * the app marks 0 is "wrong".
- *
- * <p>No location, GPS, or road names are ever logged or transmitted. Pure Java 7; nothing throws into callers.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class CpShadow {
     private static final String TAG = "JMKHUD";
 
-    /** Opt-in shadow switch (25 B <= 31 B; server flag hud_slshadow, default OFF). */
+
     public static final String PROP_ON = "persist.gen5w.hud.slsh.on";
-    /** Opt-in detailed offline replay log switch (26 B <= 31 B; server flag hud_slshadow_log, default OFF). */
+
     public static final String PROP_LOG = "persist.gen5w.hud.slsh.log";
-    /** Volatile RAM IPC: "1;<ms>;<app>;<ev>;<sd>;<bd>;<kmh>;<cpN>;<the app's recommended lanes>;<its usable lanes>" (17 B <= 31 B; the last field next batch: absent = unknown). */
+
     public static final String KEY_CPCUR = "sys.jmk.hud.cpcur";
-    /** Volatile RAM IPC: "1;<ms>;<nev>;<nsd>;<gapM>" (18 B <= 31 B). */
+
     public static final String KEY_CPNEXT = "sys.jmk.hud.cpnext";
 
     static final long PROP_MS = 1000L;
@@ -119,15 +119,15 @@ public final class CpShadow {
     private static String lastCurBody, lastNextBody;
     private static boolean ipcWritten;
 
-    /** Parsed CarPlay snapshot read by Navi (Path B) from sys.jmk.hud.cpcur / cpnext. */
+
     static final class CpState {
         final String app;
         final int ev, sd, bd, kmh, cpN, cpBlue;
-        /** the app's usable lanes, -1: not told */
+
         final int cpUse;
-        /** 1.0.4: optional CarPlay lane-level distance (metres, from 0x5204 param 3 when present); -1 when absent */
+
         final int cpLaneM;
-        final long[] next; // {nev, nsd, gapM} or null
+        final long[] next;
 
         CpState(String app, int ev, int sd, int bd, int kmh, int cpN, int cpBlue, int cpUse, int cpLaneM, long[] next) {
             this.cpUse = cpUse;
@@ -136,7 +136,7 @@ public final class CpShadow {
         }
     }
 
-    /** Junction + distance-bucket deduplicator (emits at most once per junction per 300/150/70/40 m bucket). */
+
     static final class Deduper {
         int lastEv = -1, lastSd = -1, lastBd = -1;
         int emittedMask;
@@ -180,7 +180,7 @@ public final class CpShadow {
                 if (on) {
                     detailLog = "1".equals(env.getProp(PROP_LOG));
                     v2Cfg = LaneEngineV2.Config.parse(env.getProp(LaneEngineV2.PROP_CFG));
-                    LaneEngineV2.switches(env.getProp(StockLanes.PROP_PAINT_OFF), env.getProp(StockLanes.PROP_AGAIN_OFF), env.getProp(LaneEngineV2.PROP_AGAIN_CFG));   // 1.0.1: StockLanes reads them only while it is on
+                    LaneEngineV2.switches(env.getProp(StockLanes.PROP_PAINT_OFF), env.getProp(StockLanes.PROP_AGAIN_OFF), env.getProp(LaneEngineV2.PROP_AGAIN_CFG));
                     LaneEngineV2.ext(env.getProp(LaneEngineV2.PROP_EXT));
                 } else {
                     detailLog = false;
@@ -199,12 +199,12 @@ public final class CpShadow {
 
     static LaneEngineV2.Config config() { return v2Cfg; }
 
-    /** Only Korean 3rd-party CarPlay nav apps (Tmap, Naver Map, Kakao Navi); Apple Maps (x17c1fa81) and unknown are excluded. */
+
     public static boolean isTargetApp(String app) {
         return "tmap".equals(app) || "x51ada357".equals(app) || "x06e80903".equals(app) || "naver-maps".equals(app);
     }
 
-    /** Distance bucket: 300 (>180 m), 150 (95..180 m), 70 (50..95 m), 40 (1..50 m), 0 (unknown). */
+
     public static int bucket(int bd) {
         if (bd <= 0) return 0;
         if (bd <= 50) return 40;
@@ -213,7 +213,7 @@ public final class CpShadow {
         return 300;
     }
 
-    /** Extract bitmask of lanes that have any blue (2) arrow slot in an 0xF1 frame. */
+
     public static int extractBlueMask(byte[] f, int n) {
         if (f == null || f.length < StockLanes.FRAME_MIN || n <= 0) return 0;
         int m = 0;
@@ -230,7 +230,7 @@ public final class CpShadow {
         return m;
     }
 
-    /** The lanes the app calls usable (1 or 2): a drawn arrow that is not grey. */
+
     static int usableMask(byte[] f, int n) {
         int m = 0;
         for (int k = 0; k < n; k++) {
@@ -243,12 +243,12 @@ public final class CpShadow {
         return m;
     }
 
-    /** The app's recommendation: its blue lanes; no blue lane and at least one all-grey lane: its white lanes; else 0 (every lane the same: none). */
+
     static int appRec(int blue, int usable, int n) {
         return blue != 0 ? blue : usable != (1 << n) - 1 ? usable : 0;
     }
 
-    /** A copy with every drawn arrow white: the grey ones too (what the stock navigation's picture would be, the app's answer taken out). */
+
     static byte[] allWhite(byte[] f, int n) {
         byte[] w = StockLanes.white(f);
         for (int k = 0; k < n; k++) {
@@ -259,17 +259,17 @@ public final class CpShadow {
         return w;
     }
 
-    /**
-     * One picture's lanes counted apart: "<usable>;<usable we make grey>;<not usable>;<not usable we leave white>;<1: we recommend a lane that is not usable>".
-     * pick = our blue lanes, grey = the lanes our calculation makes grey (a picked lane is never grey, LaneEngineV2.paintV2).
-     */
+
+
+
+
     static String score(int n, int use, int pick, int grey) {
         int all = (1 << n) - 1, not = all & ~use, g = grey & ~pick & all;
         return Integer.bitCount(use) + ";" + Integer.bitCount(use & g) + ";" + Integer.bitCount(not) + ";" + Integer.bitCount(not & ~g & ~pick)
                 + ";" + ((pick & not) != 0 ? 1 : 0);
     }
 
-    /** The calculation's branch as one short word: "v2/ttc-far/turn" -> ttc-far, "v2/turn/cost-narrow" -> cost-narrow, "turn/next-none" -> next-none, "uturn" -> all. */
+
     static String branch(String why) {
         String w = why == null ? "" : why.startsWith("v2/") ? why.substring(3) : why;
         String[] a = w.split("/");
@@ -279,10 +279,10 @@ public final class CpShadow {
         return b.length() == 0 || b.length() > 16 ? "other" : b;
     }
 
-    /**
-     * Compare our recommended lane bitmask against the CarPlay app's blue bitmask:
-     * exact | wide | narrow | part | miss | none | nocmp.
-     */
+
+
+
+
     public static String classify(int cpN, int ourN, int cpBlue, int ourPick) {
         if (cpN <= 0 || ourN <= 0 || cpN != ourN || cpBlue == 0) return "nocmp";
         if (ourPick == 0) return "none";
@@ -294,7 +294,7 @@ public final class CpShadow {
         return "part";
     }
 
-    /** Map CarPlay iAP2 maneuver type (Turns.java) -> Android Auto {event, side}, or null when non-lane/unknown. */
+
     public static int[] cpTypeToAa(int cpType) {
         switch (cpType) {
             case 1: case 20: return new int[] { StockLanes.EV_TURN, StockLanes.LEFT };
@@ -316,7 +316,7 @@ public final class CpShadow {
         }
     }
 
-    /** Compact lane arrow descriptor (arrow classes per lane, e.g. "1,1,13,3") for offline replay; zero location/text. */
+
     static String compactArrows(byte[] f, int n) {
         StringBuilder b = new StringBuilder();
         for (int k = 0; k < n && k < StockLanes.MAX_LANES; k++) {
@@ -335,7 +335,7 @@ public final class CpShadow {
         return b.toString();
     }
 
-    /** Clear DiPO->Navi IPC props and reset shadow sessions (called on guidance end or switch OFF). */
+
     public static synchronized void clearIpc() {
         try {
             DEDUP_A.reset();
@@ -351,15 +351,15 @@ public final class CpShadow {
         }
     }
 
-    /**
-     * Called from DiPO {@link Lanes#patch(byte[])} AFTER the real 0xF1 frame is built (read-only on {@code frame}):
-     * runs Path A shadow (same geometry, blue stripped) and publishes throttled IPC props for Path B (Navi).
-     */
+
+
+
+
     public static void onCarPlayFrame(byte[] frame, String app, int curType, int bd, int nextType, int nextGap, int kmh) {
         onCarPlayFrame(frame, app, curType, bd, nextType, nextGap, kmh, -1);
     }
 
-    /** 1.0.4: overload carrying optional CarPlay lane-level distance {@code cpLaneM} (metres, -1 when absent). */
+
     public static void onCarPlayFrame(byte[] frame, String app, int curType, int bd, int nextType, int nextGap, int kmh, int cpLaneM) {
         try {
             if (!refresh()) return;
@@ -385,7 +385,7 @@ public final class CpShadow {
             byte[] white = allWhite(frame, n);
             StockLanes.Rec r1 = StockLanes.rule(white, n, cur, next, gap, bd,
                     StockLanes.NEAR_DEFAULT, StockLanes.NEARX_DEFAULT, StockLanes.FAR_DEFAULT, StockLanes.FARX_DEFAULT);
-            LaneEngineV2.Out o2 = V2_A.eval(white, n, cur, next, gap, bd, kmh, -1, now, v2Cfg, 0);   // the app's own lanes, not a picture of the stock's that came too near the turn
+            LaneEngineV2.Out o2 = V2_A.eval(white, n, cur, next, gap, bd, kmh, -1, now, v2Cfg, 0);
             String v1Res = classify(n, n, cpBlue, r1.pick);
             String v2Res = classify(n, n, cpBlue, o2.rec.pick);
 
@@ -417,7 +417,7 @@ public final class CpShadow {
         ipcWritten = true;
     }
 
-    /** Parse sys.jmk.hud.cpcur + sys.jmk.hud.cpnext (for Path B in Navi). Null when absent, stale, or invalid. */
+
     static CpState readIpc(long now) {
         String raw = env.getProp(KEY_CPCUR);
         if (raw == null || raw.length() == 0 || raw.length() > 91) return null;
@@ -462,7 +462,7 @@ public final class CpShadow {
         }
     }
 
-    /** 1.0.4: Error bucket comparing stock lane-section distance {@code dm} against CarPlay reference distance {@code refM}. */
+
     public static String distErrBucket(int dm, int refM) {
         if (dm < 0 || refM < 0) return "nodm";
         int d = Math.abs(dm - refM);
@@ -472,11 +472,11 @@ public final class CpShadow {
         return "dfar";
     }
 
-    /**
-     * Called from Navi {@link StockLanes#gate} while CarPlay is active ({@code ROLE_CP}) and {@code slsh.on=1}:
-     * runs our exact AA stock-based pipeline (v1 + v2) on the real stock {@code 0x17ef} frame + {@code 0x17e6} distance
-     * and compares against the CarPlay app's actual blue recommended lanes. Never modifies any output frame.
-     */
+
+
+
+
+
     public static void onStockFrameDuringCarPlay(byte[] stockFrame, int dm, int nearM, int nearXM, int farM, int farXM, int dSameM, int dPassM, int dKmM) {
         try {
             if (!refresh()) return;
@@ -507,7 +507,7 @@ public final class CpShadow {
             String v1Res = classify(cp.cpN, n, cp.cpBlue, r1.pick);
             String v2Res = classify(cp.cpN, n, cp.cpBlue, o2.rec.pick);
 
-            // 1.0.4: Shadow distance comparison prep (uses CarPlay lane-level distance if available, else CarPlay turn distance bd)
+
             int refM = cp.cpLaneM >= 0 ? cp.cpLaneM : cp.bd;
             String dSrc = cp.cpLaneM >= 0 ? "lane" : "turn";
             int sameLim = dSameM + ((refM >= StockLanes.KM || dm >= StockLanes.KM) ? dKmM : 0);
@@ -527,7 +527,7 @@ public final class CpShadow {
                              String dSrc, String dMode, String dErr, StockLanes.Rec r1, LaneEngineV2.Out o2,
                              String v1Res, String v2Res) {
         StockLanes.Rec r2 = o2.rec;
-        boolean same = n == cpN && cpUse >= 0;   // the same lanes: they can be counted one by one (v1 makes no lane grey)
+        boolean same = n == cpN && cpUse >= 0;
         env.log("SLSH: path=" + path + " eng=v1 app=" + app + " b=" + b + " r=" + v1Res + (same ? " u=" + score(n, cpUse, r1.pick, 0) : "") + " br=" + branch(r1.why));
         env.log("SLSH: path=" + path + " eng=v2 app=" + app + " b=" + b + " r=" + v2Res + (same ? " u=" + score(n, cpUse, r2.pick, o2.elimMask) : "") + " br=" + branch(r2.why));
         if (detailLog) {
@@ -542,7 +542,7 @@ public final class CpShadow {
         }
     }
 
-    /** Test hook: reset cached prop state and dedupers. */
+
     static void resetForTest() {
         propAt = Long.MIN_VALUE;
         on = false;

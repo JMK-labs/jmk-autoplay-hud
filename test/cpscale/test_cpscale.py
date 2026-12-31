@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Unit & ARMv7 Thumb-2 execution tests for carplay-core-scale.r2 and cpscale.S (AGPL-3.0, stdlib only).
-
-Executes the ACTUAL machine-code bytes stored in lp/package/tools/cpscale/carplay-core-scale.r2
-using a pure-Python ARMv7 Thumb-1/Thumb-2 CPU simulator with mock CoreFoundation objects,
-refcount tracking, dynamic GOT literal-pool decoding, and virtual Linux syscalls (open/read/write/close).
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os, struct, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
@@ -33,15 +28,14 @@ def load_recipe():
 
 
 class Thumb2Sim:
-    """Minimal exact ARMv7 Thumb-1 / Thumb-2 simulator covering every instruction emitted by cpscale.S."""
     def __init__(self, mem_size=0x40000, base=0x10000):
         self.base = base
         self.mem = bytearray(mem_size)
         self.r = [0] * 16
         self.n = self.z = self.c = self.v = 0
-        self.hooks = {}      # even addr -> fn(sim)
-        self.files = {}      # path -> bytes
-        self.fds = {}        # fd -> [path, mode, pos, bytearray]
+        self.hooks = {}
+        self.files = {}
+        self.fds = {}
         self.next_fd = 10
         self.steps = 0
 
@@ -128,41 +122,41 @@ class Thumb2Sim:
 
     def syscall(self):
         nr = self.r[7]
-        if nr == 5:  # open(path, flags, mode)
+        if nr == 5:
             path = self.rcstr(self.r[0])
             flags = self.r[1]
-            if flags == 0:  # O_RDONLY
+            if flags == 0:
                 if path not in self.files:
-                    self.r[0] = 0xfffffffe  # -ENOENT
+                    self.r[0] = 0xfffffffe
                 else:
                     fd = self.next_fd; self.next_fd += 1
                     self.fds[fd] = [path, 'r', 0, bytearray(self.files[path])]
                     self.r[0] = fd
-            elif flags == 0x241:  # O_WRONLY|O_CREAT|O_TRUNC
+            elif flags == 0x241:
                 fd = self.next_fd; self.next_fd += 1
                 self.fds[fd] = [path, 'w', 0, bytearray()]
                 self.r[0] = fd
             else:
                 raise AssertionError(f'unexpected open flags {hex(flags)}')
-        elif nr == 3:  # read(fd, buf, count)
+        elif nr == 3:
             fd = self.r[0]; buf = self.r[1]; cnt = self.r[2]
             entry = self.fds[fd]
             chunk = entry[3][entry[2]:entry[2] + cnt]
             entry[2] += len(chunk)
             self.wbytes(buf, bytes(chunk))
             self.r[0] = len(chunk)
-        elif nr == 4:  # write(fd, buf, count)
+        elif nr == 4:
             fd = self.r[0]; buf = self.r[1]; cnt = self.r[2]
             entry = self.fds[fd]
             entry[3].extend(self.rbytes(buf, cnt))
             self.r[0] = cnt
-        elif nr == 6:  # close(fd)
+        elif nr == 6:
             fd = self.r[0]
             entry = self.fds.pop(fd)
             if entry[1] == 'w':
                 self.files[entry[0]] = bytes(entry[3])
             self.r[0] = 0
-        elif nr == 10:  # unlink(path)
+        elif nr == 10:
             path = self.rcstr(self.r[0])
             self.files.pop(path, None)
             self.r[0] = 0
@@ -192,66 +186,66 @@ class Thumb2Sim:
     def exec16(self, pc, ins):
         self.r[15] = pc + 2
         op = ins >> 11
-        if op == 0x00:  # lsls rd, rm, #imm5
+        if op == 0x00:
             imm = (ins >> 6) & 0x1f; rm = (ins >> 3) & 7; rd = ins & 7
             v = (self.r[rm] << imm) & 0xffffffff
             self.r[rd] = v; self.set_nz(v)
-        elif op == 0x01:  # lsrs rd, rm, #imm5
+        elif op == 0x01:
             imm = (ins >> 6) & 0x1f; rm = (ins >> 3) & 7; rd = ins & 7
             if imm == 0: imm = 32
             v = (self.r[rm] & 0xffffffff) >> imm if imm < 32 else 0
             self.r[rd] = v; self.set_nz(v)
-        elif op == 0x03:  # adds/subs reg/imm3
+        elif op == 0x03:
             sub = (ins >> 9) & 1; is_imm = (ins >> 10) & 1
             v2 = (ins >> 6) & 7; rn = (ins >> 3) & 7; rd = ins & 7
             b = v2 if is_imm else self.r[v2]
             self.r[rd] = self.sub_flags(self.r[rn], b) if sub else self.add_flags(self.r[rn], b)
-        elif op == 0x04:  # movs rd, #imm8
+        elif op == 0x04:
             rd = (ins >> 8) & 7; imm = ins & 0xff
             self.r[rd] = imm; self.set_nz(imm)
-        elif op == 0x05:  # cmp rn, #imm8
+        elif op == 0x05:
             rn = (ins >> 8) & 7; imm = ins & 0xff
             self.sub_flags(self.r[rn], imm)
-        elif op == 0x06:  # adds rdn, #imm8
+        elif op == 0x06:
             rd = (ins >> 8) & 7; imm = ins & 0xff
             self.r[rd] = self.add_flags(self.r[rd], imm)
-        elif op == 0x07:  # subs rdn, #imm8
+        elif op == 0x07:
             rd = (ins >> 8) & 7; imm = ins & 0xff
             self.r[rd] = self.sub_flags(self.r[rd], imm)
-        elif (ins >> 10) == 0x10:  # data proc
+        elif (ins >> 10) == 0x10:
             dop = (ins >> 6) & 0xf; rm = (ins >> 3) & 7; rd = ins & 7
             if dop == 0x0: self.r[rd] = (self.r[rd] & self.r[rm]) & 0xffffffff; self.set_nz(self.r[rd])
             elif dop == 0xa: self.sub_flags(self.r[rd], self.r[rm])
             elif dop == 0xc: self.r[rd] = (self.r[rd] | self.r[rm]) & 0xffffffff; self.set_nz(self.r[rd])
             else: raise NotImplementedError(f't16 dp {hex(ins)} at {hex(pc)}')
-        elif (ins >> 10) == 0x11:  # special dp / bx / blx
+        elif (ins >> 10) == 0x11:
             sop = (ins >> 8) & 3
             rm = (ins >> 3) & 0xf
             rd = ((ins >> 4) & 8) | (ins & 7)
-            if sop == 0:  # add rd, rm
+            if sop == 0:
                 a = (pc + 4) if rd == 15 else self.r[rd]
                 b = (pc + 4) if rm == 15 else self.r[rm]
                 self.r[rd] = (a + b) & 0xffffffff
-            elif sop == 1:  # cmp
+            elif sop == 1:
                 self.sub_flags(self.r[rd], self.r[rm])
-            elif sop == 2:  # mov
+            elif sop == 2:
                 self.r[rd] = (pc + 4) if rm == 15 else self.r[rm]
-            elif sop == 3:  # bx / blx
+            elif sop == 3:
                 tgt = self.r[rm]
-                if (ins >> 7) & 1:  # blx
+                if (ins >> 7) & 1:
                     self.r[14] = (pc + 2) | 1
                 self.r[15] = tgt & ~1
-        elif op == 0x09:  # ldr rt, [pc, #imm8*4]
+        elif op == 0x09:
             rt = (ins >> 8) & 7; imm = (ins & 0xff) << 2
             self.r[rt] = self.ru32(((pc + 4) & ~3) + imm)
-        elif (ins >> 12) == 0x5:  # ldr/str reg offset
+        elif (ins >> 12) == 0x5:
             sop = (ins >> 9) & 7; rm = (ins >> 6) & 7; rn = (ins >> 3) & 7; rt = ins & 7
             addr = (self.r[rn] + self.r[rm]) & 0xffffffff
-            if sop == 2: self.wu8(addr, self.r[rt])       # strb
-            elif sop == 4: self.r[rt] = self.ru32(addr)   # ldr
-            elif sop == 6: self.r[rt] = self.ru8(addr)    # ldrb
+            if sop == 2: self.wu8(addr, self.r[rt])
+            elif sop == 4: self.r[rt] = self.ru32(addr)
+            elif sop == 6: self.r[rt] = self.ru8(addr)
             else: raise NotImplementedError(f't16 l/s reg {hex(ins)}')
-        elif op in (0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11):  # str/ldr/strb/ldrb/strh/ldrh imm5
+        elif op in (0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11):
             imm = (ins >> 6) & 0x1f; rn = (ins >> 3) & 7; rt = ins & 7
             if op == 0x0c: self.wu32(self.r[rn] + (imm << 2), self.r[rt])
             elif op == 0x0d: self.r[rt] = self.ru32(self.r[rn] + (imm << 2))
@@ -259,55 +253,54 @@ class Thumb2Sim:
             elif op == 0x0f: self.r[rt] = self.ru8(self.r[rn] + imm)
             elif op == 0x11: self.r[rt] = self.ru16(self.r[rn] + (imm << 1))
             else: raise NotImplementedError(f't16 imm5 {hex(ins)}')
-        elif op == 0x12:  # str rt, [sp, #imm8*4]
+        elif op == 0x12:
             rt = (ins >> 8) & 7; imm = (ins & 0xff) << 2
             self.wu32(self.r[13] + imm, self.r[rt])
-        elif op == 0x13:  # ldr rt, [sp, #imm8*4]
+        elif op == 0x13:
             rt = (ins >> 8) & 7; imm = (ins & 0xff) << 2
             self.r[rt] = self.ru32(self.r[13] + imm)
-        elif op == 0x14:  # adr rd, imm8*4
+        elif op == 0x14:
             rd = (ins >> 8) & 7; imm = (ins & 0xff) << 2
             self.r[rd] = ((pc + 4) & ~3) + imm
-        elif op == 0x15:  # add rd, sp, #imm8*4
+        elif op == 0x15:
             rd = (ins >> 8) & 7; imm = (ins & 0xff) << 2
             self.r[rd] = (self.r[13] + imm) & 0xffffffff
-        elif (ins >> 8) == 0xb0:  # add/sub sp, #imm7*4
+        elif (ins >> 8) == 0xb0:
             imm = (ins & 0x7f) << 2
             if (ins >> 7) & 1: self.r[13] = (self.r[13] - imm) & 0xffffffff
             else: self.r[13] = (self.r[13] + imm) & 0xffffffff
-        elif (ins >> 9) == 0x5a:  # push {rlist, lr?}
+        elif (ins >> 9) == 0x5a:
             rl = ins & 0xff
             if (ins >> 8) & 1: rl |= (1 << 14)
             for reg in range(15, -1, -1):
                 if (rl >> reg) & 1:
                     self.r[13] -= 4; self.wu32(self.r[13], self.r[reg])
-        elif (ins >> 9) == 0x5e:  # pop {rlist, pc?}
+        elif (ins >> 9) == 0x5e:
             rl = ins & 0xff
             if (ins >> 8) & 1: rl |= (1 << 15)
             for reg in range(16):
                 if (rl >> reg) & 1:
                     v = self.ru32(self.r[13]); self.r[13] += 4
                     self.r[reg] = (v & ~1) if reg == 15 else v
-        elif (ins >> 8) == 0xdf:  # svc #imm8
+        elif (ins >> 8) == 0xdf:
             self.syscall()
-        elif (ins >> 12) == 0xd:  # b<cond> imm8
+        elif (ins >> 12) == 0xd:
             cc = (ins >> 8) & 0xf
             imm = ins & 0xff
             if imm & 0x80: imm -= 0x100
             if self.cond(cc):
                 self.r[15] = (pc + 4 + (imm << 1)) & 0xffffffff
-        elif op == 0x1c:  # b imm11
+        elif op == 0x1c:
             imm = ins & 0x7ff
             if imm & 0x400: imm -= 0x800
             self.r[15] = (pc + 4 + (imm << 1)) & 0xffffffff
-        elif ins == 0xbf00:  # nop
+        elif ins == 0xbf00:
             pass
         else:
             raise NotImplementedError(f't16 {hex(ins)} at {hex(pc)}')
 
     def exec32(self, pc, hw0, hw1):
         self.r[15] = pc + 4
-        # push.w / pop.w (e92d / e8bd)
         if hw0 == 0xe92d:
             for reg in range(15, -1, -1):
                 if (hw1 >> reg) & 1:
@@ -319,9 +312,8 @@ class Thumb2Sim:
                     v = self.ru32(self.r[13]); self.r[13] += 4
                     self.r[reg] = (v & ~1) if reg == 15 else v
             return
-        # b.w / bl / b<cond>.w
         if (hw0 & 0xf800) == 0xf000 and (hw1 & 0x8000) == 0x8000:
-            if (hw1 & 0xd000) == 0xd000:  # bl
+            if (hw1 & 0xd000) == 0xd000:
                 S = (hw0 >> 10) & 1; imm10 = hw0 & 0x3ff; J1 = (hw1 >> 13) & 1; J2 = (hw1 >> 11) & 1; imm11 = hw1 & 0x7ff
                 I1 = 1 - (J1 ^ S); I2 = 1 - (J2 ^ S)
                 imm = (S << 24) | (I1 << 23) | (I2 << 22) | (imm10 << 12) | (imm11 << 1)
@@ -329,14 +321,14 @@ class Thumb2Sim:
                 self.r[14] = (pc + 4) | 1
                 self.r[15] = (pc + 4 + imm) & 0xffffffff
                 return
-            if (hw1 & 0xd000) == 0x9000:  # b.w
+            if (hw1 & 0xd000) == 0x9000:
                 S = (hw0 >> 10) & 1; imm10 = hw0 & 0x3ff; J1 = (hw1 >> 13) & 1; J2 = (hw1 >> 11) & 1; imm11 = hw1 & 0x7ff
                 I1 = 1 - (J1 ^ S); I2 = 1 - (J2 ^ S)
                 imm = (S << 24) | (I1 << 23) | (I2 << 22) | (imm10 << 12) | (imm11 << 1)
                 if S: imm -= (1 << 25)
                 self.r[15] = (pc + 4 + imm) & 0xffffffff
                 return
-            if (hw1 & 0xd000) == 0x8000:  # b<cond>.w
+            if (hw1 & 0xd000) == 0x8000:
                 cc = (hw0 >> 6) & 0xf
                 S = (hw0 >> 10) & 1; imm6 = hw0 & 0x3f; J1 = (hw1 >> 13) & 1; J2 = (hw1 >> 11) & 1; imm11 = hw1 & 0x7ff
                 imm = (S << 20) | (J2 << 19) | (J1 << 18) | (imm6 << 12) | (imm11 << 1)
@@ -344,7 +336,6 @@ class Thumb2Sim:
                 if self.cond(cc):
                     self.r[15] = (pc + 4 + imm) & 0xffffffff
                 return
-        # adr.w (f20f / f2af)
         if (hw0 & 0xfbff) == 0xf20f or (hw0 & 0xfbff) == 0xf2af:
             sub = (hw0 & 0x00a0) == 0x00a0
             i = (hw0 >> 10) & 1; imm3 = (hw1 >> 12) & 7; rd = (hw1 >> 8) & 0xf; imm8 = hw1 & 0xff
@@ -352,7 +343,6 @@ class Thumb2Sim:
             base = (pc + 4) & ~3
             self.r[rd] = (base - imm) if sub else (base + imm)
             return
-        # movw / movt (f240 / f2c0)
         if (hw0 & 0xfb70) == 0xf240:
             is_t = (hw0 >> 7) & 1
             i = (hw0 >> 10) & 1; imm4 = hw0 & 0xf; imm3 = (hw1 >> 12) & 7; rd = (hw1 >> 8) & 0xf; imm8 = hw1 & 0xff
@@ -360,7 +350,6 @@ class Thumb2Sim:
             if is_t: self.r[rd] = (self.r[rd] & 0xffff) | (imm16 << 16)
             else: self.r[rd] = imm16
             return
-        # bfc rd, #lsb, #width (f36f)
         if hw0 == 0xf36f:
             rd = (hw1 >> 8) & 0xf
             lsb = ((hw1 >> 12) & 7) << 2 | ((hw1 >> 6) & 3)
@@ -368,42 +357,39 @@ class Thumb2Sim:
             mask = ((1 << (msb - lsb + 1)) - 1) << lsb
             self.r[rd] &= (~mask & 0xffffffff)
             return
-        # data-processing modified immediate (f000..f1ff, hw1 bit15=0)
         if (hw0 & 0xfa00) == 0xf000 and (hw1 & 0x8000) == 0:
             op = (hw0 >> 5) & 0xf; S = (hw0 >> 4) & 1; rn = hw0 & 0xf
             i = (hw0 >> 10) & 1; imm3 = (hw1 >> 12) & 7; rd = (hw1 >> 8) & 0xf; imm8 = hw1 & 0xff
             imm = self.thumb_exp_imm((i << 11) | (imm3 << 8) | imm8)
-            if op == 0x0:  # and / tst
+            if op == 0x0:
                 v = self.r[rn] & imm
                 if rd != 15: self.r[rd] = v
                 if S: self.set_nz(v)
                 return
-            if op == 0x1:  # bic
+            if op == 0x1:
                 v = self.r[rn] & (~imm & 0xffffffff)
                 self.r[rd] = v
                 if S: self.set_nz(v)
                 return
-            if op == 0x2 and rn == 15:  # mov.w
+            if op == 0x2 and rn == 15:
                 self.r[rd] = imm
                 if S: self.set_nz(imm)
                 return
-            if op == 0x8:  # add.w
+            if op == 0x8:
                 v = self.add_flags(self.r[rn], imm) if S else ((self.r[rn] + imm) & 0xffffffff)
                 if rd != 15: self.r[rd] = v
                 return
-            if op == 0xd:  # sub.w / cmp.w
+            if op == 0xd:
                 v = self.sub_flags(self.r[rn], imm) if S else ((self.r[rn] - imm) & 0xffffffff)
                 if rd != 15: self.r[rd] = v
                 return
-        # mla / mls (fb00)
         if (hw0 & 0xfff0) == 0xfb00 and (hw1 & 0x00e0) == 0x0000:
             rn = hw0 & 0xf; ra = (hw1 >> 12) & 0xf; rd = (hw1 >> 8) & 0xf; rm = hw1 & 0xf
             is_mls = (hw1 >> 4) & 1
             prod = (self.r[rn] * self.r[rm]) & 0xffffffff
             self.r[rd] = ((self.r[ra] - prod) if is_mls else (self.r[ra] + prod)) & 0xffffffff
             return
-        # ldr/str imm12 (f8d0 / f8c0 / f890 / f880)
-        if (hw0 & 0xff10) == 0xf810 and (hw0 & 0x0080):  # imm12 (U=1)
+        if (hw0 & 0xff10) == 0xf810 and (hw0 & 0x0080):
             size = (hw0 >> 5) & 3; load = (hw0 >> 4) & 1; rn = hw0 & 0xf
             rt = (hw1 >> 12) & 0xf; imm12 = hw1 & 0xfff
             addr = (self.r[rn] + imm12) & 0xffffffff
@@ -412,7 +398,6 @@ class Thumb2Sim:
             if size == 1 and load: self.r[rt] = self.ru16(addr); return
             if size == 0 and load: self.r[rt] = self.ru8(addr); return
             if size == 0 and not load: self.wu8(addr, self.r[rt]); return
-        # ldr/str reg-offset (f850 / f840 / f810 / f800)
         if (hw0 & 0xff00) == 0xf800 and not (hw0 & 0x0080) and (hw1 & 0x0fc0) == 0x0000:
             size = (hw0 >> 5) & 3; load = (hw0 >> 4) & 1; rn = hw0 & 0xf
             rt = (hw1 >> 12) & 0xf; shift = (hw1 >> 4) & 3; rm = hw1 & 0xf
@@ -420,7 +405,6 @@ class Thumb2Sim:
             if size == 2 and load: self.r[rt] = self.ru32(addr); return
             if size == 0 and not load: self.wu8(addr, self.r[rt]); return
             if size == 0 and load: self.r[rt] = self.ru8(addr); return
-        # ldrb/strb post-index (f81x rt 0b01 / f80x rt 0b01)
         if (hw0 & 0xffe0) in (0xf800, 0xf810) and (hw1 & 0x0f00) == 0x0b00:
             load = (hw0 >> 4) & 1; rn = hw0 & 0xf; rt = (hw1 >> 12) & 0xf; imm8 = hw1 & 0xff
             addr = self.r[rn]
@@ -432,16 +416,15 @@ class Thumb2Sim:
 
 
 class MockCF:
-    """Mock CoreFoundation runtime with strict refcount tracking (detects leaks and use-after-free!)."""
     T_DICT = 101
     T_ARRAY = 102
     T_STR = 103
     T_BOOL = 104
 
     def __init__(self, oom_on=None):
-        self.objs = {}  # handle -> {'type': ..., 'rc': int, 'val': ...}
+        self.objs = {}
         self.next_h = 0x30000
-        self.oom_on = oom_on  # optional (kind, call_idx) to return NULL
+        self.oom_on = oom_on
         self.alloc_counts = {'dict': 0, 'arr': 0, 'str': 0}
         self.cf_calls = 0
         self.false_h = self._alloc(self.T_BOOL, False)
@@ -514,29 +497,19 @@ def run_hook_scenario(cfg_bytes, wpx=1920, hpx=720, wmm=282, hmm=106, pre_view_a
     sim = Thumb2Sim()
     cf = MockCF(oom_on=oom_on)
 
-    # Layout in sim memory:
-    # 0x11000: hook code
-    # 0x18000: synthetic GOT base (r6) + 4 GOT slots + kCFLBooleanFalse global
-    # 0x19000: synthetic stock Thumb instructions & literal pool for decode_got
-    # 0x1a000: stub addresses for the 14 CF functions + return sentinel
     HOOK_BASE = 0x11000
     sim.wbytes(HOOK_BASE, code)
-    lb = min(links.keys())  # link_base offset (0x584)
+    lb = min(links.keys())
     lb_addr = HOOK_BASE + lb
 
     GOT_BASE = 0x18100
     FALSE_GLOBAL = 0x18200
     sim.wu32(FALSE_GLOBAL, cf.false_h)
-    sim.wu32(GOT_BASE - 0x1c, 0x18300)        # &kCFLDictionaryValueCallBacksCFLTypes
-    sim.wu32(GOT_BASE - 0x18, 0x18320)        # &kCFLDictionaryKeyCallBacksCFLTypes
-    sim.wu32(GOT_BASE - 0x14, 0x18340)        # &kCFLArrayCallBacksCFLTypes
-    sim.wu32(GOT_BASE - 0x30, FALSE_GLOBAL)   # &kCFLBooleanFalse
+    sim.wu32(GOT_BASE - 0x1c, 0x18300)
+    sim.wu32(GOT_BASE - 0x18, 0x18320)
+    sim.wu32(GOT_BASE - 0x14, 0x18340)
+    sim.wu32(GOT_BASE - 0x30, FALSE_GLOBAL)
 
-    # Synthetic stock instructions (exact encodings from libCarPlayCore.so!)
-    # 0x19000: ldr.w r5, [pc, #0x10] -> literal at 0x19014 = -0x1c
-    # 0x19004: ldr.w r2, [pc, #0x10] -> literal at 0x19018 = -0x18
-    # 0x19008: ldr   r1, [pc, #0x10] -> literal at 0x1901c = -0x14  (0x4904)
-    # 0x1900a: ldr   r3, [pc, #0x14] -> literal at 0x19020 = -0x30  (0x4b05)
     sim.wbytes(0x19000, struct.pack('<HH', 0xf8df, 0x5010))
     sim.wbytes(0x19004, struct.pack('<HH', 0xf8df, 0x2010))
     sim.wbytes(0x19008, struct.pack('<H',  0x4904))
@@ -545,7 +518,6 @@ def run_hook_scenario(cfg_bytes, wpx=1920, hpx=720, wmm=282, hmm=106, pre_view_a
 
     RET_SENTINEL = 0x1a000
 
-    # Register CF hooks
     def make_hook(idx, fn):
         addr = 0x1a010 + idx * 8
         sim.hooks[addr] = fn
@@ -556,7 +528,6 @@ def run_hook_scenario(cfg_bytes, wpx=1920, hpx=720, wmm=282, hmm=106, pre_view_a
         d, k, v = s.r[0], s.r[1], s.r[2]
         cf.set_calls.append((d, k, v))
         m = cf.objs[d]['val']
-        # find matching key string
         ks = cf.objs[k]['val']
         old_kh = next((ek for ek in m if cf.objs[ek]['val'] == ks), None)
         if old_kh is not None:
@@ -667,15 +638,14 @@ def run_hook_scenario(cfg_bytes, wpx=1920, hpx=720, wmm=282, hmm=106, pre_view_a
         make_hook(11, h_cf_typeid),
         make_hook(12, h_cf_release),
         make_hook(13, h_str_create),
-        0x19000,  # inst_vcb
-        0x19004,  # inst_kcb
-        0x19008,  # inst_acb
-        0x1900a,  # inst_bfalse
+        0x19000,
+        0x19004,
+        0x19008,
+        0x1900a,
     ]
     for i, t in enumerate(targets):
         sim.wu32(lb_addr + i * 4, (t - lb_addr) & 0xffffffff)
 
-    # Set up stock infoDict, "displays" key, displays[0]
     info_dict = cf.make_dict()
     key_displays = cf.make_str('displays')
     d0_init = {
@@ -688,14 +658,13 @@ def run_hook_scenario(cfg_bytes, wpx=1920, hpx=720, wmm=282, hmm=106, pre_view_a
         d0_init['viewAreas'] = cf.make_arr()
     d0 = cf.make_dict(d0_init)
     displays = cf.make_arr([d0])
-    cf.release(d0)  # owned only by displays now
+    cf.release(d0)
     if pre_view_areas:
         cf.release(d0_init['viewAreas'])
 
     if cfg_bytes is not None:
         sim.files[CFG_PATH] = cfg_bytes
 
-    # Initial registers at AirPlayCopyServerInfo+0x126
     sim.r[0] = info_dict
     sim.r[1] = key_displays
     sim.r[2] = displays
@@ -707,18 +676,16 @@ def run_hook_scenario(cfg_bytes, wpx=1920, hpx=720, wmm=282, hmm=106, pre_view_a
     sim.r[9] = key_displays
     sim.r[10] = 0xdead000a
     sim.r[11] = displays
-    sim.r[13] = 0x2f000  # 8-byte aligned SP
+    sim.r[13] = 0x2f000
     sim.r[14] = 0xdead000e
 
     sim.run(HOOK_BASE, RET_SENTINEL)
 
-    # Verify callee-saved registers & SP preserved!
     assert sim.r[13] == 0x2f000, f'SP corrupted: {hex(sim.r[13])}'
     assert sim.r[4] == 0xdead0004 and sim.r[5] == info_dict and sim.r[6] == GOT_BASE
     assert sim.r[7] == 0xdead0007 and sim.r[8] == 0xdead0008 and sim.r[9] == key_displays
     assert sim.r[10] == 0xdead000a and sim.r[11] == displays and sim.r[14] == 0xdead000e
 
-    # Extract resulting infoDict BEFORE releasing roots, then verify ZERO refcount leaks!
     result = cf.to_py(info_dict)
     hit = sim.files.get(HIT_PATH)
     cf.release(displays)
@@ -732,7 +699,7 @@ def run_hook_scenario(cfg_bytes, wpx=1920, hpx=720, wmm=282, hmm=106, pre_view_a
 class CpScaleNativeTest(unittest.TestCase):
     def test_missing_file_zero_cf_overhead(self):
         res, hit, calls = run_hook_scenario(None)
-        self.assertEqual(calls, 1)  # ONLY the replaced stock CFDictionarySetValue!
+        self.assertEqual(calls, 1)
         self.assertIsNone(hit)
         self.assertEqual(res['displays'][0]['widthPhysical'], ('i64', 282))
         self.assertNotIn('viewAreas', res['displays'][0])
@@ -761,8 +728,8 @@ class CpScaleNativeTest(unittest.TestCase):
         d0 = res['displays'][0]
         self.assertEqual(d0['widthPixels'], ('i64', 1920))
         self.assertEqual(d0['heightPixels'], ('i64', 720))
-        self.assertEqual(d0['widthPhysical'], ('i64', 353))   # (28200 + 40) // 80 = 353
-        self.assertEqual(d0['heightPhysical'], ('i64', 133))  # (10600 + 40) // 80 = 133
+        self.assertEqual(d0['widthPhysical'], ('i64', 353))
+        self.assertEqual(d0['heightPhysical'], ('i64', 133))
         self.assertEqual(d0['initialViewArea'], ('i64', 0))
         self.assertIs(d0['cornerMasks'], False)
         va = d0['viewAreas'][0]
@@ -785,8 +752,8 @@ class CpScaleNativeTest(unittest.TestCase):
     def test_scale_70_800x480(self):
         res, hit, _ = run_hook_scenario(b'70 0\n', 800, 480, 176, 106)
         d0 = res['displays'][0]
-        self.assertEqual(d0['widthPhysical'], ('i64', 251))   # (17600 + 35) // 70 = 251
-        self.assertEqual(d0['heightPhysical'], ('i64', 151))  # (10600 + 35) // 70 = 151
+        self.assertEqual(d0['widthPhysical'], ('i64', 251))
+        self.assertEqual(d0['heightPhysical'], ('i64', 151))
         self.assertEqual(d0['viewAreas'][0]['widthPixels'], ('i64', 800))
         self.assertEqual(d0['viewAreas'][0]['heightPixels'], ('i64', 480))
         self.assertEqual(hit, b'70 800 480 176 106 251 151\n')

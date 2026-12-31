@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.1.33 (AGPL-3.0, as this package): the cluster's near-turn distance bar from the phone's guidance
-(com/jmk/hud/Bar.java, BarOut.java, NaviBar.java, and Near.java extended to the stock distance D).
-
-    src/tbt/bar.py <gpm|dipo|navi> <smali tree>
-
-The cluster draws the bar from the trap-info frame, which only the stock navigation (HKMC_Navi_ExSL) sends; the phone
-processes tell their bar to it by broadcast (com.jmk.hud.BAR) and it replaces the bar field of its frames. Per app:
-
-  gpm   HKMC_GPM (Android Auto; the tree with GpmNaviTBTManager and Leafia's com/leafia/kr, whose near-turn hooks of
-        0.1.11 call com.jmk.hud.Near, already extended by the caller):
-          1. LeafiaStandard.bar / format / stock: the window constant 457 (0x1c9) is read from Near.window() (the stock
-             D of the turn Near just looked at: 350 m, 1050 m for an expressway turn);
-          2. GpmNaviTBTManager.updateTBTInfo: BarOut.aa(result of LeafiaTurn.standard) in front of the updateTBTInfo send
-             (the one turn frame; null result = none: no phone bar);
-          3. GpmNaviTBTManager.releaseGuidance: BarOut.end() first (guidance released: no phone bar).
-  dipo  HKMC_DiPO bridge build (CarPlay; the tree with e/u.smali and Leafia's com/leafia/kr):
-          1. the same LeafiaStandard window;
-          2. u.a (the route guidance update): BarOut.cp(display type, bar) after jmkMark, before updateTBTInfo;
-          3. u.jmkRelease: BarOut.end() first.
-        The turn-by-turn-only DiPO build (no com/leafia/kr, bar always 0, no near layout) has nothing to hook: refused.
-  navi  HKMC_Navi_ExSL: in front of every trap-info call the stock sender makes (updateTBTTrapInfoNew, three; the
-        17-int updateTBTTrapInfo in message/a, one) NaviBar.info / NaviBar.trap17 give the bar to send, NaviBar.after()
-        follows the call. The 17-int call in NaviSpecialReceiver (the all-zero clear frame the head unit sends when it
-        wakes) is left as it is.
-
-Each place must be found exactly once (the navigation: the counts above) and the Bar classes not be there yet;
-otherwise nothing is written and the exit status is 1 (the profile keeps its earlier build). The Bar classes themselves
-are added by the caller (src/tbt/bar.sh).
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys
@@ -76,7 +48,6 @@ def set_method(rel, header, fn):
 
 
 def leafia_window():
-    """LeafiaStandard: 457 -> Near.window() in bar, format and stock"""
     rel = 'com/leafia/kr/LeafiaStandard.smali'
     s = text(rel)
     if not s.startswith('.class public final Lcom/leafia/kr/LeafiaStandard;\n'):

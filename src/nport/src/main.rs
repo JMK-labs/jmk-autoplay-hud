@@ -1,9 +1,3 @@
-//! nport: `nport deodex <app.odex> <framework_dir> <out.dex>`, `nport port <rules> <app.odex> <framework_dir> <out.dex>
-//! <report.json>`, `nport info <file>`; on the build machine also `nport mkrules ...` (feature `host`).
-//! Exit 0 = done, 10 = cannot do this one (leave the app stock), 1 = tool error.
-//!
-//! Every failure comes here as an `Err` and leaves through the exit code; nothing below panics on purpose. Messages are
-//! written with `write!` and the result dropped, because `println!` panics when the stream is closed.
 #![forbid(unsafe_code)]
 #![deny(
     clippy::unwrap_used,
@@ -274,7 +268,7 @@ fn port(rules: &Path, app: &Path, fw: &Path, out: &Path, report: &Path) -> ExitC
 }
 
 fn main() -> ExitCode {
-    // arguments as the OS gives them: a path need not be UTF-8
+
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let cmd = args.get(1).and_then(|s| s.to_str());
     if let Some(code) = mkrules(&args) {

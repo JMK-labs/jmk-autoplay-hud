@@ -1,8 +1,4 @@
-"""aaver-lib-test.py <patched libautoreceiver_infobank.so>...: jmk-autoplay-hud (AGPL-3.0). The REAL patched library (the aa-guidance-infobank recipe applied by
-AutoPlay's so-port) in Unicorn: its PT_LOAD segments (the added one too) mapped, Controller::sendVersionRequest run from its first instruction; its calls are caught at
-their targets (read from objdump: operator new[], the internal send, operator delete[], __android_log_buf_print) and the open / read / close system calls answered
-by a fake file table. Checked per case: the 6 bytes the send gets, the send's length 6, our log line, the stock log line's two numbers, the function returns 0 with
-sp as it came. Needs unicorn and objdump (Apple's works); without unicorn: SKIP."""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import re, struct, subprocess, sys
 try:
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_INTR, UC_HOOK_CODE

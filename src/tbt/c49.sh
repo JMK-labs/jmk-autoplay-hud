@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# 0.6.3 (set h30): an h26 result dex of HKMC_GPM (every profile's) -> the same build with Android Auto's roundabout near layout always 32 (Turns.aaRound,
-# TurnsOut.aaNear; rule "near-roundabout"):
-#   src/tbt/c49.sh gpm <result dex> <out dex>
-#       classes Turns and TurnsOut replaced (nothing else: the other classes keep the bytes the result has)
-# Exit 3: the base build is not the expected one, or a call does not fit. Steps and tools as c48.sh: javac (Java 7, android-19; -encoding UTF-8), the Android SDK's d8 (--min-api 19),
-# baksmali / smali 2.5.2 (-a 19, one thread: the same input gives the same bytes). Then every call into com/jmk/hud of the result is checked against the methods the result has.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 3 ] && [ "$1" = gpm ] || { sed -n 2,7p "$0"; exit 2; }
@@ -13,7 +7,7 @@ B=$here/bar/com/jmk/hud; T=$here/turns/com/jmk/hud; C=$here/com/jmk/hud; L=$here
 srcs=("$B/Bar.java" "$B/BarOut.java" "$B/Near.java" "$B/SpeedWindow.java" "$B/EvtLine.java" "$T/Turns.java" "$T/TurnsOut.java" "$C/Evt.java" "$C/Resub.java" "$C/RawLanes.java" "$C/Lanes.java"
       "$C/BtKeep.java" "$B/Guide.java" "$B/GuideKind.java" "$B/Trig.java" "$B/Word.java" "$B/LaneStale.java" "$B/Facility.java" "$B/Release.java" "$B/Vals.java" "$B/HudList.java" "$C/Idx.java"
       "$B/Words.java" "$B/Out.java" "$B/AaEnd.java" "$C/EndLog.java" "$C/Keep.java" "$C/TbtClear.java" "$C/TextLog.java" "$C/Callout.java"
-      "$here/../porter/stock/gpm/com/jmk/hud/Stock.java")   # Stock (the porter path's direct calls, 6t F2) only so the sources compile; its class is not put into the result
+      "$here/../porter/stock/gpm/com/jmk/hud/Stock.java")
 while IFS= read -r f; do srcs+=("$f"); done < <(find "$L" -name '*.java' | sort)
 fam="Turns TurnsOut"; need="Near Guide AaEnd TextLog Word Out Turns TurnsOut"
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}

@@ -3,23 +3,23 @@ package com.jmk.hud;
 import android.os.SystemClock;
 import android.util.Log;
 
-/**
- * jmk-autoplay-hud 0.3.4 (AGPL-3.0, as this package; JMK's own code). The CarPlay route guidance is subscribed again once per connection of a wireless
- * CarPlay client, when the stock says the iAP2 session of the CarPlay channel has started.
- *
- * The event is the stock's own: HKMC_DiPO's Bridge.dipoDropNoti(0) on a wireless CarPlay-channel session (Leafia posts its CpIapResume there; the hook
- * is the line after that post, so a USB or non-wireless session never gets here). {@link #session()} counts the generations (Bridge.onCpClientConnected);
- * {@link #identified()} runs the restart once per generation, on a thread of its own, through the stock's own method of the owner
- * (com.daudio.app.dipo.e.u.leafiaOwner.leafiaRestartRouteGuidance: stop RouteGuidanceComponent0, 200 ms, start again), which is the same call the
- * session-end restart makes (Evt.restart). No wait of ours.
- *
- * Counting: EVT cp-resub why=restart gen= res=ok|none|err, and when the first route-guidance message (id 0x5200..0x5203) comes after it,
- * EVT cp-resub-first gen= ms= (the time from the restart): the field tells whether a wait would ever be needed.
- * Every call is inside try / catch Throwable: a failure here never touches the connection.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class Resub {
     private static final String TAG = "JMKHUD";
-    /** 26 B <= KitKat 31 B; optional delayed 2nd resub (ms, 2000..15000; 0/empty = OFF; GitHub #74). */
+
     static final String PROP_DELAY_MS = "persist.gen5w.hud.resub.ms";
     static final int DELAY_MIN = 2000, DELAY_MAX = 15000;
     private static int gen;
@@ -31,7 +31,7 @@ public final class Resub {
 
     private Resub() { }
 
-    /** A new connection of the CarPlay client (Bridge.onCpClientConnected). */
+
     public static void session() {
         try {
             synchronized (Resub.class) {
@@ -40,11 +40,11 @@ public final class Resub {
                 seenActive = false;
             }
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
-    /** The stock's iAP2 session of the wireless CarPlay channel started (noti 0): subscribe the route guidance again, once per generation. */
+
     public static void identified() {
         try {
             int g;
@@ -57,16 +57,16 @@ public final class Resub {
             t.setDaemon(true);
             t.start();
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
     static boolean isSeenActive() { return seenActive; }
 
-    /**
-     * Bytes of the iAP2 relay on their way from the phone to the car's iAP2 service (the same three hand-overs as Evt.iapIn): while a restart waits for its first
-     * route-guidance message (id 0x5200..0x5203; each message starts with 0x40 0x40, a length and the id), one line with the time since the restart. Nothing is kept of the bytes.
-     */
+
+
+
+
     public static void iapIn(byte[] b, int len) {
         try {
             if (b == null || len < 6) return;
@@ -84,11 +84,11 @@ public final class Resub {
             }
             if (sawAny && waiting) first();
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
-    /** The first route-guidance message after the restart: one line with the time since the restart. */
+
     static void first() {
         try {
             long ms;
@@ -101,11 +101,11 @@ public final class Resub {
             }
             Log.i(TAG, "EVT cp-resub-first gen=" + g + " ms=" + ms + " seq=" + Evt.nextSeq() + " pid=" + android.os.Process.myPid());
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
-    /** The restart of generation g; res: ok (the stock method ran), none (the owner is not there yet), err (the call threw). */
+
     static String restart(int g) {
         return restartWhy(g, "restart", "handover");
     }
@@ -113,7 +113,7 @@ public final class Resub {
     static String restartWhy(int g, String why, String trig) {
         String res;
         try {
-            Object owner = Stock.leafiaOwner();   // 6t F2: e/u.leafiaOwner read directly (was Class.forName of the obfuscated class name)
+            Object owner = Stock.leafiaOwner();
             if (owner == null) {
                 res = "none";
             } else {
@@ -135,7 +135,7 @@ public final class Resub {
         try {
             Log.i(TAG, "EVT cp-resub why=" + why + " gen=" + g + " res=" + res + " seq=" + Evt.nextSeq() + " pid=" + android.os.Process.myPid());
         } catch (Throwable t) {
-            // never worth a failure
+
         }
         return res;
     }
@@ -160,26 +160,26 @@ public final class Resub {
         }
     }
 
-    // ------------------------------------------------------------------------------------------------ the route guidance trace (log only, nothing decided by it)
-    /*
-     * 0.7.1 late (the 0.7.0 counts "cp real=0" and "resub first=ge5000" were read as "mostly no CarPlay guidance used" (a hypothesis)): what came after a restart of the
-     * route guidance, so the next field data settles it. A window opens at a restart: trig=handover (this class: the wireless connection's own restart), source-change
-     * (Evt.restart: the stock restart after a source change), resub (Evt.end why=restart: the restart the local JMK service asked for). Each route guidance update (0x5201,
-     * RawLanes.cur) and maneuver update (0x5202) is noted while it is open; it closes at the first update in route state 1 with a current maneuver (why=cur), at the end of
-     * the guidance (why=end), at the next restart (why=next) or, read at the next update, after TRACE_CAP_MS (why=cap). At each counted end of a CarPlay guidance (Evt.end) one
-     * line says why and how many real updates (route state 1 with a current maneuver) came since the end before. Numbers and fixed words only; at most TRACE_LINES lines in
-     * TRACE_WINDOW_MS. No thread, no timer, no Binder: called on the callers' threads, every entry in try / catch Throwable.
-     *   EVT cp-rg start trig=<handover|resub|source-change> gen=<n> fw=<V0nn|-> seq= pid=
-     *   EVT cp-rg first trig= rg=<ms|-> man=<ms|-> cur=<ms|-> st=<states seen in order, e.g. 0>3>1|-> n=<0x5201 updates> why=<cur|end|next|cap> seq= pid=
-     *   EVT cp-rg end why=<the tbt-end reason> st=<last route state|-> real=<n> trig=<last restart|-> ms=<since that restart|-> seq= pid=
-     * fw: the version word (V039, V040, ...) of ro.build.product, the firmware the car runs (the iAP2 code family is the port report's fam=, joined on the server).
- * Kill switch: persist.gen5w.hud.rgtrace.off = 1 (server flag hud_rgtrace=0; absent = on) -> every trace entry returns at once (RawLanes.rgOff, read at most every 3 s).
-     */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     static final long TRACE_CAP_MS = 600000L;
     static final int TRACE_LINES = 40;
     static final long TRACE_WINDOW_MS = 600000L;
     static final int ST_MAX = 8;
-    /** tests: the time in ms (-1: SystemClock) */
+
     static long clock = -1L;
     private static boolean tOpen;
     private static String tTrig;
@@ -190,19 +190,19 @@ public final class Resub {
     private static final StringBuilder T_ST = new StringBuilder();
     private static long linesAt = Long.MIN_VALUE;
     private static int lines;
-    /** the firmware version word (null: not read yet) */
+
     static String fwTok;
-    /** the last trace line (the JVM tests read it) */
+
     static String traceLast;
 
     private static long tnow() {
         return clock >= 0 ? clock : SystemClock.elapsedRealtime();
     }
 
-    /** a restart of the route guidance ran: a new window (an open one closes with why=next) */
+
     public static void trace(String trig) {
         try {
-            if (RawLanes.rgOff()) return;   // 0.7.1 late: the kill switch hud_rgtrace=0
+            if (RawLanes.rgOff()) return;
             synchronized (Resub.class) {
                 long t = tnow();
                 if (tOpen) close("next", t);
@@ -219,15 +219,15 @@ public final class Resub {
                 line("EVT cp-rg start trig=" + trig + " gen=" + gen + " fw=" + fw(), t);
             }
         } catch (Throwable t) {
-            // a log line only
+
         }
     }
 
-    /** RawLanes.cur, a route guidance update (0x5201): its state (item 1, Integer.MIN_VALUE: not carried) and current maneuver (item 13, -1: not carried) */
+
     public static void traceRoute(int state, int curIdx) {
         try {
             if (state == 1 || state == 3 || state == 4 || state == 5 || state == 6) seenActive = true;
-            if (RawLanes.rgOff()) return;   // 0.7.1 late: the kill switch hud_rgtrace=0
+            if (RawLanes.rgOff()) return;
             synchronized (Resub.class) {
                 if (state != Integer.MIN_VALUE) lastSt = state;
                 if (lastSt == 1 && curIdx >= 0) real++;
@@ -251,28 +251,28 @@ public final class Resub {
                 }
             }
         } catch (Throwable t) {
-            // a log line only
+
         }
     }
 
     private static int lastAdded = -1;
 
-    /** RawLanes.cur, a maneuver update (0x5202) */
+
     public static void traceManeuver() {
         try {
-            if (RawLanes.rgOff()) return;   // 0.7.1 late: the kill switch hud_rgtrace=0
+            if (RawLanes.rgOff()) return;
             synchronized (Resub.class) {
                 if (tOpen && tMan < 0) tMan = tnow() - tAt;
             }
         } catch (Throwable t) {
-            // a log line only
+
         }
     }
 
-    /** Evt.end (counted, CarPlay): why the guidance ended, the last route state, the real updates since the end before */
+
     public static void traceEnd(String why) {
         try {
-            if (RawLanes.rgOff()) return;   // 0.7.1 late: the kill switch hud_rgtrace=0
+            if (RawLanes.rgOff()) return;
             synchronized (Resub.class) {
                 long t = tnow();
                 line("EVT cp-rg end why=" + why + " st=" + (lastSt >= 0 ? String.valueOf(lastSt) : "-") + " real=" + real + " trig=" + (tTrig != null ? tTrig : "-")
@@ -282,7 +282,7 @@ public final class Resub {
                 lastSt = -1;
             }
         } catch (Throwable t) {
-            // a log line only
+
         }
     }
 
@@ -307,11 +307,11 @@ public final class Resub {
             traceLast = l;
             Log.i(TAG, l);
         } catch (Throwable x) {
-            // a log line only
+
         }
     }
 
-    /** the version word V<3 digits> of ro.build.product (NQ5.KOR.0000.V040.001.261103 -> V040), read once; "-" when there is none */
+
     static String fw() {
         String f = fwTok;
         if (f != null) return f;
@@ -335,7 +335,7 @@ public final class Resub {
         return "-";
     }
 
-    /** tests: forget the trace */
+
     static synchronized void traceForget() {
         tOpen = false;
         tTrig = null;
@@ -365,7 +365,7 @@ public final class Resub {
                     restartWhy(g, "delay", "delay");
                 }
             } catch (Throwable t) {
-                // never worth a failure
+
             }
         }
     }

@@ -2,21 +2,21 @@ package com.jmk.hud;
 
 import java.util.HashMap;
 
-/**
- * jmk-autoplay-hud 0.8.5 on the Mac JVM (test/jvm/run-jvm.sh runs it): CarPlay, the frame waits for the new maneuver's own distance (hud_cpwait, on as shipped). The patterns are the field's
- * (12-23, 1,045 index changes of 41 cars): index and metres only. An update runs as u.a has it: Word.cp (the road name), TurnsOut.cpFar (0 = nothing goes out), LeafiaCpStandard.format.
- */
+
+
+
+
 public final class CpWaitTest {
     static int ok, bad;
     static final HashMap<String, String> P = new HashMap<String, String>();
     static int[] facts;
-    /** the stock route guidance object: Near reads its maneuver list bd by name */
+
     static final class FakeC { int[] bd = { 0 }; }
 
     static FakeC c;
     static StringBuilder out;
 
-    /** the stock's update method and the main looper: the limit is kept, silence() lets it run (FrameWaitWalkTest walks the orders) */
+
     static final class Run implements Near.CpRun {
         Runnable last;
         boolean can = true, ours = true;
@@ -48,13 +48,13 @@ public final class CpWaitTest {
         Near.cpRun = run = new Run();
     }
 
-    /** one update ms after the last one: the frame that goes out "index:metres name", or "-" */
+
     static void upd(long ms, int idx, int metres, String name) {
         Near.clock += ms;
         frame(idx, metres, name);
     }
 
-    /** u.a */
+
     static void frame(int idx, int metres, String name) {
         c.bd = new int[] { idx };
         facts = new int[] { 2, 0, 0, 0, 0, 1, metres };
@@ -93,7 +93,7 @@ public final class CpWaitTest {
         eq("the last limit: after 3 s the frame goes out as it is", "4:14 r4, - r4, - r4, 5:-1 r5, 5:600 r5", run(new int[][] { { 4, 14 }, { 5, -1 }, { 5, -1, 1500 }, { 5, -1, 1600 }, { 5, 600 } }));
         start();
         eq("another index while waiting: that one's distance counts", "4:14 r4, - r4, 6:900 r6", run(new int[][] { { 4, 14 }, { 5, -1 }, { 6, 900 } }));
-        // the phone names the next maneuver and says no more (a red light: 25 to 39 s in the field)
+
         start();
         run(new int[][] { { 4, 14 }, { 5, 14 } });
         Near.clock += 3000L;
@@ -110,19 +110,19 @@ public final class CpWaitTest {
         start();
         run.can = false;
         eq("  a stock without that method: nothing waits (0.8.4)", "4:14 r4, 5:14 r5", run(new int[][] { { 4, 14 }, { 5, 14 } }));
-        // one wait, one clock, whatever its updates look like (Gemini, M5)
+
         start();
         eq("old metres, then none, then old: 3 s in all", "4:14 r4, - r4, - r4, 5:14 r5", run(new int[][] { { 4, 14 }, { 5, 14 }, { 5, -1, 2500 }, { 5, 14, 500 } }));
-        // the route is made again
+
         start();
         run(new int[][] { { 4, 14 }, { 5, -1 } });
         facts = new int[] { 2, 0, 0, 0, 0, 5, -1 };
         Word.cp("u", "id", c, "x");
         eq("rerouting: no wait", true, TurnsOut.cpFar("u", "id", c, 0, 65) != 0);
-        // the switch
+
         start(Near.P_CPWAIT_OFF);
         eq("hud_cpwait=0: 0.8.4, every update goes out as it is", "9:60 r9, 9:40 r9, 9:24 r9, 12:11 r12, 12:11 r12, 12:1800 r12, 12:1790 r12", run(left));
-        // both switches: the held update is judged once
+
         start(Near.P_CPD0_ON);
         eq("with hud_cpd0 on (as the server has it): the same", "9:60 r9, 9:40 r9, 9:24 r9, - r9, - r9, 12:1800 r12, 12:1790 r12", run(left));
         eq(Near.P_CPWAIT_OFF + " fits KitKat", true, Near.P_CPWAIT_OFF.length() <= 31);

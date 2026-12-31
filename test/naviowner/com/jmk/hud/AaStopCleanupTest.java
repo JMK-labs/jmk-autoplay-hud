@@ -3,11 +3,11 @@ package com.jmk.hud;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * JVM unit tests for {@link AaStopCleanup}: silent GpmNaviTBTManager.stop() cleanup, idempotency,
- * cross-process MainOwner veto (CarPlay takeover preservation), Option A smali entry, isManagerLive
- * field inspection, and off-switch preservation.
- */
+
+
+
+
+
 public final class AaStopCleanupTest {
     static int ok, bad;
 
@@ -135,7 +135,7 @@ public final class AaStopCleanupTest {
     public static void main(String[] args) {
         check("PROP_OFF <= 31B", AaStopCleanup.PROP_OFF.length() <= 31);
 
-        // 1. Silent stop while AA owns cluster -> cleans local caches + onStatus(2) + commits MainOwner cleared
+
         TestHooks h = setup();
         FakeMgr mgr = new FakeMgr();
         mgr.mNavLive = true;
@@ -150,19 +150,19 @@ public final class AaStopCleanupTest {
         check("onStatus(2) invoked once", h.inactiveCalls == 1 && mgr.statusCalls == 1 && mgr.lastStatus == 2);
         check("MainOwner committed cleared (active=0)", h.commitClearedCalls == 1 && MainOwner.activeRole() == MainOwner.ROLE_NONE);
 
-        // 2. Idempotency: second stop() on same manager does NOT emit a second blank
+
         int out2 = AaStopCleanup.onStop(mgr, true);
         check("duplicate stop returns ALREADY_INACTIVE without second onStatus(2)",
             out2 == AaStopCleanup.OUTCOME_ALREADY_INACTIVE && h.inactiveCalls == 1 && h.localClears == 2);
 
-        // 3. Re-arming guidance on same manager allows next silent stop to clean again
+
         mgr.mNavLive = true;
         AaStopCleanup.onGuidanceActive(mgr);
         MainOwner.commitSent(MainOwner.ROLE_AA);
         int out3 = AaStopCleanup.onStop(mgr, true);
         check("re-armed guidance cleans again on next silent stop", out3 == AaStopCleanup.OUTCOME_CLEANED && h.inactiveCalls == 2);
 
-        // 4. Normal onStatus(2) already ran (navLive == false) -> stop() is idempotent no-op for cluster
+
         h = setup();
         FakeMgr mgrNorm = new FakeMgr();
         AaStopCleanup.onNormalInactive(mgrNorm);
@@ -170,24 +170,24 @@ public final class AaStopCleanupTest {
         check("normal inactive then stop -> ALREADY_INACTIVE, 0 cluster clears",
             outNorm == AaStopCleanup.OUTCOME_ALREADY_INACTIVE && h.inactiveCalls == 0 && h.localClears == 1);
 
-        // 5. Cross-process MainOwner veto: CarPlay took over before delayed AA stop()
+
         h = setup();
         FakeMgr mgrVeto = new FakeMgr();
         mgrVeto.mNavLive = true;
         AaStopCleanup.onGuidanceActive(mgrVeto);
         MainOwner.commitSent(MainOwner.ROLE_AA);
-        // CarPlay draws on cluster
+
         h.env.pid = 2222;
         MainOwner.commitSent(MainOwner.ROLE_CP);
         h.env.pid = 1111;
-        // Now delayed AA stop() arrives
+
         int outVeto = AaStopCleanup.onStop(mgrVeto, true);
         check("CarPlay takeover vetoes AA stop cluster clear", outVeto == AaStopCleanup.OUTCOME_VETOED_BY_OWNER);
         check("vetoed stop still clears local caches and revokes local owner", h.localClears == 1 && h.revokeCalls == 1);
         check("vetoed stop does NOT call onStatus(2) and preserves CP ownership",
             h.inactiveCalls == 0 && mgrVeto.statusCalls == 0 && MainOwner.activeRole() == MainOwner.ROLE_CP);
 
-        // 6. Option A smali entry (shouldInvokeInactive + afterInactive)
+
         h = setup();
         FakeMgr mgrSmali = new FakeMgr();
         mgrSmali.mNavLive = true;
@@ -202,7 +202,7 @@ public final class AaStopCleanupTest {
         check("Option A committed cleared and prevents duplicate",
             MainOwner.activeRole() == MainOwner.ROLE_NONE && !AaStopCleanup.shouldInvokeInactive(mgrSmali, true));
 
-        // 7. isManagerLive field inspection
+
         FakeMgr fm = new FakeMgr();
         check("idle FakeMgr not live", !AaStopCleanup.isManagerLive(fm));
         fm.mChangedDistance = 15.5f;
@@ -215,7 +215,7 @@ public final class AaStopCleanupTest {
         im.mNavLive = 1;
         check("int mNavLive=1 detected live", AaStopCleanup.isManagerLive(im));
 
-        // 8. Off-switch preserves legacy stop() behaviour (local caches cleared, no synthetic onStatus(2))
+
         h = setup();
         h.env.props.put(AaStopCleanup.PROP_OFF, "1");
         FakeMgr mgrOff = new FakeMgr();

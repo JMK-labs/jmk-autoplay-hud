@@ -1,9 +1,8 @@
-# sourced by hud-fw-test.sh: the HUD add-on and Wireless AutoPlay after one firmware update, both packages' real code on one fake car (PROCESS-FLOWS 6z.4 here, 5f in Wireless AutoPlay's branch)
 echo "---- both packages after one firmware update"
 command -v javac >/dev/null 2>&1 || PATH="/opt/homebrew/opt/openjdk@17/bin:$PATH"
 mkdir -p "$WORK/j"
 javac -nowarn -encoding UTF-8 -sourcepath "$(echo "$AP"/contr*/src):$AP/apps/jmk-autoplay/src" -d "$WORK/j" "$here/FwJoint.java" 2> "$WORK/j.err" || { cat "$WORK/j.err"; eq "AutoPlay's real classes compile" yes no; }
-both() {   # a car with both up on V039, then flashed to V040 and started: both down
+both() {
     car; python3 - "$T/system/xbin/nemesis" <<'P'
 import sys
 p=sys.argv[1]; s=open(p).read(); a='    "livepatch repair") '; assert s.count(a)==1
@@ -13,12 +12,12 @@ open(p,'w').write(s)
 P
     cp "$T/fw" "$T/ap.built"; BOOTS=-1; reboot; ap 1 p > /dev/null; flash V040; reboot; : > "$T/order"; BOOTS=0
 }
-reboot() {   # the unit starts again: both services die, NEMESIS mounts what still fits, the stock reads the features
+reboot() {
     BOOTS=$((BOOTS + 1)); hudgone; boot; rm -f "$T/ap.up" "$T/ap.features" "$T/data/nemesis/jmk-autoplay/marked"
     if cmp -s "$T/fw" "$T/ap.built"; then touch "$T/ap.up" "$T/ap.features"; fi
 }
 hudgone() { local p; for p in "$T"/proc/[0-9]*; do [ -d "$p" ] && rmdir "$p"; done; }
-hud() { svc 2>/dev/null; local l; [ -f "$ST/fw-wait" ] || return 0; while IFS= read -r l; do case "$l" in pid=*) mkdir -p "$T/proc/${l#pid=}" ;; esac; done < "$ST/fw-wait" 2>/dev/null; return 0; }   # one pass of the HUD's service, which then stays alive for the car
+hud() { svc 2>/dev/null; local l; [ -f "$ST/fw-wait" ] || return 0; while IFS= read -r l; do case "$l" in pid=*) mkdir -p "$T/proc/${l#pid=}" ;; esac; done < "$ST/fw-wait" 2>/dev/null; return 0; }
 ap() { JMK_HUD_TEST_ROOT=$T java -cp "$WORK/j" FwJoint "$T" "$1" "$2" 2>&1; }
 order() { echo $(cat "$T/order"); }
 up() { local h=down a=down; [ "$(st state)" = active ] && h=up; [ -f "$T/ap.up" ] && [ -f "$T/ap.features" ] && a=up; echo "hud $h ap $a"; }

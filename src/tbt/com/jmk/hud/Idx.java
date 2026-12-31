@@ -6,23 +6,23 @@ import com.tcc.iap2.Iap2NotiMsg;
 
 import java.util.HashSet;
 
-/**
- * jmk-autoplay-hud 0.3.20 (AGPL-3.0, as this package; JMK's own code). CarPlay: the maneuver index of the route guidance, and the maneuver messages, counted.
- *
- * The route guidance update (0x5201) carries the current maneuver list (item 13: the first entry is the maneuver the display shows). Some phones send, between the updates of the
- * maneuver they are at, one with a lower index (0.3.19 field data: index 0 between 9 and 9, and back), and the stock display then draws that lower maneuver's picture until the next
- * update. {@link #skip} puts a stop to it for the DiPO bridge's update handler:
- *   - the highest index of the route so far is kept; an update whose first entry is LOWER than it is ignored, as a whole (the stock handler returns at once),
- *   - unless a maneuver message (0x5202, {@link #man}) for that index arrived since the highest index was last raised: the route began again with new maneuvers, so the lower index is the
- *     real one, and the highest index starts over from it,
- *   - a lower index is ignored for at most {@link #LOW_RUN_MAX} updates in a row: a stray update is followed by the high one again, a lower index that keeps coming is the real one (one stray higher
- *     index, or a route whose first update comes with no state, would otherwise hide every update until the index caught up): the highest index starts over from it,
- *   - the highest index is forgotten when the route guidance state (item 1) is not "active" (1), and when the guidance ends ({@link #reset}, called by the end funnel). No time rule.
- * Lines (numbers only): "EVT cp-idx skip idx= highest= n=" (the first three of a route, then each tenth), "EVT cp-idx restart idx= highest= why=man|run",
- * "EVT cp-idx forget why=state|end" (when a highest index was kept),
- * "EVT cp-man idx= new|merge type= fields=" for each maneuver message (new: the first one for that index on this route; fields: a bit for each item id 0..30).
- * Nothing here ever throws; any failure lets the update through.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class Idx {
     private static final String TAG = "JMKHUD";
     private static final int STATE_ITEM = 1, LIST_ITEM = 13, ACTIVE = 1;
@@ -30,12 +30,12 @@ public final class Idx {
     static final int LOW_RUN_MAX = 3;
 
     private static int highest = -1, skipped, manLogs, lowRun;
-    private static final HashSet<Integer> man = new HashSet<Integer>();     // 0x5202 indices since the highest index was last raised
-    private static final HashSet<Integer> seen = new HashSet<Integer>();    // 0x5202 indices on this route
+    private static final HashSet<Integer> man = new HashSet<Integer>();
+    private static final HashSet<Integer> seen = new HashSet<Integer>();
 
     private Idx() { }
 
-    /** u.c (0x5201) in front of the stock code: true = ignore this update */
+
     public static synchronized boolean skip(Object msg) {
         try {
             if (!(msg instanceof Iap2NotiMsg)) return false;
@@ -50,7 +50,7 @@ public final class Idx {
                 if (id == STATE_ITEM) state = first(it);
                 else if (id == LIST_ITEM) first = first(it);
             }
-            if (state != Integer.MIN_VALUE && state != ACTIVE) {   // not active: loading, arrived, rerouting ...: a new route is coming
+            if (state != Integer.MIN_VALUE && state != ACTIVE) {
                 forget("state");
                 return false;
             }
@@ -60,7 +60,7 @@ public final class Idx {
         }
     }
 
-    /** the rule on its own (tests): the first entry of the maneuver list (MIN_VALUE: none in the update); true = ignore */
+
     static synchronized boolean take(int idx) {
         if (idx == Integer.MIN_VALUE || idx < 0) return false;
         if (highest < 0 || idx >= highest) {
@@ -71,14 +71,14 @@ public final class Idx {
             }
             return false;
         }
-        if (man.contains(Integer.valueOf(idx))) {   // the route began again with new maneuvers
+        if (man.contains(Integer.valueOf(idx))) {
             line("EVT cp-idx restart idx=" + idx + " highest=" + highest + " why=man");
             highest = idx;
             man.clear();
             lowRun = 0;
             return false;
         }
-        if (++lowRun > LOW_RUN_MAX) {   // it keeps coming: the lower index is the real one
+        if (++lowRun > LOW_RUN_MAX) {
             line("EVT cp-idx restart idx=" + idx + " highest=" + highest + " why=run");
             highest = idx;
             man.clear();
@@ -90,7 +90,7 @@ public final class Idx {
         return true;
     }
 
-    /** u.d (0x5202), through RawLanes.cur(msg, 2): one maneuver message */
+
     public static synchronized void man(Object msg) {
         try {
             if (!(msg instanceof Iap2NotiMsg)) return;
@@ -107,11 +107,11 @@ public final class Idx {
             }
             maneuver(idx, type, mask);
         } catch (Throwable t) {
-            // never worth a message
+
         }
     }
 
-    /** one maneuver message's numbers (tests) */
+
     static synchronized void maneuver(int idx, int type, int mask) {
         if (idx == Integer.MIN_VALUE || idx < 0) return;
         man.add(Integer.valueOf(idx));
@@ -122,7 +122,7 @@ public final class Idx {
         }
     }
 
-    /** the guidance ended (the end funnel) or the route is not active: the next route starts over */
+
     public static synchronized void reset() {
         forget("end");
     }
@@ -137,7 +137,7 @@ public final class Idx {
         seen.clear();
     }
 
-    /** the first number of an item (an int array, or a one or two byte value), MIN_VALUE when it is not there */
+
     private static int first(Iap2NotiMsg.Iap2ObjItem it) {
         int[] a = it.getItemIntArray();
         if (a != null && a.length > 0) return a[0];

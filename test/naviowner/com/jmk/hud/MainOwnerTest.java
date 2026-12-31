@@ -3,10 +3,10 @@ package com.jmk.hud;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * JVM unit tests for {@link MainOwner}: commit receipts, multi-owner arbitration, same-role PID restart,
- * one-way retirement, unpublished-write tolerance, expiration, and off-switch preservation.
- */
+
+
+
+
 public final class MainOwnerTest {
     static int ok, bad;
 
@@ -60,7 +60,7 @@ public final class MainOwnerTest {
     }
 
     public static void main(String[] args) {
-        // 1. Property name length & format/parse invariants
+
         check("PROP_MAIN <= 31B", MainOwner.PROP_MAIN.length() <= 31);
         check("PROP_OFF <= 31B", MainOwner.PROP_OFF.length() <= 31);
         String tok = MainOwner.format(MainOwner.ROLE_AA, 1234, 7L, 55000L, true);
@@ -78,7 +78,7 @@ public final class MainOwnerTest {
         }
         check("malformed tokens rejected", allRejected);
 
-        // 2. Single owner lifecycle
+
         FakeEnv e = setup();
         check("no commitSent -> canClear false", !MainOwner.canClear(MainOwner.ROLE_AA));
         check("initial activeRole is NONE", MainOwner.activeRole() == MainOwner.ROLE_NONE && !MainOwner.hasActivePhoneOwner());
@@ -92,43 +92,43 @@ public final class MainOwnerTest {
         check("after clear canClear false", !MainOwner.canClear(MainOwner.ROLE_AA));
         check("after clear activeRole NONE", MainOwner.activeRole() == MainOwner.ROLE_NONE && !MainOwner.hasActivePhoneOwner());
 
-        // 3. Multi-owner transition (AA -> CP at exact same millisecond) + permanent retirement
+
         e = setup();
         e.now = 20000L;
         e.pid = 2001;
         MainOwner.commitSent(MainOwner.ROLE_AA);
         check("AA initially owns", MainOwner.canClear(MainOwner.ROLE_AA));
-        // Simulate CP process drawing at the exact same millisecond
+
         e.pid = 3002;
         MainOwner.Receipt cp1 = MainOwner.commitSent(MainOwner.ROLE_CP);
         check("CP took over at same ms", cp1 != null && MainOwner.activeRole() == MainOwner.ROLE_CP);
-        // Delayed AA clear attempts to clear -> rejected & retired
+
         e.pid = 2001;
         check("delayed AA canClear rejected after CP takeover", !MainOwner.canClear(MainOwner.ROLE_AA));
         check("AA is permanently retired", MainOwner.isRetired(MainOwner.ROLE_AA));
-        // Even if prop read later fails or clears, retired AA still cannot clear
+
         e.failGet = true;
         check("retired AA still rejected on transient read failure", !MainOwner.canClear(MainOwner.ROLE_AA));
         e.failGet = false;
         e.props.remove(MainOwner.PROP_MAIN);
         check("retired AA still rejected even if prop emptied", !MainOwner.canClear(MainOwner.ROLE_AA));
-        // Fresh AA draw un-retires AA
+
         MainOwner.Receipt aa2 = MainOwner.commitSent(MainOwner.ROLE_AA);
         check("fresh AA commitSent un-retires AA", aa2 != null && !MainOwner.isRetired(MainOwner.ROLE_AA) && MainOwner.canClear(MainOwner.ROLE_AA));
-        // Now CP's delayed clear is rejected
+
         e.pid = 3002;
         check("delayed CP canClear rejected after AA re-takeover", !MainOwner.canClear(MainOwner.ROLE_CP) && MainOwner.isRetired(MainOwner.ROLE_CP));
 
-        // 4. Same-role process restart (AA pid 4001 superseded by AA pid 4002)
+
         e = setup();
         e.pid = 4001;
         e.now = 30000L;
         MainOwner.commitSent(MainOwner.ROLE_AA);
-        // External newer AA process writes its own receipt with pid=4002
+
         e.props.put(MainOwner.PROP_MAIN, MainOwner.format(MainOwner.ROLE_AA, 4002, 1L, 30001L, true));
         check("old AA pid rejected when newer AA pid wrote", !MainOwner.canClear(MainOwner.ROLE_AA) && MainOwner.isRetired(MainOwner.ROLE_AA));
 
-        // 5. Same-role, same-pid stale serial (higher serial written externally)
+
         e = setup();
         e.pid = 5001;
         e.now = 40000L;
@@ -136,7 +136,7 @@ public final class MainOwnerTest {
         e.props.put(MainOwner.PROP_MAIN, MainOwner.format(MainOwner.ROLE_AA, 5001, 99L, 40000L, true));
         check("stale serial rejected", !MainOwner.canClear(MainOwner.ROLE_AA));
 
-        // 6. External active=0 cleared receipt rejects duplicate clear
+
         e = setup();
         e.pid = 6001;
         e.now = 50000L;
@@ -144,7 +144,7 @@ public final class MainOwnerTest {
         e.props.put(MainOwner.PROP_MAIN, MainOwner.format(MainOwner.ROLE_CP, 6001, 2L, 50100L, false));
         check("external active=0 receipt rejects clear", !MainOwner.canClear(MainOwner.ROLE_CP) && MainOwner.isRetired(MainOwner.ROLE_CP));
 
-        // 7. Expiration (TTL) & future skew
+
         e = setup();
         e.now = 100000L;
         MainOwner.expireMs = 5000L;
@@ -153,7 +153,7 @@ public final class MainOwnerTest {
         check("at exact TTL boundary still valid", MainOwner.canClear(MainOwner.ROLE_AA) && MainOwner.activeRole() == MainOwner.ROLE_AA);
         e.now = 105001L;
         check("past TTL expired -> activeRole NONE", MainOwner.activeRole() == MainOwner.ROLE_NONE && !MainOwner.hasActivePhoneOwner());
-        // audit D M8: our own token is still the one in the property: ours to clear at any age (a phone silent for more than three minutes, then its guidance ends)
+
         check("past TTL, own token in the property -> canClear", MainOwner.canClear(MainOwner.ROLE_AA) && !MainOwner.isRetired(MainOwner.ROLE_AA));
         e.now = 100000L + 7200000L;
         check("two hours later the same, and the clear is written down", MainOwner.canClear(MainOwner.ROLE_AA) && MainOwner.commitCleared(MainOwner.ROLE_AA) != null
@@ -164,7 +164,7 @@ public final class MainOwnerTest {
             e.now = 100000L;
             MainOwner.expireMs = 5000L;
             MainOwner.commitSent(MainOwner.ROLE_AA);
-            e.now = 200000L;   // our token is old
+            e.now = 200000L;
             String what;
             if (k == 0) { what = "another owner's fresh token"; e.props.put(MainOwner.PROP_MAIN, MainOwner.format(MainOwner.ROLE_CP, 7200, 1L, 199000L, true)); }
             else if (k == 1) { what = "another owner's old token"; e.props.put(MainOwner.PROP_MAIN, MainOwner.format(MainOwner.ROLE_CP, 7200, 1L, 101000L, true)); }
@@ -180,25 +180,25 @@ public final class MainOwnerTest {
         MainOwner.commitSent(MainOwner.ROLE_AA);
         e.now = 105001L;
         check("a token that was never published, past TTL -> no clear, as before", !MainOwner.canClear(MainOwner.ROLE_AA));
-        // Future timestamp beyond FUTURE_SKEW_MS
+
         e = setup();
         e.now = 10000L;
         e.props.put(MainOwner.PROP_MAIN, MainOwner.format(MainOwner.ROLE_CP, 7001, 1L, 20000L, true));
         check("future-skewed receipt treated as expired", MainOwner.activeRole() == MainOwner.ROLE_NONE);
 
-        // 8. Unpublished write tolerance (setProp denied) vs foreign overwrite after failed publish
+
         e = setup();
         e.now = 70000L;
         e.props.put(MainOwner.PROP_MAIN, MainOwner.format(MainOwner.ROLE_CP, 8001, 1L, 69000L, false));
         e.failSet = true;
         MainOwner.commitSent(MainOwner.ROLE_AA);
         check("unpublished write tolerates unchanged pre-write prop", MainOwner.canClear(MainOwner.ROLE_AA));
-        // Now another process DOES write a new receipt -> must veto!
+
         e.failSet = false;
         e.props.put(MainOwner.PROP_MAIN, MainOwner.format(MainOwner.ROLE_CP, 8002, 1L, 70100L, true));
         check("unpublished write vetoed once prop changes to new peer", !MainOwner.canClear(MainOwner.ROLE_AA) && MainOwner.isRetired(MainOwner.ROLE_AA));
 
-        // 9. revokeLocal drops local ownership without touching shared prop
+
         e = setup();
         e.pid = 9001;
         MainOwner.commitSent(MainOwner.ROLE_AA);
@@ -206,7 +206,7 @@ public final class MainOwnerTest {
         MainOwner.revokeLocal(MainOwner.ROLE_AA);
         check("revokeLocal clears local ownership and keeps shared prop", !MainOwner.isLocallyOwned(MainOwner.ROLE_AA) && !MainOwner.canClear(MainOwner.ROLE_AA) && saved.equals(e.props.get(MainOwner.PROP_MAIN)));
 
-        // 10. Off-switch preserves legacy unconditional behaviour
+
         e = setup();
         e.props.put(MainOwner.PROP_OFF, "1");
         check("off-switch detected", MainOwner.isOff());

@@ -1,31 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.1.34 (AGPL-3.0, as this package): the turn pictures of the cluster / HUD as the stock Korean
-navigation draws them (com/jmk/hud/Turns.java decides, TurnsOut.java is the hooks' side).
-
-    src/tbt/turns.py <gpm|dipo> <smali tree>
-
-Leafia's turn code stays; these hooks change only what Turns lists. Per app:
-
-  gpm   HKMC_GPM (Android Auto; a 0.1.33 result: GpmNaviTBTManager, com/leafia/kr, com/jmk/hud/Near with window()):
-          1. GpmNaviTBTManager.setRampDisplayType, in front of its one return:
-             mDisplayType = TurnsOut.aaFar(event, side, mDisplayType)       (on-ramp 161 / 162 / 160, off-ramp 164 / 165 / 163);
-          2. LeafiaTurn.standard, in front of LeafiaStandard.format (same arguments): TurnsOut.aaNear(...); a result is
-             returned as the near layout (on-ramp, fork), null goes on to LeafiaStandard.format;
-          3. GpmNaviTBTManager.updateTBTInfo, after BarOut.aa, before the one updateTBTInfo send:
-             direction = TurnsOut.aaDir(result, direction); TurnsOut.aaIn(mTurnAngle, mDisplayType);
-             TurnsOut.aaOut(mEvent, mTurnSide, display type, direction)      (the log line).
-  dipo  HKMC_DiPO bridge build (CarPlay; a 0.1.33 result: e/u.smali, com/leafia/kr, com/jmk/hud/Near with window()):
-          1. u.a, the one LeafiaCpStandard.projection call: the number before it is kept, after it
-             icon = TurnsOut.cpFar(u, component, route guidance, number before, number after);
-          2. LeafiaCpStandard.format, after its nativeTurn call: native = TurnsOut.cpNear(native, facts);
-          3. u.a, in front of jmkMark (before the one updateTBTInfo send): TurnsOut.cpSent(far icon, display type,
-             direction)                                                       (the log line).
-        LeafiaCpStandard.facts(Object, Object, Object) must be there (TurnsOut reads it by reflection).
-        The turn-by-turn-only DiPO build (no com/leafia/kr) has no projection and no near layout: refused.
-
-Each place must be found exactly once and the Turns hooks not be there yet; otherwise nothing is written and the exit
-status is 1 (the profile keeps its earlier build). The Turns classes themselves are added by the caller (src/tbt/turns.sh).
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys

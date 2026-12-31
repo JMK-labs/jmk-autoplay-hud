@@ -4,11 +4,11 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * jmk-autoplay-hud 0.6.5 test (never in a package): on the API 19 emulator, against a REAL HKMC_GPM build made by src/tbt/c52.sh, Leafia's Snapshot.primaryIndex() goes through
- * Out.aaPrimary on its three return paths (not fresh, a turn found in the loop, the end) and gives Out's answer. Reflection only (Leafia's constructors are private).
- * test/primary/run-primary.sh runs it. Prints "primary: N ok, M bad".
- */
+
+
+
+
+
 public final class PrimaryRun {
     static int ok, bad;
     static Class<?> snapC, stepC, manC, outC;
@@ -65,7 +65,7 @@ public final class PrimaryRun {
         sink.setAccessible(true);
         StringBuilder b = new StringBuilder();
         sink.set(null, b);
-        // a bare dalvikvm has no framework natives (SystemClock, Process.myPid): the test clock; the lines may fail to be written, which must never change an answer
+
         Field clock = Class.forName("com.jmk.hud.Trig").getDeclaredField("clock");
         clock.setAccessible(true);
         clock.set(null, 1000L);

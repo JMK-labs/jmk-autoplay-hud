@@ -1,12 +1,6 @@
 #!/system/bin/sh
-# jmk-autoplay-hud (AGPL-3.0): the migration's first step (migrate.meta preflight). JMK Wireless AutoPlay must be installed and at least FLOOR below (the first build that carries the patch set of this package: an older one does not know it, and hud-ask refuses).
-# Decided here, before the restore and the uninstall of a legacy HUD: NEMESIS would refuse the new HUD on the same rule (its depends line, exit 22), but only AFTER the old HUD was taken out.
-# 0.3.20: the questions the new package's own preinstall and its exec tool would refuse on are asked HERE too (scripts/lp-gates.sh): NEMESIS version,
-# LivePatch wrapper / safe mode, another projection package (exact ids), and `tools/hud-step unknown` (Wireless AutoPlay's hud-ask must ANSWER, and the codes must be known). After NEMESIS
-# removed the old add-on in an update a refusal there leaves NO add-on (preinstall) or fails the step (exit 26).
-# Reads the installed version from `nemesis pkg-list` (id|name|locked|types|package-version|...), else from the installed package's own NEMESIS.data. Writes nothing.
-# Exit 0 = go on; 1 = refused (the last line says why).
-FLOOR=2.0.4   # HUD 1.0.4 (set h57): AutoPlay 2.0.4 carries set h57 (judge j46) for fresh/USB installs without a signed list yet.
+# AGPL-3.0 (see LICENSE and NOTICE.md).
+FLOOR=2.0.4
 R=${JMK_HUD_TEST_ROOT:-}
 [ -n "$R" ] || export PATH=/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin
 [ -z "$JMK_LR_SHIMS" ] || . "$JMK_LR_SHIMS"
@@ -42,7 +36,7 @@ oldifs=$IFS; IFS=.; set -- $v; IFS=$oldifs
 a=${1:-x}; b=${2:-0}; c=${3:-0}; d=${4:-0}
 case "$a$b$c$d" in *[!0-9]*) echo "Wireless AutoPlay $FLOOR 이상이 먼저 필요합니다 (jmk-autoplay version $ver is not readable)"; exit 1 ;; esac
 oldifs=$IFS; IFS=.; set -- $FLOOR; IFS=$oldifs
-ok_floor=1   # part by part: the first part that differs decides; all equal = the floor itself (ok)
+ok_floor=1
 for w in "$a:${1:-0}" "$b:${2:-0}" "$c:${3:-0}" "$d:${4:-0}"; do
     h=${w%%:*}; f=${w#*:}
     if [ "$h" -gt "$f" ]; then break; fi
@@ -50,11 +44,10 @@ for w in "$a:${1:-0}" "$b:${2:-0}" "$c:${3:-0}" "$d:${4:-0}"; do
 done
 [ $ok_floor = 1 ] || { echo "Wireless AutoPlay $FLOOR 이상이 먼저 필요합니다 (jmk-autoplay $ver is older than $FLOOR)"; exit 1; }
 . ./scripts/lp-gates.sh
-refuse() { echo "preflight: refused [$GATE_CAT]${GATE_DETAIL:+ $GATE_DETAIL}"; echo "$GATE_MSG"; exit 1; }   # MAP shows the last line: the sentence
+refuse() { echo "preflight: refused [$GATE_CAT]${GATE_DETAIL:+ $GATE_DETAIL}"; echo "$GATE_MSG"; exit 1; }
 gate_nemesis_version || refuse
 gate_lp_status || refuse
 gate_other_projection || refuse
-# the hud-ask question (items 2 and 3): not asked while the LEGACY HUD is installed: its files carry its own results (the restore puts the stock back first; the new preinstall and hud-step ask then)
 legacy_below=
 if [ -r ./migrate.meta ]; then while IFS= read -r l || [ -n "$l" ]; do case "$l" in legacy_below=*) legacy_below=${l#legacy_below=} ;; esac; done < ./migrate.meta; fi
 is_legacy=0

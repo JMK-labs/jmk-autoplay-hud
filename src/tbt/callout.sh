@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# A DiPO bridge result dex -> the same build with the call-out of callout.py (the classes are com/jmk/hud/Callout.java and the client in
-# src/callout/jmkhud/link/):   src/tbt/callout.sh <DiPO bridge result dex> <out dex>
-# Steps: javac (Java 7 classes, android-19 on the boot class path) + the Android SDK's d8 (--min-api 19) build the classes; baksmali 2.5.2
-# (-a 19) takes both dexes apart; callout.py edits the tree (status 1 when its anchor is not found exactly once); smali 2.5.2 (-a 19,
-# one thread: the same input gives the same bytes) puts it back together.
-# Needs a JDK, ANDROID_HOME (or ~/Library/Android/sdk) with platforms/android-19 and build-tools/35.0.0, python3, and the smali / baksmali
-# 2.5.2 jars (SMALI_JARS, default: the repository's tools/bin).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 2 ] || { sed -n '2,4p' "$0"; exit 2; }

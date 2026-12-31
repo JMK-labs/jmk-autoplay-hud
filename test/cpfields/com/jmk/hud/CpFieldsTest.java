@@ -7,7 +7,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** CpFields (HUD 0.7.1, opt-in hud_v040facts): the base build's field names answered through the stock accessors; off = null for every name (the stock reflection). */
+
 public class CpFieldsTest {
     static int ok, bad;
 
@@ -16,13 +16,13 @@ public class CpFieldsTest {
         if (same) ok++; else { bad++; System.out.println("FAIL " + what + ": want " + want + " got " + got); }
     }
 
-    /** the route guidance list owner: its map by id (the base build's "Am"), through the pack's accessor */
+
     public static class U {
         public final LinkedHashMap<Integer, Object> renamed = new LinkedHashMap<Integer, Object>();
         public static LinkedHashMap<Integer, Object> jmkAm(U u) { return u.renamed; }
     }
 
-    /** the route guidance: index list ("bd"), state ("aR"), distance ("ba") */
+
     public static class C {
         int[] list = { 3 };
         int state = 1, dist = 420;
@@ -31,16 +31,16 @@ public class CpFieldsTest {
         public static int jmkBa(C c) { return c.dist; }
     }
 
-    /** a maneuver: {type, side, junction, exit, lanes} ("DM", "DR", "DS", "DU", "DV") */
+
     public static class V {
         public static int[] jmkFields(V v) { return new int[] { 2, 1, 0, -90, 0 }; }
     }
 
-    /** a class the pack did not give an accessor */
+
     public static class Bare {
     }
 
-    /** an accessor that fails */
+
     public static class Broken {
         public static int jmkBa(Broken b) { throw new IllegalStateException("x"); }
     }
@@ -56,14 +56,14 @@ public class CpFieldsTest {
         V v = new V();
         String[] names = { "Am", "bd", "aR", "ba", "DM", "DR", "DS", "DU" };
         Object[] objs = { u, c, c, c, v, v, v, v };
-        // off: absent, 0, other words -> null for every name (LeafiaCpStandard's own reflection goes on, as before)
+
         for (String val : new String[] { null, "", "0", "2", "yes", "on" }) {
             CpFields.reset();
             if (val == null) P.remove(CpFields.P_ON); else P.put(CpFields.P_ON, val);
             for (int i = 0; i < names.length; i++) eq("off (" + val + "): " + names[i] + " not answered", null, CpFields.get(objs[i], names[i]));
         }
         eq("off: no line", 0, Log.LINES.size());
-        // on
+
         CpFields.reset();
         P.put(CpFields.P_ON, "1");
         eq("on: Am -> the map by id (the accessor's field)", true, CpFields.get(u, "Am") == u.renamed);
@@ -85,7 +85,7 @@ public class CpFieldsTest {
         eq("on: one missing line per accessor and class", 1, count("cp facts accessor missing: jmkBa"));
         eq("on: an accessor that throws -> null", null, CpFields.get(new Broken(), "ba"));
         eq("on: 'true' is on too", true, onWith("true"));
-        // the switch is read at most every 3 s
+
         CpFields.reset();
         P.put(CpFields.P_ON, "1");
         SystemClock.now = 50000L;

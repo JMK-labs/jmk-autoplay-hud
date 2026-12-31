@@ -5,23 +5,23 @@ import android.util.Log;
 
 import java.lang.reflect.Method;
 
-/**
- * jmk-autoplay-hud 0.7.1 (AGPL-3.0, JMK clean-room): a READ-ONLY trace of the turn frame the stock navigation itself sends to the cluster
- * (HKMC_Navi_ExSL e/a.c([I), sendCluster_TBT_INFO: the native libExSLNavi frame, its side-street value passed through unchanged). PROCESS-FLOWS 6y.1.
- *
- * Purpose: the bit <-> road layout of the side-street field is not known (stock Java has only the names SIDE_STREET0..15 = 1 << k). The stock navigation's
- * own frames carry real values; their lines in the ring (and so in the server reports) give type / side-street / direction pairs to settle the layout.
- *
- * The hook (src/tbt/navi_wire.py): just before the stock's own NavigationCluster.updateTBTInfo(type, sideStreet, direction, distance, a5..a9) call, the same nine values
- * go to {@link #tbt}. It reads them, may log one line, returns: the stock frame and the call are unchanged whatever happens here.
- *   one line "Turn: navi type=<t> side=0x<hex> dir=<deg> dist=<d> a=<a5>,<a6>,<a7>,<a8>,<a9>" when type, side-street or direction differ from the last frame
- *   (a distance-only change logs nothing), at most {@link #LOGS_MAX} lines per {@link #WINDOW_MS} (the TurnsOut window).
- * Kill switch persist.gen5w.hud.sstrace.off = "1" / "true" (server flag hud_sstrace=0, lp-settings.sh; absent = on): the call returns at its entry after one cached
- * property read (at most every {@link #PROP_MS}). Nothing here throws into the stock code.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class NaviTbtTrace {
     private static final String TAG = "JMKHUD";
-    /** "1" / "true" = no trace (29 B) */
+
     public static final String PROP_OFF = "persist.gen5w.hud.sstrace.off";
     static final int LOGS_MAX = 120;
     static final long WINDOW_MS = 300000L;
@@ -78,17 +78,17 @@ public final class NaviTbtTrace {
     private NaviTbtTrace() {
     }
 
-    /** the stock e/a.c([I), just before its updateTBTInfo call (the cluster object not null): the nine arguments of that call, read only */
+
     public static void tbt(int type, int side, float dir, float dist, int a5, int a6, int a7, int a8, int a9) {
         try {
             String l = line(type, side, dir, dist, a5, a6, a7, a8, a9);
             if (l != null) env.log(l);
         } catch (Throwable t) {
-            // the stock frame goes on
+
         }
     }
 
-    /** the line to log for this frame, or null (switched off, no change of type / side-street / direction, over the window's cap) */
+
     static synchronized String line(int type, int side, float dir, float dist, int a5, int a6, int a7, int a8, int a9) {
         long now = env.nowMs();
         if (propAt == Long.MIN_VALUE || now - propAt >= PROP_MS || now < propAt) {
@@ -113,7 +113,7 @@ public final class NaviTbtTrace {
                 + " a=" + a5 + "," + a6 + "," + a7 + "," + a8 + "," + a9 + " n=" + frames;
     }
 
-    /** tests: a stand-in environment and a fresh state */
+
     static synchronized void reset(Env e) {
         env = e == null ? new AndroidEnv() : e;
         offCached = false;

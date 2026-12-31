@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# lp/package/scripts/converter-check.sh + preinstall.sh in a fake car root.
 here="$(cd "$(dirname "$0")" && pwd)"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/jmk-lp-gates.XXXXXX"); trap 'rm -rf "$WORK"' EXIT
-PK=$WORK/pkg; cp -R "$here/../package" "$PK"; printf 'id=jmk-autoplay-hud\npackage-version=0.3.0\n' > "$PK/NEMESIS.data"   # a fixture version (the generator writes the real file)
+PK=$WORK/pkg; cp -R "$here/../package" "$PK"; printf 'id=jmk-autoplay-hud\npackage-version=0.3.0\n' > "$PK/NEMESIS.data"
 PASS=0; FAILN=0
 ok() { echo "ok    $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL  $1${2:+: $2}"; FAILN=$((FAILN + 1)); }
@@ -13,7 +12,7 @@ md5() { command md5 -r "$1" 2>/dev/null; }
 getprop() { echo; }
 SH
 printf '#!/bin/sh\n[ "$1" = check ] && [ -n "$LPSTATE" ] && echo "status=$LPSTATE"; [ "$LPSTATE" = FAIL ] && exit 1; exit 0\n' > "$WORK/lpatch"; chmod +x "$WORK/lpatch"
-car() {   # car <name> <lpatch state> [nemesis version] [livepatch status]
+car() {
     T=$WORK/car.$1; rm -rf "$T"; mkdir -p "$T/system/lib" "$T/system/xbin" "$T/data/nemesis/apps/jmk-autoplay" "$T/data/local/tmp/jmk-map-menu/outbox"
     echo lib > "$T/system/lib/libCarPlayUtils.so"
     export LPSTATE=$2 NV=${3:-1.17.1} LPS=${4:-"wrapper=1 safe=0"}
@@ -56,7 +55,6 @@ car n NATIVE 1.18.0 ""; pre; check "preinstall: 1.18, status unreadable: passes"
 car o NATIVE; rmdir "$T/data/nemesis/apps/jmk-autoplay"; pre; check "preinstall: no AutoPlay refused" test $RC = 1
 car p NATIVE; mkdir "$T/data/nemesis/apps/danpung"; pre; check "preinstall: danpung refused" test $RC = 1
 car q NATIVE; mkdir "$T/data/nemesis/apps/jmk-wifi"; pre; check "preinstall: our own packages are not 'other projection'" test $RC = 0
-# the last check: a HUD odex with a code no profile knows (tools/hud-step unknown exits 11 and prints app=<name> code=<8 hex>)
 cp "$PK/tools/hud-step" "$WORK/hud-step.real"
 stub() { printf '#!/bin/sh\n[ "$1" = unknown ] || exit 1\necho "unknown-code check noise"\n%s\nexit %s\n' "$1" "$2" > "$PK/tools/hud-step"; }
 car r NATIVE; stub 'echo "app=HKMC_GPM code=97012354"' 11; pre
@@ -69,13 +67,10 @@ car t NATIVE; stub 'echo "could not read"' 1; pre; check "preinstall: a code tha
 car u NATIVE; rm "$PK/tools/hud-step"; pre; check "preinstall: no hud-step in the package is not judged (passes)" test $RC = 0
 car v NATIVE; stub 'echo "app=HKMC_GPM code=97012354"' 11; mkdir "$T/data/nemesis/apps/danpung"; pre; check "preinstall: another port's package is still refused first (other projection text)" has "another phone-projection package"
 cp "$WORK/hud-step.real" "$PK/tools/hud-step"
-# the head unit's tool shell has no printf, sed, awk, head, tail, cut, tr, find, basename, busybox: none in the LP scripts and the tool
 bad=$(for f in "$here/../package/tools/hud-step" "$here/../package/scripts/"*.sh "$here/../package/svc/"*.sh "$here/../package/bin/"*.sh; do
     awk '{ sub(/#.*$/, ""); if ($0 ~ /(^|[ |;(`$])(printf|sed|awk|head|tail|cut|tr|find|basename|busybox)( |$)/) print FILENAME ":" NR ":" $0 }' "$f"
 done | grep -v 'no printf')
 check "no command the head unit's tool shell lacks" test -z "$bad"; [ -z "$bad" ] || echo "$bad"
-# the ARM lpatch the car runs: its own usage text (strings of the shipped binary) lists its commands; the scripts may call only those (the Mac host build also has odexdex,
-# which the first LivePatch HUD used and the car could not run: CARCODE1 2026-11-28)
 allowed=$(strings -a "$here/../package/tools/lpatch" | python3 -c "
 import re,sys
 w=set()
@@ -87,8 +82,7 @@ check "the shipped lpatch's usage lists its commands (check apply md5 delta zipa
 used=$(grep -hoE '"\$(LPATCH|REAL_LPATCH)" [a-z]+' "$here/../package/tools/hud-step" "$here/../package/scripts/"*.sh | sed 's/.* //' | sort -u)
 bad=; for w in $used; do case " $allowed " in *" $w "*) ;; *) bad="$bad $w" ;; esac; done
 check "every lpatch command the scripts call is one the shipped ARM build has" test -z "$bad"; [ -z "$bad" ] || echo "      not in the shipped usage:$bad"
-# the migration's preflight: AutoPlay present and >= 1.4.2 (0.8.2's pair: h51 with j45), decided before any restore or uninstall; writes nothing
-pf() {   # pf <pkg-list text> [installed NEMESIS.data version]: OUT, RC
+pf() {
     car pf A 1.17.1; rm -rf "$T/data/nemesis/apps/jmk-autoplay"
     export PL=$1
     cat > "$T/system/xbin/nemesis" <<'N'
@@ -166,16 +160,15 @@ for PF_SH in sh $(command -v mksh); do
     pf "" ; check "preflight($s): no list and no package -> refused" test "$RC" = 1
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|0.5.0|x"; check "preflight($s): touches nothing" test "$WROTE" = 0
 done
-# 0.3.20 (install paths): the preinstall's refusals are asked in the preflight too, before anything is removed; hud-ask must answer
 PF_SH=sh; s=sh
-nem() {   # nem <version> <livepatch status>: the nemesis stub of pf() with a version and a status
+nem() {
     cat > "$T/system/xbin/nemesis" <<N
 #!/bin/sh
 case "\$1" in pkg-list) echo "jmk-autoplay|JMK Wireless AutoPlay|0|application|2.0.4|x" ;; version) echo "NEMESIS $1" ;; livepatch) echo "$2" ;; esac
 N
     chmod +x "$T/system/xbin/nemesis"
 }
-pfx() {   # pfx <nemesis version> <livepatch status> [extra package dirs...]: pf() with AutoPlay 2.0.4 and the stub above, the extra dirs under apps/
+pfx() {
     local nv=$1 ls=$2; shift 2
     pf "jmk-autoplay|JMK Wireless AutoPlay|0|application|2.0.4|x"
     mkdir -p "$T/data/nemesis/apps/jmk-autoplay"; for d in "$@"; do mkdir -p "$T/data/nemesis/apps/$d"; done
@@ -200,7 +193,6 @@ LEGACY_VER=0.2.6; HS_ANSWER="no answer from hud-ask" HS_RC=1 pfx 1.17.1 "wrapper
 LEGACY_VER=0.3.19; HS_ANSWER="no answer from hud-ask" HS_RC=1 pfx 1.17.1 "wrapper=1 safe=0"; check "preflight gates: an installed LivePatch 0.3.19 (an update) is asked, no answer -> refused" test "$RC" = 1
 LEGACY_VER=0.3.19; HS_ANSWER="app=HKMC_GPM code=97012354" HS_RC=11 pfx 1.17.1 "wrapper=1 safe=0"; check "preflight gates: an update on an unknown code refused" test "$RC" = 1
 rm -f "$PK/migrate.meta"; LEGACY_VER=
-# the preinstall in an UPDATE (the old version's preuninstall left the mark): only the converter refuses; the rest is logged
 upd() { mkdir -p "$T/data/nemesis"; echo "0.3.19 $(date +%s)" > "$T/data/nemesis/jmk-autoplay-hud.update"; }
 car w NATIVE 1.17.1 "wrapper=1 safe=1"; upd; pre; check "preinstall update: safe mode is not refused (the add-on would be lost)" test $RC = 0; check "  logged as would refuse" has "update: would refuse (lp-safe-on"
 check "  no install report for it" bash -c "! ls '$T'/data/local/tmp/jmk-map-menu/outbox/ | grep -q lp-safe-on"
@@ -214,10 +206,7 @@ car w8 NATIVE 1.17.1 "wrapper=1 safe=1"; pre; check "preinstall first install (n
 car w9 NATIVE; stub 'echo "unknown=none"' 0; mkdir "$T/data/nemesis/apps/projection.carplay-aa"; pre; check "preinstall first install: official projection.carplay-aa refused (owner 2026-12-28)" test $RC = 1
 car w9b NATIVE; stub 'echo "unknown=none"' 0; mkdir "$T/data/nemesis/apps/projection.turn-by-turn"; pre; check "preinstall first install: official projection.turn-by-turn refused (owner 2026-12-28)" test $RC = 1
 car w9c NATIVE; stub 'echo "unknown=none"' 0; mkdir "$T/data/nemesis/apps/projection.wifi-recovery"; pre; check "preinstall first install: projection.wifi-recovery not refused" test $RC = 0
-# 0.3.20 round: the update is known by the COMMAND (--update in the parent's command line: a direct update from any older version, which left no mark), the mark is read once and only when fresh,
-# and the sentence is the LAST line of every refusal
 car x1 NATIVE 1.17.1 "wrapper=1 safe=1"; printf 'nemesis\0install\0--update\0x.zip\0' > "$T/parent.cmdline"; pre; check "preinstall update by the command (no mark at all): safe mode is not refused" test $RC = 0
-# the real /proc/<pid>/cmdline shape: words separated by NUL (printf '\0'), no newline; the preinstall runs under sh and under mksh (the car's shell)
 for PRE_SH in sh $(command -v mksh); do
     car xn NATIVE 1.17.1 "wrapper=1 safe=1"; printf 'nemesis\0install\0--update\0/data/local/tmp/x.zip\0' > "$T/parent.cmdline"
     OUT=$(cd "$PK" && PKG="$PK" JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims $PRE_SH ./scripts/preinstall.sh 2>&1); RC=$?
@@ -227,8 +216,7 @@ for PRE_SH in sh $(command -v mksh); do
     check "preinstall ($PRE_SH): a NUL-separated cmdline without --update is a first install (refused)" test $RC = 1
 done
 car xo NATIVE 1.17.1 "wrapper=1 safe=1"; printf 'nemesis\0install\0/data/local/tmp/hud--update.zip\0' > "$T/parent.cmdline"; pre; check "preinstall: --update only in the name of the zip is a first install: refused (batch audit 12-24 #2)" test $RC = 1
-# batch audit 12-24 C2: NEMESIS's cache would give a removed and re-installed version its outputs without a step, and so without a record: our stock files' outputs go before NEMESIS looks (the preinstall)
-cch() {   # cch <name>: a car with a cache; the fake nemesis hands out the stock file as `livepatch stock` does
+cch() {
     car "$1" NATIVE; mkdir -p "$T/data/nemesis/livepatch/cache/out" "$T/system/app" "$T/data/nemesis/jmk-autoplay-hud"; echo "stock gpm" > "$T/system/app/HKMC_GPM.odex"; echo "stock lib" > "$T/system/lib/libautoreceiver_infobank.so"
     printf '#!/bin/sh\ncase "$1 $2" in version*) echo "NEMESIS $NV" ;; "livepatch stock") [ -f "%s$3" ] || exit 2; cat "%s$3" > "$4" ;; livepatch*) echo "$LPS" ;; esac\n' "$T" "$T" > "$T/system/xbin/nemesis"; chmod +x "$T/system/xbin/nemesis"
     CO=$T/data/nemesis/livepatch/cache/out; MG=$(command md5 -q "$T/system/app/HKMC_GPM.odex" 2>/dev/null || md5sum "$T/system/app/HKMC_GPM.odex" | cut -d' ' -f1); ML=$(command md5 -q "$T/system/lib/libautoreceiver_infobank.so" 2>/dev/null || md5sum "$T/system/lib/libautoreceiver_infobank.so" | cut -d' ' -f1)
@@ -248,7 +236,6 @@ check "  the stale mark is gone" test ! -e "$T/data/nemesis/jmk-autoplay-hud.upd
 car x4 NATIVE 1.17.1 "wrapper=1 safe=1"; upd; pre; check "preinstall: a fresh mark is an update" test $RC = 0
 check "  the mark is consumed (read once)" test ! -e "$T/data/nemesis/jmk-autoplay-hud.update"
 pre; check "  a second install right after it is a first install: refused" test $RC = 1
-# hud_ev (PROCESS-FLOWS 6z.6): the mark names its update: the NEMESIS process (pid and start) and the boot. The hooks run here as NEMESIS starts them: nemesis -> sh <hook>
 cat > "$WORK/nem" <<'N'
 #!/bin/sh
 # nem <start> <hook>: this process is "nemesis" in the fake /proc, started at <start>; NEM_AS: under another pid's name
@@ -258,7 +245,7 @@ echo "$$ (${NEM_COMM:-nemesis}) S ${NEM_AS:-1} 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1
 sh "$2"; exit $?
 N
 chmod +x "$WORK/nem"
-hk() { OUT=$(cd "$PK" && PKG="$PK" JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims NEM_COMM=sh NEM_AS=${3:-900} "$WORK/nem" "$1" "./scripts/$2" 2>&1); RC=$?; }   # hk <start of the install's nemesis> <hook> [its pid]
+hk() { OUT=$(cd "$PK" && PKG="$PK" JMK_HUD_TEST_ROOT=$T JMK_LR_SHIMS=$WORK/shims NEM_COMM=sh NEM_AS=${3:-900} "$WORK/nem" "$1" "./scripts/$2" 2>&1); RC=$?; }
 ucar() { car "$1" NATIVE 1.17.1 "wrapper=1 safe=1"; mkdir -p "$T/proc/sys/kernel/random" "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud" "$T/data/nemesis"; echo boot-1 > "$T/proc/sys/kernel/random/boot_id"; printf 'id=jmk-autoplay-hud\n' > "$T/data/local/tmp/nemesis/stage/jmk-autoplay-hud/NEMESIS.data"; }
 UM() { echo "$T/data/nemesis/jmk-autoplay-hud.update"; }
 ucar e1; hk 7700 preuninstall.sh; check "update mark: the first line as ever, the second names the job and the boot" bash -c "sed -n 1p '$(UM)' | grep -qE '^[^ ]+ [0-9]+\$' && [ \"\$(sed -n 2p '$(UM)')\" = 'job=900.7700 boot=boot-1' ]"
@@ -279,7 +266,6 @@ pfx 1.17.1 "wrapper=1 safe=1
 /system/app/HKMC_GPM.odex mounted"; check "preflight: safe mode: the last line is the sentence, the detail is one line" test "$(echo "$OUT" | tail -1 | grep -c 'safe mode is on')" = 1 -a "$(echo "$OUT" | grep -c 'HKMC_GPM')" = 0
 cp "$WORK/hud-step.real" "$PK/tools/hud-step"
 check "migrate.meta names the preflight; depends carries the same floor" bash -c "grep -q '^preflight=scripts/preflight.sh' '$here/../package/migrate.meta.in' && grep -q '^depends=\"jmk-autoplay@>=2.0.4,' '$here/../package/NEMESIS.data.in'"
-# NEMESIS refuses the install when a depends item is missing, before any hook or LivePatch step: the order in NEMESIS's own install code (JMK_NEMESIS_SRC = its native/ dir)
 dep=$(grep -E '^depends=' "$here/../package/NEMESIS.data.in")
 check "depends names jmk-autoplay as a plain (needed) item, at 2.0.4 or newer" test -n "$(echo "$dep" | tr ',"' '\n\n' | grep -x 'jmk-autoplay@>=2.0.4')"
 if [ -f "${JMK_NEMESIS_SRC:-/nonexistent}/pkg.c" ]; then

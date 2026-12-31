@@ -1,19 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.9 (AGPL-3.0, as this package): the maneuver word in front of the cluster's road name, and the description counter.
-
-    src/tbt/word.py <smali tree of an HKMC_GPM or an HKMC_DiPO bridge result that already holds com/jmk/hud/Word>
-
-HKMC_DiPO bridge build:
-  com/daudio/app/dipo/e/u.smali, method a(Integer, Object): in front of the TextLog.cross call of the stock update (the road name of CrossroadName) one call
-      Word.cp(this, key, message, name) -> name        (the stock arguments of the update: the facts are those of the same message the picture is made from)
-  com/daudio/app/dipo/e/v.smali: right after the stock parser stored ManeuverDescription (the one iput of DL from the register that holds the parsed string)
-      Word.desc(holder, text)                         (the class of the text is kept for the next Word.cp; the text is not kept)
-HKMC_GPM build:
-  GpmNaviTBTManager.updateTPCrossroadName(String): first thing in the method
-      name = Word.aa(this.mEvent, this.mTurnSide, name)
-Each place is found exactly once and must not be edited yet; otherwise nothing is written and the exit status is 1. Word itself changes nothing unless the switch
-persist.gen5w.hud.word.on is 1; the description counter is numbers only.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys
@@ -37,7 +23,6 @@ if dipo == gpm:
 
 
 def method_span(src, header):
-    """(start, end) of the method whose header line is exactly header"""
     i = src.find('\n' + header + '\n')
     if i < 0:
         return None

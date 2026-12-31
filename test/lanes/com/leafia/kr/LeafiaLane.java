@@ -1,6 +1,6 @@
 package com.leafia.kr;
 
-/** jmk-autoplay-hud 0.1.29 test double of Leafia's lane log call (public static, the signature Lanes uses): it records the call. */
+
 public final class LeafiaLane {
     public static int calls;
     public static String tag, caller, note;

@@ -1,6 +1,6 @@
 package android.os;
 
-/** test stub: one map of properties */
+
 public class SystemProperties {
     private static final java.util.HashMap<String, String> P = new java.util.HashMap<String, String>();
 

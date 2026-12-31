@@ -1,6 +1,3 @@
-//! The Dalvik opcode list of KitKat (API 19), with the optimized (odex only) opcodes.
-//! optable.in holds the facts of that list (value, name, format, flags); it was produced from, and is checked against,
-//! dexlib2 2.5.2's table by test/Oracle.java `opcodes` (test/check-opcodes.sh).
 use crate::bail;
 use crate::err::Res;
 
@@ -41,7 +38,7 @@ pub enum Fmt {
 }
 
 impl Fmt {
-    /// code units
+
     pub fn width(self) -> usize {
         use Fmt::*;
         match self {
@@ -63,19 +60,18 @@ pub enum Ref {
     Method,
 }
 
-/// can throw: its pre-state reaches the handlers of an enclosing try
 pub const THROW: u8 = 1;
-/// execution can continue to the next instruction
+
 pub const CONT: u8 = 2;
-/// a move-result may follow
+
 pub const RESULT: u8 = 4;
-/// writes register A
+
 pub const REG: u8 = 8;
-/// ... and A+1
+
 pub const WIDE: u8 = 16;
-/// optimized opcode, not valid in a plain dex
+
 pub const ODEX: u8 = 32;
-/// can initialize a new-instance reference (invoke-direct family)
+
 pub const INIT: u8 = 64;
 
 #[derive(Clone, Copy)]
@@ -123,15 +119,13 @@ pub const INVOKE_VIRTUAL_QUICK_RANGE: u8 = 0xf9;
 pub const INVOKE_SUPER_QUICK: u8 = 0xfa;
 pub const INVOKE_SUPER_QUICK_RANGE: u8 = 0xfb;
 
-/// the table entry of an opcode
 #[inline]
 pub fn op_info(opc: u8) -> &'static OpInfo {
-    // the table has 256 entries and the index is a byte
+
     #[allow(clippy::indexing_slicing)]
     &OPS[opc as usize]
 }
 
-/// the opcode of a code unit (its low byte)
 #[inline]
 pub fn opcode(unit: u16) -> u8 {
     unit.to_le_bytes()[0]
@@ -142,13 +136,11 @@ pub fn info(unit: u16) -> &'static OpInfo {
     op_info(opcode(unit))
 }
 
-/// true when the code unit starts a switch or array payload
 #[inline]
 pub fn is_payload(unit: u16) -> bool {
     (unit & 0xff) == 0 && (1..=3).contains(&(unit >> 8))
 }
 
-/// Width in code units of the instruction (or payload) at insns[at]; fails when it is unknown or runs past the end.
 pub fn insn_width(insns: &[u16], at: usize) -> Res<usize> {
     let unit = match insns.get(at) {
         Some(&u) => u,
@@ -161,12 +153,12 @@ pub fn insn_width(insns: &[u16], at: usize) -> Res<usize> {
             None => bail!("payload truncated at {}", at),
         };
         match unit >> 8 {
-            // packed-switch: ident, size, first_key(2), targets(2 each); all sums are far below 2^64
+
             1 => size.saturating_mul(2).saturating_add(4),
-            // sparse-switch: ident, size, keys(2 each), targets(2 each)
+
             2 => size.saturating_mul(4).saturating_add(2),
             _ => {
-                // fill-array-data: ident, element_width, size(2), data
+
                 let (lo, hi) = match (insns.get(at.saturating_add(2)), insns.get(at.saturating_add(3))) {
                     (Some(&lo), Some(&hi)) => (u64::from(lo), u64::from(hi)),
                     _ => bail!("payload truncated at {}", at),

@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# HUD 0.3.14: the connector in the DiPO bridge result dex AS BUILT (smali round trip included), checked two ways.
-#   bash apps/jmk-autoplay-hud/test/sl/run-sl.sh [<DiPO bridge result dex>]      (default: JMK_SL_DEX)
-#   static  (baksmali, no device): Link and its receiver class are in the dex; nothing of the earlier receiver (the com/jmk/x classes, its action and its log words) is; the three call
-#           sites are in the three stock methods, once each
-#   running (the Android 19 emulator; without one: skipped): LinkTest runs against the dex's own Link with a recording double of the stock CarPlayService in front of it:
-#           the three ops make exactly the stock calls, the flag, the owner rewrite, the ms expiry, the receiver's reading of the extras, the refusals
 here="$(cd "$(dirname "$0")" && pwd)"
 DEX=${1:-${JMK_SL_DEX:-}}
 root="$(cd "$here/../../../.." && pwd)"

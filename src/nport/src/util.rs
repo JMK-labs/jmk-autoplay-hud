@@ -1,7 +1,3 @@
-//! Checked access and arithmetic, readers, LEB128, SHA-1, Adler-32, MUTF-8, output buffer.
-//!
-//! Nothing in this crate indexes a slice or adds two numbers directly (the clippy set in lib.rs denies it): an index out
-//! of range or a number that does not fit is an error that travels up to main, never a panic.
 use crate::bail;
 use crate::err::{Error, Res};
 
@@ -11,15 +7,14 @@ fn range_err() -> Error {
     Error::cant("an index or a size is out of range".to_string())
 }
 
-/// Checked element access for slices and vectors.
 pub trait Get<T> {
     fn at(&self, i: usize) -> Res<&T>;
     fn at_mut(&mut self, i: usize) -> Res<&mut T>;
-    /// the `len` elements from `from`
+
     fn span(&self, from: usize, len: usize) -> Res<&[T]>;
-    /// the elements from `from` to the end
+
     fn tail(&self, from: usize) -> Res<&[T]>;
-    /// the value at `i`
+
     fn v(&self, i: usize) -> Res<T>
     where
         T: Copy,
@@ -47,7 +42,6 @@ impl<T> Get<T> for [T] {
     }
 }
 
-/// Checked arithmetic: `add(a, b)?` instead of `a + b`.
 pub trait Num: Copy {
     fn cadd(self, o: Self) -> Option<Self>;
     fn csub(self, o: Self) -> Option<Self>;
@@ -74,7 +68,6 @@ pub fn mul<T: Num>(a: T, b: T) -> Res<T> {
     a.cmul(b).ok_or_else(range_err)
 }
 
-/// u32 -> usize (every target of this tool has at least 32-bit pointers)
 #[inline]
 pub fn us(v: u32) -> usize {
     v as usize
@@ -108,7 +101,6 @@ pub fn rd4(b: &[u8], off: usize) -> Res<u32> {
     }
 }
 
-/// Cursor over a byte slice; every read fails (never panics) past the end.
 pub struct Cur<'a> {
     pub b: &'a [u8],
     pub pos: usize,
@@ -172,7 +164,7 @@ impl<'a> Cur<'a> {
         let mut r: u32 = 0;
         for shift in [0u32, 7, 14, 21, 28] {
             let b = self.u1()?;
-            // bits past 32 of the fifth byte fall off, as in the VM's reader
+
             r |= u32::from(b & 0x7f).wrapping_shl(shift);
             if b & 0x80 == 0 {
                 if shift < 25 && (b & 0x40) != 0 {
@@ -183,13 +175,12 @@ impl<'a> Cur<'a> {
         }
         bail!("{}: sleb128 too long", self.what);
     }
-    /// uleb128p1: NO_INDEX when the stored value is 0
+
     pub fn ulebp1(&mut self) -> Res<u32> {
         Ok(self.uleb()?.wrapping_sub(1))
     }
 }
 
-/// Growable little-endian output buffer.
 #[derive(Default)]
 pub struct Buf {
     pub v: Vec<u8>,
@@ -205,7 +196,7 @@ impl Buf {
     pub fn is_empty(&self) -> bool {
         self.v.is_empty()
     }
-    /// the length as a file offset
+
     pub fn off(&self) -> Res<u32> {
         to_u32(self.v.len())
     }
@@ -254,12 +245,12 @@ impl Buf {
     pub fn set4(&mut self, off: usize, x: u32) -> Res<()> {
         self.set_bytes(off, &x.to_le_bytes())
     }
-    /// overwrites bytes that are already there
+
     pub fn set_bytes(&mut self, off: usize, b: &[u8]) -> Res<()> {
         let end = add(off, b.len())?;
         match self.v.get_mut(off..end) {
             Some(s) => {
-                s.copy_from_slice(b); // the range has b.len() bytes
+                s.copy_from_slice(b);
                 Ok(())
             }
             None => Err(range_err()),
@@ -267,9 +258,8 @@ impl Buf {
     }
 }
 
-/// SHA-1 (FIPS 180-1)
 pub fn sha1(data: &[u8]) -> [u8; 20] {
-    // fixed-size arrays walked with constant loop bounds: every index below is in range by construction
+
     #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
     fn block(h: &mut [u32; 5], p: &[u8]) {
         let mut w = [0u32; 80];
@@ -310,7 +300,7 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
     for c in &mut chunks {
         block(&mut h, c);
     }
-    // the rest, the 0x80 mark, zeros up to 56 mod 64, the bit length
+
     let mut tail = chunks.remainder().to_vec();
     tail.push(0x80);
     while tail.len() % 64 != 56 {
@@ -323,15 +313,14 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
     }
     let mut out = [0u8; 20];
     for (o, x) in out.chunks_exact_mut(4).zip(h) {
-        o.copy_from_slice(&x.to_be_bytes()); // both are 4 bytes long
+        o.copy_from_slice(&x.to_be_bytes());
     }
     out
 }
 
-/// SHA-256 (FIPS 180-4), fed in pieces.
 pub struct Sha256 {
     h: [u32; 8],
-    /// bytes not yet hashed (fewer than 64)
+
     buf: Vec<u8>,
     len: u64,
 }
@@ -354,7 +343,7 @@ impl Sha256 {
     pub fn new() -> Sha256 {
         Sha256 { h: [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19], buf: Vec::with_capacity(64), len: 0 }
     }
-    // fixed-size arrays walked with constant loop bounds: every index below is in range by construction
+
     #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
     fn block(h: &mut [u32; 8], p: &[u8]) {
         let mut w = [0u32; 64];
@@ -386,7 +375,7 @@ impl Sha256 {
         self.len = self.len.wrapping_add(u64::try_from(data.len()).unwrap_or(u64::MAX));
         if !self.buf.is_empty() {
             let need = 64usize.saturating_sub(self.buf.len()).min(data.len());
-            let (head, rest) = data.split_at(need); // need <= data.len()
+            let (head, rest) = data.split_at(need);
             self.buf.extend_from_slice(head);
             data = rest;
             if self.buf.len() < 64 {
@@ -401,11 +390,11 @@ impl Sha256 {
         }
         self.buf.extend_from_slice(chunks.remainder());
     }
-    /// a number, little-endian
+
     pub fn n(&mut self, v: u32) {
         self.put(&v.to_le_bytes());
     }
-    /// bytes with their length in front, so that two fields never run together
+
     pub fn bytes(&mut self, b: &[u8]) {
         self.n(u32::try_from(b.len()).unwrap_or(u32::MAX));
         self.put(b);
@@ -423,7 +412,7 @@ impl Sha256 {
         }
         let mut out = [0u8; 32];
         for (o, x) in out.chunks_exact_mut(4).zip(self.h) {
-            o.copy_from_slice(&x.to_be_bytes()); // both are 4 bytes long
+            o.copy_from_slice(&x.to_be_bytes());
         }
         out
     }
@@ -437,7 +426,7 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 
 pub fn adler32(data: &[u8]) -> u32 {
     let (mut a, mut b) = (1u32, 0u32);
-    // 5552 bytes are the most that cannot overflow 32 bits before the modulo (zlib's NMAX)
+
     for chunk in data.chunks(5552) {
         for &x in chunk {
             a = a.wrapping_add(u32::from(x));
@@ -467,7 +456,6 @@ pub fn hex(b: &[u8]) -> String {
     s
 }
 
-/// One UTF-16 unit at the start of a MUTF-8 string (no NUL inside): (unit, the rest), None when malformed or empty.
 fn mutf8_next(s: &[u8]) -> Option<(u32, &[u8])> {
     match *s {
         [c, ref rest @ ..] if c != 0 && c < 0x80 => Some((u32::from(c), rest)),
@@ -479,7 +467,6 @@ fn mutf8_next(s: &[u8]) -> Option<(u32, &[u8])> {
     }
 }
 
-/// Number of UTF-16 units of a MUTF-8 string (given without its NUL), None when it is not valid MUTF-8.
 pub fn mutf8_units(mut s: &[u8]) -> Option<u32> {
     let mut units = 0u32;
     while !s.is_empty() {
@@ -490,7 +477,6 @@ pub fn mutf8_units(mut s: &[u8]) -> Option<u32> {
     Some(units)
 }
 
-/// The order of string_ids: by UTF-16 code unit.
 pub fn mutf8_cmp(mut a: &[u8], mut b: &[u8]) -> std::cmp::Ordering {
     use std::cmp::Ordering::*;
     loop {
@@ -509,7 +495,6 @@ pub fn mutf8_cmp(mut a: &[u8], mut b: &[u8]) -> std::cmp::Ordering {
     }
 }
 
-/// A field or value type descriptor: `[`* then a primitive letter or `L<name>;` (V only alone, as a return type).
 pub fn valid_desc(d: &[u8]) -> bool {
     let dims = d.iter().take_while(|&&c| c == b'[').count();
     if dims > 255 {
@@ -523,7 +508,6 @@ pub fn valid_desc(d: &[u8]) -> bool {
     }
 }
 
-/// Deterministic hasher for the tool's maps (no per-process seed; iteration order is never used for output anyway).
 #[derive(Default, Clone, Copy)]
 pub struct Fnv64(u64);
 impl std::hash::Hasher for Fnv64 {
@@ -552,7 +536,7 @@ mod tests {
         assert_eq!(hex(&sha1(b"")), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
         assert_eq!(hex(&sha1(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")), "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
         assert_eq!(hex(&sha1(&[b'a'; 1000])), "291e9a6c66994949b57ba5e650361e98fc36b1ba");
-        // lengths around the padding boundary, against the incremental definition (55, 56, 63, 64, 65 bytes)
+
         assert_eq!(hex(&sha1(&[b'a'; 55])), "c1c8bbdc22796e28c0e15163d20899b65621d65a");
         assert_eq!(hex(&sha1(&[b'a'; 56])), "c2db330f6083854c99d4b5bfb6e8f29f201be699");
         assert_eq!(hex(&sha1(&[b'a'; 64])), "0098ba824b5c16427bd7a1122a5a442a25ec644d");
@@ -562,7 +546,7 @@ mod tests {
         assert_eq!(hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         assert_eq!(hex(&sha256(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         assert_eq!(hex(&sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
-        // fed in uneven pieces, across the block boundary
+
         let data: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
         let mut s = Sha256::new();
         for c in data.chunks(37) {
@@ -600,8 +584,8 @@ mod tests {
         use std::cmp::Ordering::*;
         assert_eq!(mutf8_cmp(b"a", b"b"), Less);
         assert_eq!(mutf8_cmp(b"ab", b"a"), Greater);
-        assert_eq!(mutf8_cmp(&[0xc0, 0x80], b"\x01"), Less); // U+0000 sorts before U+0001
-        assert_eq!(mutf8_cmp(&[0xed, 0xa0, 0x80], &[0xee, 0x80, 0x80]), Less); // a surrogate unit sorts below U+E000
+        assert_eq!(mutf8_cmp(&[0xc0, 0x80], b"\x01"), Less);
+        assert_eq!(mutf8_cmp(&[0xed, 0xa0, 0x80], &[0xee, 0x80, 0x80]), Less);
         assert_eq!(mutf8_units(&[0xe3, 0x81, 0x82, b'x']), Some(2));
         assert_eq!(mutf8_units(&[0xe3, 0x81]), None);
         assert_eq!(mutf8_units(&[0xf0, 0x9f, 0x98, 0x80]), None);

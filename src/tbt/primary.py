@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""primary.py <baksmali tree of an HKMC_GPM build>: jmk-autoplay-hud 0.6.5. AGPL-3.0.
-
-This changes Leafia's own code (com.leafia.kr, HMG Leafia Plus and its Korean port, GPL-3.0; the change is listed in NOTICE.md):
-  1. LeafiaNav$Snapshot.primaryIndex()I is renamed jmkPrimary0()I (its body byte for byte), and a new primaryIndex()I returns
-     com.jmk.hud.Out.aaPrimary(this, jmkPrimary0()): every return of Leafia's own computation goes through Out, the one owner of "which step is primary".
-  2. The stock GpmNaviTBTManager.onNextTurn(String,int,int,int,int) and onNextTurnDistance(int,int,int) count their arguments first (Out.aaSeenTurn / aaSeenDist:
-     numbers only, never a decision), right before Leafia's bridge call.
-Every anchor must be found exactly once; otherwise nothing is written and the exit status is 1 (the build keeps the set's earlier result).
-A tree that already has jmkPrimary0 is refused (exit 1): it is applied once, to a build that does not have it.
-"""
+"""AGPL-3.0; includes attribution to HMG_Phone_Projection_TBT / Leafia (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys
@@ -86,7 +77,6 @@ def fail(msg):
 
 
 def method(text, head):
-    """(start, end) of the one method whose first line is head"""
     starts = [m.start() for m in re.finditer('^' + re.escape(head) + '$', text, re.M)]
     if len(starts) != 1:
         fail('%d methods "%s" (want 1)' % (len(starts), head))

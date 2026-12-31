@@ -5,11 +5,11 @@ import android.util.Log;
 
 import com.hkmc.cluster.NavigationCluster;
 
-/**
- * jmk-autoplay-hud 0.7.1: the HUD switch's gate (PhoneGate) on the Mac JVM: the 1 s reading, failures = on, the one clear per off period (TbtClear.ownerClear,
- * the clearing thread passes its own release), the phone roles of Leafia's label, and Out.aaGo with the switch off / on. test/jvm/run-jvm.sh runs it
- * (PhoneGateClearTest:phonegate:frame/stub; the reading and navi priority: test/navipri PhoneGateTest).
- */
+
+
+
+
+
 public final class PhoneGateClearTest {
     static int ok, bad;
 
@@ -18,7 +18,7 @@ public final class PhoneGateClearTest {
         else { bad++; System.out.println("FAIL  " + what + ": want " + want + ", got " + got); }
     }
 
-    /** a device: the property, the clock, the clear */
+
     static class Dev implements PhoneGate.Env, PhoneGate.Clear {
         String value = "";
         boolean propThrows, nowThrows, clearThrows;
@@ -35,7 +35,7 @@ public final class PhoneGateClearTest {
         }
 
         public String readHead(String path, int max) {
-            return null;   // no navi priority file: phone
+            return null;
         }
 
         public long nowMs() {
@@ -53,21 +53,21 @@ public final class PhoneGateClearTest {
 
         public boolean clear() {
             clears++;
-            // the clear's own sends ask the gate on this thread: they pass (the release's blank frames go out)
+
             inClear.add(PhoneGate.offNoClear() || PhoneGate.off() || PhoneGate.offFor("aa"));
             if (clearThrows) throw new IllegalStateException("release");
             return live;
         }
     }
 
-    /** the owner TbtClear.register names (GPM GpmNaviTBTManager / DiPO u): its jmkClear runs the release; this one records it */
+
     public static final class Owner {
         static int n;
         static final NavigationCluster NC = new NavigationCluster();
 
         public static boolean jmkClear(Context c) {
             n++;
-            if (!PhoneGate.offNoClear()) {   // as GPM's sendDestName (its gate) inside releaseGuidance
+            if (!PhoneGate.offNoClear()) {
                 NavigationCluster.DestinationName d = new NavigationCluster.DestinationName();
                 d.name = "";
                 NC.updateTPFlexibleDestinationName(d);
@@ -86,7 +86,7 @@ public final class PhoneGateClearTest {
     }
 
     public static void main(String[] a) throws Exception {
-        // ---- the default (no hud_toggle: the property is never "1"): every answer false, no clear
+
         Dev d = fresh();
         eq("on: off() false", false, PhoneGate.off());
         eq("on: offNoClear() false", false, PhoneGate.offNoClear());
@@ -100,7 +100,7 @@ public final class PhoneGateClearTest {
         d = fresh(); d.value = " 1\n";
         eq("value ' 1' (spaces) is off", true, PhoneGate.off());
 
-        // ---- off: the first off() clears once; offNoClear never clears
+
         d = fresh(); d.value = "1";
         eq("off: offNoClear() true", true, PhoneGate.offNoClear());
         eq("off: offNoClear() did not clear", 0, d.clears);
@@ -117,7 +117,7 @@ public final class PhoneGateClearTest {
         eq("off: the stock navigation's label never", false, PhoneGate.offFor("stocknavi"));
         eq("off: no role never", false, PhoneGate.offFor(null));
 
-        // ---- the 1 s reading
+
         d = fresh(); d.value = "1";
         PhoneGate.off();
         d.value = "";
@@ -127,22 +127,22 @@ public final class PhoneGateClearTest {
         d.t += 1;
         eq("cache: at 1000 ms read again: on", false, PhoneGate.offNoClear());
         eq("cache: two readings", 2, d.reads);
-        // off again: a new off period, a new clear
+
         d.value = "1"; d.t += 1000;
         eq("off again: off() true", true, PhoneGate.off());
         eq("off again: cleared once more", 2, d.clears);
-        // a clock that goes back reads again
+
         d.value = ""; d.t -= 10;
         eq("clock back: read again (on)", false, PhoneGate.off());
 
-        // ---- off, then on, then off within the same second: the on reading is what resets the clear
+
         d = fresh(); d.value = "1";
-        PhoneGate.offNoClear();                 // the edge seen first by a send without the clear
+        PhoneGate.offNoClear();
         d.t += 1000;
         eq("edge through offNoClear: off() still clears once", true, PhoneGate.off());
         eq("  one clear", 1, d.clears);
 
-        // ---- failures: on (today), never a throw
+
         d = fresh(); d.value = "1"; d.propThrows = true;
         eq("property read fails: on", false, PhoneGate.off());
         eq("  no clear", 0, d.clears);
@@ -155,17 +155,17 @@ public final class PhoneGateClearTest {
         eq("  logged", true, Log.LINES.toString().contains("HUD switch: off, clear failed"));
         PhoneGate.env = null; PhoneGate.resetForTest();
         eq("no env at all: on", false, PhoneGate.off());
-        // the device's own reader with the Mac's SystemProperties stub (no get(String, String)): the reflection fails -> on, for good
+
         PhoneGate.env = new PhoneGate.AndroidEnv(); PhoneGate.resetForTest();
         eq("AndroidEnv without SystemProperties.get(String, String): on", false, PhoneGate.off());
 
-        // ---- the clear goes to the live owner through TbtClear (register), never the NavigationCluster fallback
+
         eq("ownerClear before register: false (nothing of this app on the cluster)", false, TbtClear.ownerClear());
         TbtClear.register(new Context(), Owner.class);
         NavigationCluster.CALLS.clear();
         Log.LINES.clear();
         d = fresh(); d.value = "1";
-        PhoneGate.clearer = new PhoneGate.Clear() {   // the device's own clear: TbtClear.ownerClear (as PhoneGate's default)
+        PhoneGate.clearer = new PhoneGate.Clear() {
             public boolean clear() { return TbtClear.ownerClear(); }
         };
         eq("owner: off() true", true, PhoneGate.off());
@@ -176,7 +176,7 @@ public final class PhoneGateClearTest {
         eq("owner: log lines", true, Log.LINES.toString().contains("HUD switch: off (persist.gen5w.hud.user.off=1)")
                 && Log.LINES.toString().contains("HUD switch: off, cleared (live owner)"));
 
-        // ---- navi priority (6y) also says off, but never starts the clear; a user-off after it does
+
         final long[] stockAt = new long[] { 0L };
         Dev nv = new Dev() {
             public String readHead(String path, int max) { return "stock " + stockAt[0] + " b1765000000\n"; }
@@ -190,7 +190,7 @@ public final class PhoneGateClearTest {
         eq("navi stock + user off: off() true", true, PhoneGate.off());
         eq("navi stock + user off: the user's switch clears once", 1, nv.clears);
 
-        // ---- many stock threads at the edge: one clear
+
         final Dev dm = fresh(); dm.value = "1";
         Thread[] th = new Thread[8];
         final java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
@@ -207,11 +207,11 @@ public final class PhoneGateClearTest {
         for (Thread t : th) t.join();
         eq("8 threads at the edge: one clear", 1, dm.clears);
 
-        // ---- Out.aaGo (GPM updateTBTInfo): off drops the whole update, on draws again; with on the answers are Out's own
+
         Trig.clock = 0;
         Trig.env = new Trig.Env() {
             public int kmh() { return 36; }
-            public String prop(String k) { return k.equals(Out.P_PAIR_OFF) ? "1" : null; }   // hud_aapair at 0 (0.8.4): this script needs rule C to drop another maneuver's first update
+            public String prop(String k) { return k.equals(Out.P_PAIR_OFF) ? "1" : null; }
         };
         Out.reset();
         NavigationCluster nc = new NavigationCluster();
@@ -238,7 +238,7 @@ public final class PhoneGateClearTest {
         eq("Out on again: the next update goes", true, Out.aaGo());
         Out.aaNameSend(nc);
         eq("Out on again: the name of its maneuver goes out with it", "[name 우회전 B로]", NavigationCluster.CALLS.toString());
-        // the same script with the gate failing (no reading) and with "0": Out's own answers, unchanged
+
         String[] modes = { "", "0", "fail" };
         String first = null;
         for (String m : modes) {

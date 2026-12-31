@@ -13,33 +13,33 @@ import com.daudio.app.dipo.telechips.CarPlayConstraint;
 import com.daudio.app.dipo.telechips.CarPlayService;
 import com.daudio.app.dipo.telechips.CarPlayTransferPriority;
 
-/**
- * jmk-autoplay-hud 0.3.14 (AGPL-3.0, as this package; JMK's own code). A thin connector inside the CarPlay app (HKMC_DiPO): it makes one of three stock calls on the app's service
- * when an authorised sender asks for it, and it decides nothing itself: no order, no pause and no condition lives here.
- *
- * Broadcast {@link #ACTION}, sender permission WRITE_SECURE_SETTINGS (root, system and shell only). Extra "op" (String):
- *   take   the flag goes on and the stock take call is made; an optional extra "ms" (long) drops the flag by itself after that many milliseconds
- *   give   the stock give-back call and the stock UI request are made
- *   end    the flag goes off
- * While the flag is on, the owner value given to the stock onModeChanged is passed on as "controller" when it is "accessory".
- * Log lines (tag JMKHUD, each written after the call returned): "SL t", "SL g", "SL d", "SL x" (the ms of a take ran out), "SL m" (an owner was rewritten) and the refusals
- * "SL w <op|none|state|busy|t|g>" (an unknown op, no CarPlay service yet, give without a take, take while a take is on, a stock call that threw).
- *
- * Hooked into the stock app by src/tbt/sl.py (three call sites: register, seen, owner). Every call is inside try / catch Throwable: a failure here never changes what the stock code does.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class Link {
     public static final String ACTION = "com.jmk.hud.SL";
     static final String PERM = "android.permission.WRITE_SECURE_SETTINGS";
     private static final String TAG = "JMKHUD";
-    /** the stock owner values: controller (the car), accessory (the phone) */
+
     static final int CONTROLLER = 1, ACCESSORY = 2;
 
-    /** a delayed call on the main thread; the JVM tests put their own */
+
     interface Sched {
         void post(Runnable r, long ms);
     }
 
-    /** the two stock actions; the JVM tests put their own */
+
     interface Door {
         boolean ready();
 
@@ -81,12 +81,12 @@ public final class Link {
         try {
             if (sink != null) sink.append(s).append('\n'); else Log.i(TAG, s);
         } catch (Throwable t) {
-            // never worth a failure
+
         }
     }
 
-    // ------------------------------------------------------------------------------------------------ the hooks
-    /** DipoService.onCreate (after the other receivers): the broadcast is listened for */
+
+
     public static void register(Context context) {
         try {
             synchronized (Link.class) {
@@ -102,12 +102,12 @@ public final class Link {
         }
     }
 
-    /** the stock service object the calls are made on */
+
     public static void seen(CarPlayService service) {
         cp = service;
     }
 
-    /** CarPlayService.onModeChanged: the owner as the stock code goes on with it */
+
     public static int owner(int owner) {
         try {
             if (active && owner == ACCESSORY) {
@@ -115,12 +115,12 @@ public final class Link {
                 return CONTROLLER;
             }
         } catch (Throwable t) {
-            // the owner as it came
+
         }
         return owner;
     }
 
-    // ------------------------------------------------------------------------------------------------ the ops
+
     static synchronized void handle(String op, long ms) {
         try {
             if ("take".equals(op)) {
@@ -170,7 +170,7 @@ public final class Link {
         }
     }
 
-    /** tests: forget everything */
+
     static synchronized void forget() {
         active = false;
         gen = 0;
@@ -182,7 +182,7 @@ public final class Link {
         return active;
     }
 
-    /** the broadcast receiver (loaded only by register) */
+
     static final class Rx extends BroadcastReceiver {
         @Override
         public void onReceive(Context context, Intent intent) {

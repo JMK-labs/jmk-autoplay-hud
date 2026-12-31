@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Gemini 12-24, high 1 (PROCESS-FLOWS 6z.8 "left"): the ignition goes off, or another job begins, at EVERY point of our repair: before the first step, in each step, between two, in NEMESIS's commit, after it. The real service
-# and the real hud-step; NEMESIS is a copy of its order of things (livepatch.c prepare, lp_commit; 1.17.3 one after another, 1.17.4 three at once and KILL for the rest when one says 1): the plan with todo / done, the
-# leftovers of an earlier run taken over without a step, each file unlinked and renamed, the table written after the last. After each: every file is what the table says, all of one repair; no start is used up by a stop.
-#   JMK_STOP_PTS="<points>": only these before the commit
-#   JMK_STOP_LS=<another lp-status.sh>: the same with that one (the version before this rule falls in the commit)
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export JMK_FW_LIB=1; . "$here/hud-fw-test.sh"; PASS=0; FAILN=0
 APPS="HKMC_GPM HKMC_DiPO Iap2ServerApp HKMC_Navi_ExSL PhoneProjection"
@@ -12,7 +7,7 @@ md5() { command md5 -r "$1" 2>/dev/null || command md5sum "$1"; }
 getprop() { :; }
 setprop() { :; }
 S
-sed 's/^sleep() { :; }$/sleep() { command sleep 0.1; }/' "$WORK/shims" > "$WORK/shims.t"; cat "$WORK/shims.t" > "$WORK/shims"   # the service looks ten times a second
+sed 's/^sleep() { :; }$/sleep() { command sleep 0.1; }/' "$WORK/shims" > "$WORK/shims.t"; cat "$WORK/shims.t" > "$WORK/shims"
 PIECE=$(ls "$here/../package/tools/p" | grep -E '^[0-9a-f]{12}$' | head -1)
 cat > "$WORK/step-lpatch" <<'L'
 #!/bin/sh
@@ -81,13 +76,13 @@ rm -rf "${W:?}"; at swept; exit 0
 N
 chmod +x "$WORK/step-lpatch" "$WORK/ask" "$WORK/dexopt" "$WORK/nemesis"; export ATF=$WORK/at PIECE STEP_SHIMS=$WORK/step-shims STEP_LPATCH=$WORK/step-lpatch NVER
 eval "$(declare -f car | sed '1s/car/car0/')"
-car() {   # the car of hud-fw-test with the real step, this NEMESIS and a hud-ask; a firmware update has taken every target down
+car() {
     car0; cp "$here/../package/tools/hud-step" "$P/tools/hud-step.real"; [ -z "$JMK_STOP_LS" ] || cp "$JMK_STOP_LS" "$P/scripts/lp-status.sh"
     mkdir -p "$T/system/bin" "$T/data/nemesis/apps/jmk-autoplay/bin"; cp "$WORK/dexopt" "$T/system/bin/dexopt"; cp "$WORK/ask" "$T/data/nemesis/apps/jmk-autoplay/bin/hud-ask"; cp "$WORK/nemesis" "$T/system/xbin/nemesis"
     printf 'id=jmk-autoplay\npackage-version=2.0.4\n' > "$T/data/nemesis/apps/jmk-autoplay/NEMESIS.data"; mkdir -p "$T/data/nemesis/livepatch/cache"
     JMK_HUD_TEST_ROOT=$T "$T/system/xbin/nemesis" x build; flash V040; boot; echo 1 > "$T/gen"; rm -f "$T/nem.log"
 }
-agree() {   # the table and the files: "whole <run>" | what is wrong
+agree() {
     local t o s m g= x bad=
     while read -r t o s m; do x=$T/data/nemesis/livepatch/out/${o##*/}; [ -f "$x" ] || { bad="$bad ${o##*/}:gone"; continue; }
         [ "$(hash "$x")" = "$m" ] || bad="$bad ${o##*/}:not-the-table's"; g="$g $(tr -d '\0' < "$x" | sed -n 's/^.*run //p')"; done < "$T/data/nemesis/livepatch/table"
@@ -99,8 +94,8 @@ for NVER in 3 4; do
     echo "---- NEMESIS 1.17.$NVER: the ignition goes off"
     for p in $PTS $CPT; do
         car; echo "$p" > "$T/stopat"; echo power=down > "$T/say"; svc; s1="$(cat "$T/reached" 2>/dev/null) $(agree) $(cnt)"; [ -e "$T/commit" ] && c=1 || c=0
-        case "$p:$c" in *:1) want="$p whole 1 1 done ok" ;; *) want="$p whole 0 0 started" ;; esac   # past its last step it ends whole; before, nothing has changed and the start is given back
-        case "$p" in commit*|saved|swept) [ $c = 1 ] || want="(the commit was not reached)" ;; after:PhoneProjection) ;; *) [ $c = 0 ] || [ $NVER = 4 ] || want="(it went into the commit)" ;; esac   # three side by side: the last step may be over before this one, then it ends whole
+        case "$p:$c" in *:1) want="$p whole 1 1 done ok" ;; *) want="$p whole 0 0 started" ;; esac
+        case "$p" in commit*|saved|swept) [ $c = 1 ] || want="(the commit was not reached)" ;; after:PhoneProjection) ;; *) [ $c = 0 ] || [ $NVER = 4 ] || want="(it went into the commit)" ;; esac
         eq "  at $p" "$want" "$s1"
         [ $c = 0 ] || continue
         s2="$([ -e "$ST/repair-stop" ] && echo mark) $([ -z "$(ls "$T/data/local/tmp" | grep jmk-hud-step)" ] || [ $NVER = 4 ] || echo folder)"; eq "    nothing of the stop stays behind" " " "$s2"
@@ -116,7 +111,6 @@ echo "---- a NEMESIS that hangs"
 hang() { car; sed "s/^: > \"\$R\/commit\"/$2/; s/^echo \"run job/$1\n&/" "$WORK/nemesis" > "$T/system/xbin/nemesis"; JMK_REPAIR_STALL=2 svc; }
 hang '[ "$1 $2" != "livepatch repair" ] || { mkdir -p "$W"; for a in $T5; do echo todo > "$W\/st.$a"; done; plan_save; \/bin\/sleep 25; }' '&'
 eq "  with work left: stopped, the files and the table as they were" "whole 0 yes" "$(agree) $(grep -q 'stopped with its whole tree' "$T/data/nemesis/jmk-autoplay-hud.log" && echo yes || echo no)"
-# the steps before the commit show progress all the time (the log grows until the commit begins): the limit of 2 s is for the hang alone. Until 12-24 one step slower than 2 s on a busy Mac was taken for it
 hang '( while [ -d "$R" ] && [ ! -e "$R\/commit" ]; do echo . >> "$R\/data\/nemesis\/livepatch-jmk-autoplay-hud.log"; \/bin\/sleep 0.3; done ) \&' '&; \/bin\/sleep 12'; s1=$(grep -q 'in its last part and is not stopped' "$T/data/nemesis/jmk-autoplay-hud.log" && echo left); i=0; while [ -d "$T/data/nemesis/livepatch/work/jmk-autoplay-hud" ] && [ $i -lt 120 ]; do /bin/sleep 0.5; i=$((i + 1)); done
 eq "  with nothing left to make: never stopped, the service goes on, the commit ends whole" "left whole 1" "$s1 $(agree)"
 echo "---- $PASS passed, $FAILN failed"; [ $FAILN -eq 0 ]

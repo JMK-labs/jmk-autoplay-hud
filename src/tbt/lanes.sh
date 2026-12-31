@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# 0.1.29: an HKMC_DiPO bridge result dex of 0.1.22 -> the same build whose CarPlay lane frame carries the lane values of
-# com/jmk/hud/Lanes.java (component glyphs for a multi-direction lane; white / blue / grey by the phone's LaneStatus and
-# highlight; every lane of the frame logged in Leafia's lane log):
-#   src/tbt/lanes.sh <0.1.22 DiPO bridge result dex> <out dex>        d89ed80a6f6757edff7ab29c70b6540a -> see README (0.1.29)
-# The input is the 0.1.22 DiPO bridge result (its last step is this directory's apple.sh).
-# Steps: javac (Java 7 classes, Lanes against the compile-only LeafiaLane stub) + the Android SDK's d8 (--min-api 19) build
-# Lanes; baksmali 2.5.2 (-a 19) takes both dexes apart; lanes.py edits the tree (status 1 when a hook point is not found
-# exactly once); smali 2.5.2 (-a 19, one thread: the same input gives the same bytes) puts it back together. Needs a JDK,
-# ANDROID_HOME (or ~/Library/Android/sdk) with platforms/android-19 and build-tools/35.0.0, python3, and the smali /
-# baksmali 2.5.2 jars (SMALI_JARS, default: the repository's tools/bin).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 2 ] || { sed -n '2,5p' "$0"; exit 2; }

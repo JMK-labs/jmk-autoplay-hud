@@ -13,13 +13,13 @@ import jmkhud.link.HookClient;
 import jmkhud.link.Transport;
 import jmkhud.link.Wire;
 
-/** One scenario per JVM (Keep keeps its state in statics): java com.jmk.hud.KeepTest <scenario>. */
+
 public final class KeepTest {
     static final List<Frame> asked = new ArrayList<Frame>();
     static final List<Frame> notes = new ArrayList<Frame>();
-    static String act = "";            // the service's answer: "", keep, drop, refresh ("" = no service: refused at once)
+    static String act = "";
     static String recheck = "";
-    static int delayMs;                 // the service answers this late
+    static int delayMs;
     static int fails;
 
     static void check(String what, boolean ok) {
@@ -42,7 +42,7 @@ public final class KeepTest {
                         } else if (f.name.equals("keep.note")) notes.add(f);
                     }
                     public String readLine(int timeoutMs) throws IOException {
-                        if (delayMs > 0 && q.size() == 1) {   // the answer of the question comes this late (the hello reply was the first line)
+                        if (delayMs > 0 && q.size() == 1) {
                             if (delayMs >= timeoutMs) { pause(timeoutMs); throw new SocketTimeoutException(); }
                             pause(delayMs);
                         }
@@ -67,10 +67,10 @@ public final class KeepTest {
     public static void main(String[] a) throws Exception {
         String sc = a[0];
         com.daudio.app.dipo.e.u stock = new com.daudio.app.dipo.e.u();
-        if (!sc.startsWith("restart")) {       // every other case runs in a process that has seen its first state already
+        if (!sc.startsWith("restart")) {
             try { java.lang.reflect.Field f = Keep.class.getDeclaredField("firstSeen"); f.setAccessible(true); f.setBoolean(null, true); } catch (Exception e) { throw new RuntimeException(e); }
         }
-        if (sc.equals("none")) {                       // no service: the display is left as drawn (only an answer "drop" ends it)
+        if (sc.equals("none")) {
             act = ""; arm();
             Keep.state(1);
             java.io.PrintStream olderr = System.err; java.io.ByteArrayOutputStream eb = new java.io.ByteArrayOutputStream(); System.setErr(new java.io.PrintStream(eb));
@@ -79,7 +79,7 @@ public final class KeepTest {
             check("no service: zero -> left as drawn", kept && Keep.takeCause() == null);
             check("no service: counted as other / core-absent", eb.toString().contains("EVT tbt-end why=other proj=cp trig=core-absent"));
             check("no service: silence -> left on", Keep.beat(61000) == 0);
-        } else if (sc.equals("late")) {                // the answer comes after the hook gave up: left as drawn for now, the answer is applied when it comes
+        } else if (sc.equals("late")) {
             act = "drop"; delayMs = 900; arm(); Keep.state(1);
             check("late answer: zero returns at once, left as drawn", Keep.zero(stock) == 1 && Keep.takeCause() == null && com.daudio.app.dipo.e.u.blanks == 0);
             check("late answer: a second state 0 meanwhile asks nothing new (the question is in flight)", Keep.zero(stock) == 1 && asked.size() <= 1);
@@ -87,20 +87,20 @@ public final class KeepTest {
             check("late answer: the drop that came late ended the display", com.daudio.app.dipo.e.u.blanks == 1);
             String[] c = Keep.takeCause();
             check("late answer: the cause is phone-stop / late", c != null && c[0].equals("phone-stop") && c[1].equals("late"));
-        } else if (sc.equals("latekeep")) {            // a late keep ends nothing and clears "no answer"
+        } else if (sc.equals("latekeep")) {
             act = "keep"; delayMs = 900; arm(); Keep.state(1);
             check("late keep: left as drawn", Keep.zero(stock) == 1);
             pause(1500);
             check("late keep: nothing ended, no cause", com.daudio.app.dipo.e.u.blanks == 0 && Keep.takeCause() == null);
             delayMs = 0;
             check("late keep: the next state 0 is held without a new question", Keep.zero(stock) == 1 && asked.size() == 1);
-        } else if (sc.equals("latestale")) {           // a state came before the late answer: the answer belongs to the old one and is dropped
+        } else if (sc.equals("latestale")) {
             act = "drop"; delayMs = 900; arm(); Keep.state(1);
             check("stale: zero left as drawn", Keep.zero(stock) == 1);
             Keep.state(1); Keep.state(3);
             pause(1500);
             check("stale: the late drop is not applied after a new state", com.daudio.app.dipo.e.u.blanks == 0 && Keep.takeCause() == null);
-        } else if (sc.equals("again")) {               // held without an answer: asked again with the next update until an answer comes
+        } else if (sc.equals("again")) {
             act = ""; arm(); Keep.state(1);
             check("again: no service: left as drawn", Keep.zero(stock) == 1);
             check("again: the next update asks again (still no service), still left", Keep.zero(stock) == 1);
@@ -114,12 +114,12 @@ public final class KeepTest {
             check("againdrop: the service is back and says drop: the next update ends it", Keep.zero(stock) == 0);
             String[] c = Keep.takeCause();
             check("againdrop: the cause is phone-stop", c != null && c[0].equals("phone-stop"));
-        } else if (sc.equals("gate")) {                // three questions without an answer close the gate: still left as drawn
+        } else if (sc.equals("gate")) {
             act = ""; arm(); Keep.state(1);
             boolean all = true;
             for (int i = 0; i < 6; i++) { all &= Keep.zero(stock) == 1; Keep.state(1); }
             check("closed gate: every state 0 -> left as drawn, never an end", all && Keep.takeCause() == null);
-        } else if (sc.equals("restart")) {             // the first state of a process asks once (a restart during a live session); never again, never an end
+        } else if (sc.equals("restart")) {
             act = "refresh"; arm();
             com.daudio.app.dipo.e.u.leafiaOwner = new com.daudio.app.dipo.e.b();
             Keep.state(1);
@@ -129,17 +129,17 @@ public final class KeepTest {
             Keep.state(3); Keep.state(1);
             check("restart: later states do not ask", asked.size() == 1);
             check("restart: nothing was ended", com.daudio.app.dipo.e.u.blanks == 0 && Keep.zero(stock) == 1);
-        } else if (sc.equals("restartkeep")) {         // a plain keep at the first state: nothing was restarted, so nothing is counted
+        } else if (sc.equals("restartkeep")) {
             act = "keep"; arm();
             java.io.PrintStream olderr = System.err; java.io.ByteArrayOutputStream eb = new java.io.ByteArrayOutputStream(); System.setErr(new java.io.PrintStream(eb));
             Keep.state(1); pause(200);
             System.setErr(olderr);
             check("restart keep: one question, no restart line", asked.size() == 1 && asked.get(0).get("why").equals("restart") && !eb.toString().contains("why=restart"));
-        } else if (sc.equals("restartnone")) {         // no service: the first state does not fail and ends nothing
+        } else if (sc.equals("restartnone")) {
             act = ""; arm();
             Keep.state(1);
             check("restart without a service: no question reached it, nothing ended", asked.size() == 0 && com.daudio.app.dipo.e.u.blanks == 0 && Keep.zero(stock) == 1);
-        } else if (sc.equals("separate")) {            // the question and the note have their own client
+        } else if (sc.equals("separate")) {
             act = "keep"; arm(); Keep.state(1);
             Keep.zero(stock);
             Object ac = field("askClient"), nc = field("noteClient");

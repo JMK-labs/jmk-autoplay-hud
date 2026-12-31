@@ -1,16 +1,8 @@
 #!/system/bin/sh
-# jmk-autoplay-hud (AGPL-3.0): does this firmware still need the converter (libev6aac.so) for Wi-Fi CarPlay audio?
-# Read from the live libCarPlayUtils.so by the recipe's own check (lpatch check), never from a model name or a chip guess:
-#   PATCHABLE (the stock bytes that the converter recipe patches) or APPLIED (patched already)  -> needed
-#   NATIVE (the firmware converts by itself), MISMATCH / MISSING (this firmware does not take the recipe)  -> native
-# A converter file we added (libev6aac.so recorded as added by the legacy HUD, still there) is also "needed".
-# Prints one line:  converter=needed|native|unknown state=<PATCHABLE|APPLIED|NATIVE|MISMATCH|MISSING|ERROR> [added=1]
-# Exit: 0 native, 11 needed (the LivePatch HUD does not ship the converter: this car stays on the legacy HUD until a
-#       firmware update makes the state NATIVE), 70 could not tell (lpatch did not run): treated as a refusal by the callers.
-# Run from the unpacked zip (migrate/pre-install gate) or from the installed package; writes nothing.
+# AGPL-3.0 (see LICENSE and NOTICE.md).
 here=${0%/*}
 case "$here" in /*) ;; *) here=$(pwd)/$here ;; esac
-PKG=$here/..                                  # found from $0 (the runner's JMK_PKG is the package id, not a folder)
+PKG=$here/..
 R=${JMK_HUD_TEST_ROOT:-}
 [ -n "$R" ] || export PATH=/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin
 [ -z "$JMK_LR_SHIMS" ] || . "$JMK_LR_SHIMS"

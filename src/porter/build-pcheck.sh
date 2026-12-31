@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# tools/porter/pcheck.jar (PROCESS-FLOWS 6t): PortCheck (src/porter/check) for the car's dalvikvm, and the class folder for the Mac tests.
-#   src/porter/build-pcheck.sh <out dir>   -> <out>/pcheck.jar (classes.dex, fixed zip time), <out>/pcheck-classes/
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 1 ] || { sed -n 2,3p "$0"; exit 2; }

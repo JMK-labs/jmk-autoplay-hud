@@ -3,7 +3,7 @@ package com.tcc.iap2;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Test double of the head unit's class (same names and accessors the DiPO code calls): a message built from items. */
+
 public class Iap2NotiMsg {
     public Iap2ObjGroup group;
 

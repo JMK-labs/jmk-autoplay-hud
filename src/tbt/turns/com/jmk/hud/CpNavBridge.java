@@ -4,11 +4,11 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Map;
 
-/**
- * Clean-room reflection bridge wiring {@link CpTurn}, {@link CpJunction}, and {@link MainOwner}
- * into {@code HKMC_DiPO.bridge} without introducing obfuscated class references into new classes
- * (keeps V039/V040 porter {@code refs_differ == 0} and {@code unverified == 0}).
- */
+
+
+
+
+
 public final class CpNavBridge {
 
     private static final Object LOCK = new Object();
@@ -131,10 +131,10 @@ public final class CpNavBridge {
         }
     }
 
-    /**
-     * 0.7.1 (hud_side): the maneuver's JunctionElementAngle items (iAP2 0x5202 item 10, kept by the stock e/v as its int[] DT and never read by it) through the direct
-     * bytecode accessor e/v.jmkAngles (h41_wire wire_dipo 3c, porter-remappable as jmkFields); a copy, or null (no items, no accessor, a failure).
-     */
+
+
+
+
     private static int[] readAngles(Object man) {
         if (man == null) return null;
         if (!mJmkAnglesTried) {
@@ -155,7 +155,7 @@ public final class CpNavBridge {
         }
     }
 
-    /** 0.7.1 (hud_side): TurnsOut.cpAngles on every format call, the angles of this update's maneuver with the switch on, else null (the maneuver not read) */
+
     private static void sideAngles(CpTurn.Facts f) {
         int[] a = null;
         try {
@@ -315,7 +315,7 @@ public final class CpNavBridge {
         }
     }
 
-    /** 0.7.1 late (hud_cpd0): the index whose distance Near holds at a list[0] change (-1: none, or no Near in this build) */
+
     private static int readHeldIdx() {
         ensureCpDistMethods();
         Method m = mNearHeld;
@@ -331,8 +331,8 @@ public final class CpNavBridge {
     private static int readCpDistMeters(int curIdx, int curType) {
         ensureCpDistMethods();
         if (curIdx < 0) return -1;
-        // Call resolve() directly so updates where LeafiaCpStandard.format returned early before Near.cp still decrement/exhaust cleanly
-        // (resolve() is idempotent when lastTotal is unchanged and returns -1 if Near.cp already discarded the maneuver).
+
+
         Method mr = mCpDistResolve;
         if (mr != null) {
             try {
@@ -409,7 +409,7 @@ public final class CpNavBridge {
                 anglePresence = CpTurn.ANGLE_ERROR;
             } else {
                 Object raw;
-                synchronized (fLeafiaAngle.getDeclaringClass()) {   // audit D-01: LeafiaCpStandard changes its WeakHashMap under its class lock (get() too: it drops dead keys); taken as TurnsOut.facts and projection() take it here: e/u, then this one
+                synchronized (fLeafiaAngle.getDeclaringClass()) {
                     raw = angleMap.get(man);
                 }
                 if (raw instanceof Integer) {
@@ -428,7 +428,7 @@ public final class CpNavBridge {
         }
     }
 
-    /** Hook in e/u.a(...) right after LeafiaCpStandard.projection and before TurnsOut.cpFar. */
+
     public static int cpProjection(Object u, Object id, Object c, int tableIcon, int legacyIcon) {
         try {
             CpTurn.Facts f = extractFacts(u, id, c);
@@ -438,11 +438,11 @@ public final class CpNavBridge {
         }
     }
 
-    /** Hook in LeafiaCpStandard.format(...) right after nativeTurn and before TurnsOut.cpNear. */
+
     public static int[] cpNear(Object u, Object id, Object c, int[] legacyNear) {
         try {
             CpTurn.Facts f = extractFacts(u, id, c);
-            sideAngles(f);   // 0.7.1 (hud_side): this update's junction element angles for TurnsOut.cpNearOut (null with the switch off)
+            sideAngles(f);
             int[] res = CpTurn.near(u, f, legacyNear, f != null);
             synchronized (LOCK) {
                 lastNearToken = res;
@@ -454,13 +454,13 @@ public final class CpNavBridge {
         }
     }
 
-    /** Hook in e/u.applyLanes(...) right after RawLanes.decode(msg) returns >= 0. */
+
     public static void onLanesDecoded(int count) {
         try {
-            if (count < 0) return;   // 0.6.9: non-destructive hold/drop (-1) never touches cached lanes or CpJunction
+            if (count < 0) return;
             if (count == 0) {
-                // 0.6.9 (Naver Map CarPlay): if RawLanes returned 0 solely due to lane-hold/drop,
-                // keep the cached lanes when they still match the current maneuver's lane index; genuine empty 0 clears.
+
+
                 boolean held = readRawWasHeld();
                 int cur = held ? readEvtCurLane() : -1;
                 synchronized (LOCK) {
@@ -491,7 +491,7 @@ public final class CpNavBridge {
         }
     }
 
-    /** 0.6.9: called from RawLanes.onCur(v) when cur advances without replay (or reroutes): clears stale lanes. */
+
     public static void onCurLane(int cur) {
         onCurLane(cur, false);
     }
@@ -513,7 +513,7 @@ public final class CpNavBridge {
         }
     }
 
-    /** Hook in e/u.a(...) right after NavigationCluster.updateTBTInfo(...) returns. */
+
     public static void onTbtSent(Object u, int farIcon) {
         try {
             MainOwner.commitSent(MainOwner.ROLE_CP);
@@ -533,7 +533,7 @@ public final class CpNavBridge {
         }
     }
 
-    /** Hook in e/u.a(...) right after sendAhead(id, c). */
+
     @SuppressWarnings("rawtypes")
     public static void onAfterSendAhead(Object u, Object id, Object c, Object ak) {
         if (u == null || !(id instanceof Integer) || c == null || ak == null) return;
@@ -561,7 +561,7 @@ public final class CpNavBridge {
             int linkedLaneIndex = curFields[4];
             int meters = readExactMeters(c);
             if (meters < 0) meters = readCpDistMeters(curIdx, curType);
-            if (meters >= 0 && readHeldIdx() == curIdx) meters = -1;   // 0.7.1 late (hud_cpd0): the previous maneuver's distance, held off this index as in Near
+            if (meters >= 0 && readHeldIdx() == curIdx) meters = -1;
             int window = readNearWindow();
 
             CpJunction.Lane[] lanes;
@@ -586,7 +586,7 @@ public final class CpNavBridge {
         }
     }
 
-    /** Hook in e/u.clearHudExtras(): clears CpJunction latch and sends 65535 clear if it was shown. */
+
     public static void clearJunction(Object ak) {
         try {
             CpTurn.onRouteReset(null);
@@ -601,7 +601,7 @@ public final class CpNavBridge {
         }
     }
 
-    /** Hook in e/c.ad() right after LeafiaCpStandard.routeReset(this). */
+
     public static void onRouteReset() {
         try {
             CpTurn.onRouteReset(null);
@@ -617,7 +617,7 @@ public final class CpNavBridge {
         }
     }
 
-    /** Hook in e/m.onSessionFinalized(...). */
+
     public static void onSessionEnd() {
         try {
             CpTurn.onSessionEnd();

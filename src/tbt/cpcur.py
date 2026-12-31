@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.8 (AGPL-3.0, as this package): the current maneuver's lane index (CarPlay), for the lane hold and the log.
-
-    src/tbt/cpcur.py <smali tree of an HKMC_DiPO bridge result that holds com/jmk/hud/RawLanes with cur()>
-
-In com/daudio/app/dipo/e/u.smali two calls are put in front of the stock code:
-  u.c(Object) (the route guidance update, 0x5201) : RawLanes.cur(msg, 1)   reads item 16
-  u.d(Object) (the maneuver update, 0x5202)       : RawLanes.cur(msg, 2)   reads item 12
-Both methods are given an Iap2NotiMsg by the message handler (e/e checks instance-of first); RawLanes.cur never throws and changes nothing when the item is not there. The call sits right after the
-.registers line, where the locals are free: v0 holds the kind. Each method must be found exactly once and not be edited yet; otherwise nothing is written and the exit status is 1.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys

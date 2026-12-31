@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# 0.6.4 (set h31): an h30 result dex -> the same build with the 0.6.4 changes:
-#   src/tbt/c50.sh gpm      <result dex> <out dex>   HKMC_GPM (every profile's): class Release replaced (the ticker ends when no guidance is live)
-#   src/tbt/c50.sh dipo     <result dex> <out dex>   HKMC_DiPO bridge build: classes Release and Callout replaced (no answer: the service's own.start line), EndLog's wording
-#   src/tbt/c50.sh dipo-tbt <result dex> <out dex>   HKMC_DiPO turn-by-turn build: EndLog's wording only
-#       EndLog's wording: the one const-string "an unnamed path" of the result's EndLog becomes "a clear from the other side (no end of this guidance named it)" (the class itself
-#       stays: the source's EndLog now calls the porter path's Stock, which the table results do not have)
-# Exit 3: the base build is not the expected one, or a call does not fit. Steps and tools as c49.sh.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 3 ] && { [ "$1" = gpm ] || [ "$1" = dipo ] || [ "$1" = dipo-tbt ]; } || { sed -n 2,8p "$0"; exit 2; }
@@ -14,7 +7,7 @@ B=$here/bar/com/jmk/hud; T=$here/turns/com/jmk/hud; C=$here/com/jmk/hud; L=$here
 srcs=("$B/Bar.java" "$B/BarOut.java" "$B/Near.java" "$B/SpeedWindow.java" "$B/EvtLine.java" "$T/Turns.java" "$T/TurnsOut.java" "$C/Evt.java" "$C/Resub.java" "$C/RawLanes.java" "$C/Lanes.java"
       "$C/BtKeep.java" "$B/Guide.java" "$B/GuideKind.java" "$B/Trig.java" "$B/Word.java" "$B/LaneStale.java" "$B/Facility.java" "$B/Release.java" "$B/Vals.java" "$B/HudList.java" "$C/Idx.java"
       "$B/Words.java" "$B/Out.java" "$B/AaEnd.java" "$C/EndLog.java" "$C/Keep.java" "$C/TbtClear.java" "$C/TextLog.java" "$C/Callout.java"
-      "$here/../porter/stock/gpm/com/jmk/hud/Stock.java")   # Stock (the porter path's direct calls, 6t F2) only so the sources compile; its class is not put into the result
+      "$here/../porter/stock/gpm/com/jmk/hud/Stock.java")
 while IFS= read -r f; do srcs+=("$f"); done < <(find "$L" -name '*.java' | sort)
 case $mode in
     gpm)      fam="Release"; need="Near Guide AaEnd TextLog Word Out Turns TurnsOut Release"; word= ;;

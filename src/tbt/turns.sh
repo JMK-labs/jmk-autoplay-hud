@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# 0.1.34: a result dex of 0.1.33 (HKMC_GPM or the HKMC_DiPO bridge build) -> the same build whose turn pictures (far
-# icon and near layout) follow the stock Korean numbers (com/jmk/hud/Turns.java decides, TurnsOut.java is the hooks'
-# side; hooks in turns.py):
-#   src/tbt/turns.sh <gpm|dipo> <0.1.33 result dex> <out dex>
-#     gpm:  3acf3d096ee019acc1632e83a01feab2 -> see README (0.1.34)      (every Korean profile's GPM)
-#     dipo: c9754d6f6dc75d4029ef6c9fdf88389c -> see README (0.1.34)      (the DiPO bridge build)
-# Steps: javac (Java 7 classes, against the Android 19 jar; Near.java of src/tbt/bar is only compiled against, the
-# result keeps the Near it has) + the Android SDK's d8 (--min-api 19) build Turns and TurnsOut; baksmali 2.5.2 (-a 19)
-# takes both dexes apart; turns.py edits the tree (status 1 when a hook point is not found exactly once); smali 2.5.2
-# (-a 19, one thread: the same input gives the same bytes) puts it back together. Needs a JDK, ANDROID_HOME (or
-# ~/Library/Android/sdk) with platforms/android-19 and build-tools/35.0.0, python3, and the smali / baksmali 2.5.2 jars
-# (SMALI_JARS, default: the repository's tools/bin).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 3 ] || { sed -n '2,7p' "$0"; exit 2; }

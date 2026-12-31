@@ -5,25 +5,25 @@ import com.hkmc.mode.ModeKeyListener;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-/**
- * jmk-autoplay-hud 0.6.9 (AGPL-3.0, as this package; JMK's own code).
- * 500 ms DOWN->UP pair gate for the steering wheel physical CALL key (KEYCODE_CALL = 5).
- *
- * Installed by wrapping GalReceiverService.mModeKeyListener in GalReceiverService.onCreate()
- * before registerModeKeyListener(), so it works identically regardless of whether stock compiles
- * the anonymous ModeKeyListener as GalReceiverService$6 (V039) or GalReceiverService$7 (V040).
- *
- * Sends KEYCODE_TEL (0x10004) exactly once on a matched short tap (0 <= elapsed < 500 ms) from
- * the same listener with flags == 0, when AA is active/visible, call state is idle, rear camera
- * is off, and the Bluetooth HFP proxy (BluetoothHfDevice) is actually present.
- * Any non-zero flag, mismatched listener, duplicate UP, timeout >= 500 ms, missing HFP proxy,
- * or session disconnect clears pending state and emits nothing.
- *
- * Off-switch: persist.gen5w.hud.callkey.off=1 delegates directly to the stock listener.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class PhoneKey {
     static final String P_OFF = "persist.gen5w.hud.callkey.off";
-    static final long WINDOW_NS = 500000000L; // 500 ms
+    static final long WINDOW_NS = 500000000L;
     static final int KEYCODE_CALL = 5;
     static final int KEYCODE_TEL = 0x10004;
     static final int ACTION_DOWN = 0;
@@ -90,7 +90,7 @@ public final class PhoneKey {
         return c != null ? c.nanoTime() : System.nanoTime();
     }
 
-    /** Clears any pending DOWN state (called on session disconnect, flagged keys, or tests). */
+
     public static void clear() {
         synchronized (LOCK) {
             pressedBy = null;
@@ -98,15 +98,15 @@ public final class PhoneKey {
         }
     }
 
-    /** Clears pending state immediately when any non-zero key flag arrives on KEYCODE_CALL. */
+
     public static void onFlags(int flags) {
         if (flags != 0) clear();
     }
 
-    /**
-     * Wraps GalReceiverService.mModeKeyListener once during onCreate() before registration.
-     * Never throws; if anything fails, leaves the stock listener intact.
-     */
+
+
+
+
     public static void wrapListener(Object service) {
         if (service == null) return;
         try {
@@ -116,13 +116,13 @@ public final class PhoneKey {
             if (!(cur instanceof ModeKeyListener) || (cur instanceof Wrap)) return;
             f.set(service, new Wrap((ModeKeyListener) cur, service));
         } catch (Throwable t) {
-            // fail-safe: leave stock listener intact
+
         }
     }
 
-    /**
-     * ModeKeyListener delegating wrapper implementing every ModeKeyListener callback.
-     */
+
+
+
     static final class Wrap extends ModeKeyListener {
         private final ModeKeyListener orig;
         private final Object service;
@@ -183,13 +183,13 @@ public final class PhoneKey {
                 return;
             }
             boolean gsaTerminated = invokeBool(service, "isGSATerminated", true);
-            if (!gsaTerminated) {   // audit D-09: the assistant is open: the key is the stock's alone (0x54, and below stepofspec 31 its own 0x10004): ours came on top of it
+            if (!gsaTerminated) {
                 clear();
                 orig.onKeyForService(action, flags, deviceId, keyCode, scanCode, metaState, repeatCount, isViewHandled);
                 return;
             }
-            // On stepofspec >= 31 stock never sends 0x10004, so delegating is safe. On stepofspec < 31
-            // skip stock so it does not emit an ungated raw 0x10004 on DOWN/UP.
+
+
             if (stepOfSpec() >= 31) {
                 orig.onKeyForService(action, flags, deviceId, keyCode, scanCode, metaState, repeatCount, isViewHandled);
             }
@@ -200,11 +200,11 @@ public final class PhoneKey {
         }
     }
 
-    /**
-     * Direct decision helper (useful for unit tests and callers).
-     * Returns RESULT_STOCK (-1) when switched off, RESULT_IGNORE (0) to suppress/wait,
-     * or RESULT_SEND (1) to send KEYCODE_TEL (0x10004) once. Never throws.
-     */
+
+
+
+
+
     public static int onIdleCallKey(Object listener, Object service, int action, int flags) {
         try {
             if (isOff()) {
@@ -223,7 +223,7 @@ public final class PhoneKey {
         }
     }
 
-    /** Pure state-machine step (unit-testable directly with synthetic clock and monitor flag). */
+
     static int step(Object listener, boolean hasCallMonitor, int action, int flags, long nowNs) {
         synchronized (LOCK) {
             if (flags != 0 || listener == null || !hasCallMonitor) {
@@ -255,10 +255,10 @@ public final class PhoneKey {
         }
     }
 
-    /**
-     * Verifies GalReceiverService.mBluetoothExplorer has a non-null BluetoothHfDevice field
-     * (matched by field type name rather than obfuscated field name for firmware portability).
-     */
+
+
+
+
     static boolean hasCallMonitor(Object service) {
         if (service == null) return false;
         try {
@@ -305,7 +305,7 @@ public final class PhoneKey {
             Method m = connMgr.getClass().getMethod("sessionSendKeyEvent", int.class);
             m.invoke(connMgr, Integer.valueOf(keyCode));
         } catch (Throwable t) {
-            // never worth a crash
+
         }
     }
 
@@ -356,7 +356,7 @@ public final class PhoneKey {
                 f.setAccessible(true);
                 return f;
             } catch (NoSuchFieldException ignored) {
-                // search superclass
+
             }
         }
         return null;
@@ -380,7 +380,7 @@ public final class PhoneKey {
         return found;
     }
 
-    /** Test seam */
+
     static void reset() {
         clear();
         cachedBtClass = null;

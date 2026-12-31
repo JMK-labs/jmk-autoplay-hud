@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud (AGPL-3.0, as this package).
-
-    src/tbt/callout.py <smali tree of a DiPO bridge result that already holds com/jmk/hud/Callout>
-
-HUD DiPO bridge: at the point where Leafia starts the car hotspot it asks a local JMK service (`jmk.core`) first and skips its own
-start when the service answers that it should (the hotspot is already on or being started, or the car's settings keep it off).
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys
@@ -202,7 +196,6 @@ FRESH = '''
 '''
 
 new_body = body.replace(ANCHOR, CALL, 1)
-# the new method goes right after ensureHotspot
 out = src.replace(body, new_body + FRESH, 1)
 open(F, 'w').write(out)
 print('callout: Bridge.ensureHotspot asks Callout first; Bridge.jmkFresh added')

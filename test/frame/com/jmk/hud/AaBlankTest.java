@@ -4,11 +4,11 @@ import com.leafia.kr.LeafiaNav.Snapshot;
 
 import java.util.HashMap;
 
-/**
- * jmk-autoplay-hud next: Android Auto's "no current turn" blank. Out keeps since when its
- * answer is "nomatch" (a first step 1 / 2 / 36 and no matching legacy event); Release clears the cluster and the HUD (its three proven calls, here a counting stub) once that has lasted
- * the wait (1 s by default, the server's preset flags through persist.gen5w.hud.aablank.ms) while the shown maneuver is near or passed (0..50 m). test/jvm/run-jvm.sh runs it.
- */
+
+
+
+
+
 public final class AaBlankTest {
     static int ok, bad;
     static final HashMap<String, String> P = new HashMap<String, String>();
@@ -24,9 +24,9 @@ public final class AaBlankTest {
 
     static StringBuilder out, rel;
 
-    /** a new guidance: Out and Release forgotten, the switches as P says, the shown maneuver at m metres on Android Auto */
+
     static void fresh(int m) {
-        MainOwner.env = new MainOwner.Env() {   // audit D-07: every clear allowed here (persist.gen5w.hud.owner.off=1); the owner's veto is ReleaseTest's
+        MainOwner.env = new MainOwner.Env() {
             public String getProp(String key) { return MainOwner.PROP_OFF.equals(key) ? "1" : ""; }
             public boolean setProp(String key, String value) { return true; }
             public long nowMs() { return 0L; }
@@ -42,7 +42,7 @@ public final class AaBlankTest {
         Out.sink = out;
         Release.sink = rel;
         Trig.sink = new StringBuilder();
-        Vals.set(null, null, null, null, null, null);   // no slot r: the speed rule does not run; the nostep rule needs no slot
+        Vals.set(null, null, null, null, null, null);
         clears = 0;
         clearOk = true;
         Release.act = new Release.Act() {
@@ -73,9 +73,9 @@ public final class AaBlankTest {
             public int kmh() { return 50; }
             public String prop(String k) { return P.get(k); }
         };
-        // the rule with the default wait (1 s)
+
         P.clear(); fresh(8);
-        ask(-1, -1, 2);                                   // [2], no legacy event: nomatch from t=0
+        ask(-1, -1, 2);
         tickAt(500);
         eq("nomatch for 0.5 s (under the 1 s default): nothing", 0, clears);
         tickAt(1000);
@@ -83,19 +83,19 @@ public final class AaBlankTest {
         yes("  the line: rel=done why=nostep proj=aa m=8 ms=1000", rel.toString().contains("EVT release rel=done why=nostep proj=aa m=8 ms=1000 "));
         tickAt(2000); tickAt(5000);
         eq("  once until the next accepted update", 1, clears);
-        Trig.update("aa", "left", 600, 2, -1, 0);         // the next turn drew (an accepted update): re-armed, but 600 m is far
+        Trig.update("aa", "left", 600, 2, -1, 0);
         tickAt(9000);
         eq("a far maneuver (600 m) is never blanked by this rule", 1, clears);
         Trig.clock = 1000000L + 11000; Trig.update("aa", "left", 30, 2, -1, 0);
         tickAt(11500);
         eq("a distance drawn after the hold began (Leafia let it through): the old hold does not blank it", 1, clears);
-        Trig.clock = 1000000L + 11600; ask(-1, -1, 2);      // the phone's state holds again after that drawing
+        Trig.clock = 1000000L + 11600; ask(-1, -1, 2);
         tickAt(12600);
         eq("  held again after it, for the wait: cleared again", 2, clears);
 
-        // review before the lock: a hold Leafia stopped asking about (its suppression lapsed: it lets the events pass without asking) never blanks a live display
+
         P.clear(); fresh(400);
-        ask(-1, -1, 2);                                   // t=0: held, then no ask any more
+        ask(-1, -1, 2);
         Trig.clock = 1000000L + 5000; Trig.update("aa", "left", 45, 2, -1, 0);
         tickAt(6000);
         Trig.clock = 1000000L + 6500; Trig.update("aa", "left", 38, 2, -1, 0);
@@ -103,13 +103,13 @@ public final class AaBlankTest {
         eq("drawn distances after an unasked old hold (45 m, 38 m): never blanked", 0, clears);
         P.clear(); fresh(8);
         ask(-1, -1, 2);
-        Trig.clock = 1000000L + 2500; ask(-1, -1, 2);     // asked again only after more than 2 s: a new hold from here
+        Trig.clock = 1000000L + 2500; ask(-1, -1, 2);
         tickAt(3000);
         eq("an ask gap over 2 s starts the hold again: 0.5 s held, nothing", 0, clears);
         tickAt(3500);
         eq("  1 s after the new start: cleared", 1, clears);
 
-        // the matching event comes in time: never blanked; the aastep line says after how long
+
         P.clear(); fresh(8);
         ask(-1, -1, 2);
         Trig.clock = 1000000L + 400;
@@ -118,11 +118,11 @@ public final class AaBlankTest {
         tickAt(1500); tickAt(4000);
         eq("  no blank once matched", 0, clears);
 
-        // other answers end the nomatch
+
         P.clear(); fresh(8);
         ask(-1, -1, 2);
         Trig.clock = 1000000L + 300;
-        ask(-1, 0, 4);                                    // a real turn first: Leafia's 0
+        ask(-1, 0, 4);
         tickAt(2000);
         eq("a real turn step ends the nomatch: no blank", 0, clears);
         yes("  after=300 on the orig line", out.toString().contains("why=orig after=300"));
@@ -143,7 +143,7 @@ public final class AaBlankTest {
         tickAt(3000);
         eq("a state that is not fresh (Leafia does not hold then): no blank", 0, clears);
 
-        // the switch and the wait presets
+
         P.clear(); P.put(Out.P_BLANK_OFF, "1"); fresh(8);
         ask(-1, -1, 36);
         tickAt(1000);
@@ -154,7 +154,7 @@ public final class AaBlankTest {
         tickAt(0);
         eq("wait 0 (Danpung's): cleared at the first tick", 1, clears);
         P.clear(); P.put(Out.P_BLANK_MS, "3000"); fresh(8);
-        ask(-1, -1, 2);                                   // Leafia asks at every new-format commit while it holds (about once a second in the field)
+        ask(-1, -1, 2);
         for (int s = 1; s <= 2; s++) { Trig.clock = 1000000L + s * 1000L; ask(-1, -1, 2); }
         tickAt(2000);
         eq("wait 3000: not at 2 s", 0, clears);
@@ -167,7 +167,7 @@ public final class AaBlankTest {
         eq("the wait: over 10 s -> 1000", 1000L, Out.blankWait("20000"));
         eq("the wait: 500", 500L, Out.blankWait("500"));
 
-        // review: switched off (would) or a failed clear leaves the speed rule (slot r) as it was
+
         P.clear(); P.put(Out.P_BLANK_OFF, "1"); fresh(-1);
         Vals.set(null, null, "1;1;25;17;2400", null, null, null);
         Trig.update("aa", "right", 10, 1, -1, 0);
@@ -177,7 +177,7 @@ public final class AaBlankTest {
         for (int s = 2; s <= 8; s++) tickAt(s * 1000L);
         eq("  the speed rule (slot r on, 50 km/h, 10 m + margin 17) still clears", 1, clears);
 
-        // CarPlay, the guidance end, a failing call
+
         P.clear(); fresh(-1);
         Trig.update("cp", "right", 8, 1, -1, 0);
         ask(-1, -1, 2);
@@ -194,26 +194,26 @@ public final class AaBlankTest {
         eq("a failing call: tried once, not counted as done", 1, clears);
         yes("  said once", lines(rel, "could not be cleared") == 1 && !rel.toString().contains("rel=done"));
 
-        // 0.6.9: Naver Map AA 2 s t=2 blip during an active real turn (e.g. fork t=26, ev=9) must NOT blank at 1 s
+
         P.clear(); fresh(40);
         Out.aaSeenTurn(2, 9, 0, 0);
-        Out.aaPrimary(Snapshot.of(true, 40, 26), 0);       // real fork step active at t=0
+        Out.aaPrimary(Snapshot.of(true, 40, 26), 0);
         Trig.clock = 1000000L + 500;
-        Out.aaPrimary(Snapshot.of(true, 40, 2), -1);       // Naver t=2 blip at t=500ms while ev=9 is still fresh
+        Out.aaPrimary(Snapshot.of(true, 40, 2), -1);
         Trig.clock = 1000000L + 1500;
-        Out.aaPrimary(Snapshot.of(true, 40, 2), -1);       // still held at +1.0 s
+        Out.aaPrimary(Snapshot.of(true, 40, 2), -1);
         Release.tick();
         eq("0.6.9 t=2 blip during fork: NOT blanked at +1.0 s (waits 3.5 s)", 0, clears);
         Trig.clock = 1000000L + 2500;
-        Out.aaPrimary(Snapshot.of(true, 40, 2), -1);       // still held at +2.0 s
+        Out.aaPrimary(Snapshot.of(true, 40, 2), -1);
         Release.tick();
         eq("0.6.9 t=2 blip during fork: NOT blanked at +2.0 s", 0, clears);
         Trig.clock = 1000000L + 4000;
-        Out.aaPrimary(Snapshot.of(true, 40, 2), -1);       // genuinely stuck/passed at +3.5 s
+        Out.aaPrimary(Snapshot.of(true, 40, 2), -1);
         Release.tick();
         eq("0.6.9 t=2 blip during fork: DOES blank at +3.5 s when real turn never returns", 1, clears);
 
-        // review 12-16 #2b: the phone side is off (PhoneGate): the nostep rule clears nothing and writes no EVT release
+
         P.clear(); fresh(8);
         phoneOff(true);
         ask(-1, -1, 2);
@@ -229,7 +229,7 @@ public final class AaBlankTest {
         System.out.println("aablank: " + ok + " ok, " + bad + " bad");
     }
 
-    /** review 12-16 #2b: PhoneGate with the HUD switch off (persist.gen5w.hud.user.off=1) or on */
+
     static void phoneOff(final boolean off) {
         PhoneGate.env = new PhoneGate.Env() {
             public String getProp(String key) { return off && PhoneGate.PROP_USER_OFF.equals(key) ? "1" : ""; }

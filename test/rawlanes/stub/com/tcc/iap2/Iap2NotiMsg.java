@@ -3,7 +3,7 @@ package com.tcc.iap2;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Test double of the head unit's class: a message built from (id, type, bytes) items. */
+
 public class Iap2NotiMsg {
     public Iap2ObjGroup group;
     public static boolean boom;

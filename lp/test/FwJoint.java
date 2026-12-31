@@ -5,10 +5,10 @@ import jmkautoplay.ops.RepairGuard;
 import jmkautoplay.sops.FwRepair;
 import jmkautoplay.sops.KindsRepair;
 
-/**
- * Wireless AutoPlay's daemon on hud-fw-test.sh's fake car: its real FwRepair and RepairGuard (marks, busy, the wait for the HUD) on the car's files, the fake NEMESIS as a child process, a clock of its own.
- * Args: root, looks (30 s each), p | d (the gear). Prints the reasons it waited for, then "looked".
- */
+
+
+
+
 public final class FwJoint {
     static String rd(String p) { try { return new String(Files.readAllBytes(new File(p).toPath()), "UTF-8"); } catch (Exception e) { return null; } }
     static void wr(String p, String t) throws Exception { new File(p).getParentFile().mkdirs(); Files.write(new File(p).toPath(), t.getBytes("UTF-8")); }
@@ -36,7 +36,7 @@ public final class FwJoint {
             public String first() { return RepairGuard.hudFirst(R); }
             public KindsRepair.Result repair() {
                 RepairGuard.Result r = RepairGuard.run(R, R + "/system/xbin/nemesis", "jmk-autoplay", "firmware", P, R + "/ap.out", 20000, L);
-                if (System.getenv("AP_CUT") != null) Runtime.getRuntime().halt(9);   // the unit goes off in the run
+                if (System.getenv("AP_CUT") != null) Runtime.getRuntime().halt(9);
                 return new KindsRepair.Result(r.rc, r.timeout, r.ms, r.last, r.why);
             }
             public void markNow() { try { wr(ST + "/marked", "1"); } catch (Exception e) { throw new RuntimeException(e); } }

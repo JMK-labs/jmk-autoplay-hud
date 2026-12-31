@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.3 (AGPL-3.0, as this package). The CarPlay lane message arrives raw (libiap2session's recipe carplay-lanes-iap2): the lane frame is built from it.
-
-    src/tbt/rawlanes.py <smali tree of an HKMC_DiPO bridge result that already holds com/jmk/hud/RawLanes and com/jmk/hud/Lanes>
-
-In com/daudio/app/dipo/e/u:
-  1. u.laneRaw(status, angles, highlights) is added: the tail of laneOne (the lane's status, the glyph ids of its first three angles, Lanes.record, LeafiaLane.cpLane; a null answer of cpLane, or any exception inside, gives the lane's own values)
-     for values that were read from bytes.
-  2. u.applyLanes: where the structured lane groups are missing (no param 2 of type group), RawLanes.decode(msg) reads the raw lane blobs; a result below 0 means "send nothing"
-     (return); each decoded lane then goes through u.laneRaw into the same arrays the structured path fills.
-Each place is found exactly once; otherwise nothing is written and the exit status is 1.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys

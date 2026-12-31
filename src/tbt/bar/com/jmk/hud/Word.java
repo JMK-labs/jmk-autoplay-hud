@@ -4,39 +4,39 @@ import android.util.Log;
 
 import java.lang.reflect.Method;
 
-/**
- * jmk-autoplay-hud 0.3.9 (AGPL-3.0, as this package; JMK's own code). Two small things on the road-name line of the cluster's turn-by-turn:
- *
- *  1. The maneuver word (a setting, persist.gen5w.hud.word.on = 1; default 0 = nothing changes): a Korean word in front of the road name so a gentle bend and a
- *     real turn can be told apart (GitHub #15: an arrow at a slight angle for an underpass or overpass entry looks like a left turn). The word follows the PICTURE the cluster gets;
- *     which maneuver types and Android Auto events take which of the four words, the angle that tells a gentle turn from a real one, the words themselves and the longest line the
- *     cluster takes all come from the local JMK service ({@link Vals}, slots w and x); without them no word is added. Everything the tables do not name (roundabout, ramp, fork,
- *     u-turn, straight, arrival, a turn with no side) gets no word.
- *     The word and the road name are joined by one space; a name that would not fit keeps its form as the phone sent it. The road name itself is never cut or changed.
- *  2. The description counter (always on, numbers only): the phone's own maneuver description (iAP2 ManeuverDescription, which the stock code reads and only logs) is checked LOCALLY for the
- *     words 지하차도 / 고가 / 터널; one line "EVT cp-desc kind=<underpass|overpass|tunnel|none> type=<n> angle=<none|n> seq pid" per change of (kind, type, angle step) goes to the
- *     counting service. The text is not logged, not stored, not sent: only the class of it.
- *
- * 0.3.11 (the same two hooks, no new smali): the phone's own words. When the maneuver description or the road name says 지하차도 / 고가차도 (rules ported from the AGPL-3.0
- * HMG_Phone_Projection_TBT, see Facility), an ENTRY gets the word "지하차도 진입" / "고가차도 진입" instead of the turn word, and the cluster's own overpass / underpass picture
- * (entry 87 88 90 91, beside-road 81 82 84 85) replaces the far icon through TurnsOut.cpFar (Word.facilityIcon). Both are under the one word switch (persist.gen5w.hud.word.on): no switch of
- * its own. The text is matched in memory and never logged, stored or sent; only the class goes to the counter.
- *
- * Called from the patched apps (smali, src/tbt/word.py): the DiPO bridge build's cluster road-name site (Word.cp, with the stock arguments of the update, so the facts are
- * those of the same message the picture is made from) and its description parser (Word.desc); the HKMC_GPM build's updateTPCrossroadName (Word.aa, with the manager's own event and side).
- * Every call is inside try / catch Throwable and returns the name as it came on a failure: a failure here never touches the display.
- */
+/* AGPL-3.0; includes attribution to HMG_Phone_Projection_TBT / Leafia (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class Word {
     private static final String TAG = "JMKHUD";
     static final String PROP_ON = "persist.gen5w.hud.word.on";
     static final String UNDER_ENTRY = "지하차도 진입", OVER_ENTRY = "고가차도 진입";
 
-    /** the facts of a CarPlay maneuver: {type, driving side, junction, exit angle, angle known (0 / 1), route state, metres} (LeafiaCpStandard.facts), null when not readable */
+
     interface Facts {
         int[] get(Object u, Object a, Object b);
     }
 
-    /** the JVM tests put their own */
+
     static Facts facts = new Facts() {
         private Method m;
         private Class<?> k;
@@ -54,7 +54,7 @@ public final class Word {
                 }
                 if (m == null) return null;
                 Object r;
-                synchronized (k) {   // 0.3.10: under the class lock of LeafiaCpStandard like TurnsOut.facts: its static WeakHashMaps are changed under that lock (a read during a write could loop while the DiPO update holds its monitor)
+                synchronized (k) {
                     r = m.invoke(null, u, a, b);
                 }
                 return r instanceof int[] ? (int[]) r : null;
@@ -70,15 +70,15 @@ public final class Word {
     private static long onAt = -100000L;
     private static boolean onSeen;
     private static String lastLine = "";
-    private static String lastDesc;      // the class of the description of the message being handled (null: none read)
-    private static String lastDescText;  // 0.3.11: its text, in memory for this one message only (cleared by the next Word.cp)
-    private static volatile int facIcon;  // 0.3.11: the facility picture of the maneuver being handled (0: none)
+    private static String lastDesc;
+    private static String lastDescText;
+    private static volatile int facIcon;
     private static String lastCount = "";
     private static int lastFacCount;
 
-    /** 0.7.1: server flag hud_toll=0 -> no toll booth picture 178 (26 B) */
+
     static final String PROP_TOLL_OFF = "persist.gen5w.hud.toll.off";
-    /** 0.7.1: server flag hud_rarea=1 -> the rest-area picture 183 (opt-in: its artwork is not confirmed on a car; 26 B) */
+
     static final String PROP_RAREA_ON = "persist.gen5w.hud.rarea.on";
 
     private static String prop(String k) {
@@ -90,12 +90,12 @@ public final class Word {
         }
     }
 
-    /** 0.7.1: server flag hud_short=1 -> a road name longer than one HUD line is shortened (shorten), opt-in until the rule is settled (25 B) */
+
     static final String PROP_SHORT_ON = "persist.gen5w.hud.short.on";
 
     private static String shortLast;
 
-    /** the road name as the cluster and the HUD get it: shortened when the switch is on and the name is longer than one HUD line; one "Word: short" line per new result (lengths only) */
+
     static String shortName(String name, String proj) {
         try {
             if (name == null || name.length() <= Out.HUD_CHARS || !"1".equals(prop(PROP_SHORT_ON))) return name;
@@ -111,12 +111,12 @@ public final class Word {
         }
     }
 
-    /**
-     * 0.7.1 (Wave 2: the long Korean direction text of a road name): a name longer than {@code limit} characters loses, in this order, only what
-     * stops it from fitting: (1) a last 방면 / 방향 (the arrow already says the direction), (2) the spaces around the separators (3) the later of several places (whole places only, the first always stays).
-     * Separators count only outside ( ) [ ]: a comma, and · or / with a space on both sides (5·16도로 is one word). A name whose first place alone is longer than the limit is left as it came: a word is never cut.
-     * No Android in it (test/word).
-     */
+
+
+
+
+
+
     static String shorten(String name, int limit) {
         if (name == null || limit <= 0 || name.length() <= limit) return name;
         String s = name.trim();
@@ -127,7 +127,7 @@ public final class Word {
             }
         }
         if (s.length() <= limit) return s;
-        // the places: split at depth 0 of ( ) [ ] only; "," is a separator, "·" and "/" only with a space on both sides (5·16도로, A/B are one word)
+
         java.util.List<String> places = new java.util.ArrayList<String>();
         java.util.List<Character> seps = new java.util.ArrayList<Character>();
         int depth = 0, from = 0;
@@ -143,7 +143,7 @@ public final class Word {
             }
         }
         places.add(s.substring(from).trim());
-        if (depth != 0 || places.size() < 2) return name;   // an open bracket or one place: as it came
+        if (depth != 0 || places.size() < 2) return name;
         StringBuilder all = new StringBuilder(places.get(0));
         for (int i = 1; i < places.size(); i++) all.append(seps.get(i - 1).charValue()).append(places.get(i));
         if (all.length() <= limit) return all.toString();
@@ -159,7 +159,7 @@ public final class Word {
 
     private Word() { }
 
-    // ------------------------------------------------------------------------------------------------ the switch
+
     static synchronized boolean on() {
         try {
             long t = Trig.now();
@@ -179,7 +179,7 @@ public final class Word {
         }
     }
 
-    /** TurnsOut.cpFar: the facility picture for the maneuver Word.cp has just seen (0: none, or the word switch is off) */
+
     public static int facilityIcon() {
         try {
             int f = facIcon;
@@ -189,21 +189,21 @@ public final class Word {
         }
     }
 
-    // ------------------------------------------------------------------------------------------------ the words
-    /** the four words in the slot's order: the direction words (left, right), then the turn words (left, right) */
+
+
     private static final String[] SLUGS = { "dir-left", "dir-right", "turn-left", "turn-right" };
 
-    /**
-     * CarPlay: the word for a maneuver (null: none). exit is the exit angle in degrees (negative is left), read only when known. The slot's table names, per maneuver type, a word
-     * (0..3 = the four words) or one of the two codes that choose by the exit angle (left, right): a roundabout (junction) gets none from those; an angle within the slot's angle
-     * (or no angle known) decides between the direction word and the turn word.
-     */
+
+
+
+
+
     static String cpWord(Vals.W w, int type, int junction, int exit, boolean known) {
         if (w == null) return null;
         int code = -1;
         for (int i = 0; i < w.cpType.length; i++) if (w.cpType[i] == type) { code = w.cpCode[i]; break; }
         if (code < 0) {
-            // 1.0.4: CarPlay sided exit (22/23) & highway change (52/53) -> direction word; keeps slot w unchanged & compatible with HUD 1.0.3
+
             if (junction == 0 && w.words != null && w.words.length >= 2) {
                 if (type == 22 || type == 52) return w.words[0];
                 if (type == 23 || type == 53) return w.words[1];
@@ -211,7 +211,7 @@ public final class Word {
             return null;
         }
         if (code < w.words.length) return w.words[code];
-        if (junction != 0) return null;     // a roundabout is named by its own types
+        if (junction != 0) return null;
         boolean left = code == w.words.length;
         if (known && exit != 0) {
             int a = Math.abs(exit);
@@ -221,7 +221,7 @@ public final class Word {
         return left ? w.words[2] : w.words[3];
     }
 
-    /** Android Auto table-only lookup (preserves pre-230401 TurnWait identity in joinRaw). */
+
     private static String aaWordTable(Vals.W w, int event, int side) {
         if (w == null) return null;
         boolean l = side == 1, r = side == 2;
@@ -232,13 +232,13 @@ public final class Word {
         return w.words[(code == 0 ? 0 : 2) + (l ? 0 : 1)];
     }
 
-    /** Android Auto: the word for NavigationNextTurnEvent event and side (1 left, 2 right); null: none (a turn with no side is none: nothing is guessed) */
+
     static String aaWord(Vals.W w, int event, int side) {
         String s = aaWordTable(w, event, side);
         if (s != null || w == null) return s;
         boolean l = side == 1, r = side == 2;
         if (!l && !r) return null;
-        // 1.0.4: sided ramp/fork (ON_RAMP=7, OFF_RAMP=8, FORK=9) -> direction word; keeps slot w unchanged & compatible with HUD 1.0.3
+
         if ((event == Turns.AA_ON_RAMP || event == Turns.AA_OFF_RAMP || event == Turns.AA_FORK) && w.words != null && w.words.length >= 2) {
             return w.words[l ? 0 : 1];
         }
@@ -259,13 +259,13 @@ public final class Word {
                 || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
     }
 
-    /**
-     * Right boundary check for Korean navigation phrasing:
-     *  - end of string or non-word char (space / punctuation)
-     *  - polite verb/copula suffixes: 하세요 / 하십시오 / 합니다 / 하여 / 해서 / 입니다
-     *  - standalone trailing particles/postpositions followed by end or non-word char: 후 / 시
-     * Compound place names ("좌회전삼거리", "우회전교차로", "진입로", "우측교") return false.
-     */
+
+
+
+
+
+
+
     private static boolean isRightBoundary(String name, int pos) {
         int nLen = name.length();
         if (pos >= nLen || !isWordChar(name.charAt(pos))) return true;
@@ -278,7 +278,7 @@ public final class Word {
         return false;
     }
 
-    /** Match {@code phrase} starting at exact index {@code start} in {@code name} (spaces match 0+ whitespace), ending at {@link #isRightBoundary}. */
+
     private static boolean matchAt(String name, int start, String phrase) {
         int nLen = name.length(), pLen = phrase.length();
         int ni = start, pi = 0;
@@ -296,7 +296,7 @@ public final class Word {
         return isRightBoundary(name, ni);
     }
 
-    /** True iff {@code name} (after any leading whitespace) begins with {@code phrase} at a valid right boundary. */
+
     private static boolean startsWithPhrase(String name, String phrase) {
         if (name == null || phrase == null || phrase.length() == 0) return false;
         int i = 0, nLen = name.length();
@@ -311,13 +311,13 @@ public final class Word {
         return false;
     }
 
-    /**
-     * Word-boundary phrase matcher (no regex, zero allocations): spaces in {@code phrase} match 0 or more
-     * whitespace characters in {@code name} (so "우측 방향" matches both "우측 방향" and "우측방향").
-     * When {@code allowLeftAttached} is false, left edge must be a non-word boundary and right edge must pass
-     * {@link #isRightBoundary}, so place names ("좌회전삼거리", "우측교", "신좌측로", "진입로") never falsely match,
-     * while Korean phrasing ("우회전하세요", "우회전입니다", "우회전후 강남", "침산지하차도 진입하세요") does.
-     */
+
+
+
+
+
+
+
     private static boolean hasPhrase(String name, String phrase, boolean allowLeftAttached) {
         if (name == null || phrase == null || phrase.length() == 0) return false;
         int nLen = name.length();
@@ -337,19 +337,19 @@ public final class Word {
         return false;
     }
 
-    /**
-     * 1.0.4 (154847 #2 + 160234 + 171315): true iff {@code name} already expresses the same direction/entry as {@code word}:
-     *  - If {@code name} STARTS with a same-side direction word (e.g. "우회전 후 좌회전", "우회전하세요", "우회전입니다", "우회전후 강남"),
-     *    it is ALWAYS treated as duplicate even if an opposite-side word follows later.
-     *  - Otherwise (same-side phrase appears later in {@code name}), opposite-side words suppress dedup so we never drop an immediate turn word.
-     *  - Compound place names ("좌회전삼거리", "우측교", "진입로") are never treated as duplicate.
-     * Pure display-string helper used ONLY for final display text; NEVER touches facility/turn icons or turn identity.
-     */
+
+
+
+
+
+
+
+
     static boolean dupWord(Vals.W w, String word, String name) {
         if (word == null || name == null || name.length() == 0) return false;
         if (UNDER_ENTRY.equals(word)) return hasAnyPhrase(name, UNDER_PHRASES, true);
         if (OVER_ENTRY.equals(word)) return hasAnyPhrase(name, OVER_PHRASES, true);
-        int side = 0;   // -1 left, +1 right
+        int side = 0;
         if (w != null && w.words != null && w.words.length >= 4) {
             if (word.equals(w.words[0]) || word.equals(w.words[2])) side = -1;
             else if (word.equals(w.words[1]) || word.equals(w.words[3])) side = 1;
@@ -393,7 +393,7 @@ public final class Word {
         return hasPhrase(name, word, false);
     }
 
-    /** Pre-dedup join (171315 #1): exact same identity string as before dedup so TurnWait / Out.otherName never merge distinct turns. */
+
     static String joinRaw(Vals.W w, String word, String name) {
         if (word == null || w == null) return name;
         if (name == null || name.length() == 0) return word;
@@ -401,10 +401,10 @@ public final class Word {
         return s.length() <= Math.min(w.max, Out.HUD_CHARS) ? s : name;
     }
 
-    /**
-     * 1.0.4: true when appending trailing " 방향" after {@code name}
-     * would be redundant or awkward (name already contains 방향/방면, or ends with 진입/진출/출구/옆길/측도/합류).
-     */
+
+
+
+
     private static boolean suppressDirSuffix(String name) {
         if (name.indexOf("방향") >= 0 || name.indexOf("방면") >= 0) return true;
         String t = name.trim();
@@ -412,13 +412,13 @@ public final class Word {
                 || t.endsWith("옆길") || t.endsWith("측도") || t.endsWith("합류");
     }
 
-    /**
-     * the word and the name in one line; the name alone when it already expresses the same direction/entry or would not fit the slot's longest line.
-     * 1.0.4: for direction words ending in " 방향" (w.words[0]/w.words[1]), formats as "<side> <name> 방향"
-     * (e.g. "우측 강남대로 방향"), keeping "<side> <name>" when name already has 방향/방면 or ends with 진입/진출/출구/옆길/측도/합류,
-     * keeping "<word> <name>" when name contains an opposite-side word, and dropping trailing " 방향" before falling back to name on length overflow.
-     * Display text ONLY; never touches joinRaw identity or Vals.W slot values.
-     */
+
+
+
+
+
+
+
     static String join(Vals.W w, String word, String name) {
         if (word == null || w == null) return name;
         if (name == null || name.length() == 0) return word;
@@ -449,17 +449,17 @@ public final class Word {
         return s.length() <= lim ? s : name;
     }
 
-    /**
-     * 1.0.4: true direction for facility entry wording ONLY (NEVER derived from Facility.icon, which defaults unknown to 88/91).
-     * CarPlay: type 1/13/49 or angle<0 -> left(-1); type 2/14/50 or angle>0 -> right(+1); else unknown(0).
-     */
+
+
+
+
     static int cpFacilityDir(int type, int exit, boolean known) {
         boolean l = type == 1 || type == 13 || type == 49 || (known && exit < 0);
         boolean r = type == 2 || type == 14 || type == 50 || (known && exit > 0);
         return l == r ? 0 : (l ? -1 : 1);
     }
 
-    /** Android Auto: side 1 -> left(-1), side 2 -> right(+1), else unknown(0). */
+
     static int aaFacilityDir(int side) {
         return side == Turns.LEFT ? -1 : side == Turns.RIGHT ? 1 : 0;
     }
@@ -490,16 +490,16 @@ public final class Word {
         return false;
     }
 
-    /**
-     * 1.0.4: display-only formatting for overpass/underpass entry (Facility form == 1):
-     * - name empty -> "[좌측/우측 ]고가차도 진입"
-     * - already has entry phrase (e.g. "○○고가차도 진입") -> "[좌측/우측 ]<name>" (skipped if name already has same/opposite dir word)
-     * - name ends with facility word (e.g. "○○고가차도") -> "[좌측/우측 ]<name> 진입"
-     * - name already contains that kind's facility word mid-string (e.g. "○○고가차도, 북대구IC", "○○고가도로 방면", "고가차도 진입로") -> "[좌측/우측 ]<name>" (no duplicate facility prefix)
-     * - otherwise (no facility word in name, e.g. "침산교") -> "[좌측/우측 ]고가차도 진입 <name>"
-     * Length limit: drop direction word first, then fall back to raw name; never truncate name.
-     * NEVER affects Facility icons, joinRaw turn identity, lanes, or counters.
-     */
+
+
+
+
+
+
+
+
+
+
     static String joinFacilityEntry(Vals.W w, int kind, int dir, String name) {
         if (w == null || (kind != 1 && kind != 2)) return name;
         String entry = kind == 1 ? UNDER_ENTRY : OVER_ENTRY;
@@ -540,26 +540,26 @@ public final class Word {
         try {
             if (sink != null) sink.append(s).append('\n'); else Log.i(TAG, s);
         } catch (Throwable x) {
-            // never worth a failure
+
         }
     }
 
-    // ------------------------------------------------------------------------------------------------ the hooks
-    /** DiPO bridge build: the road name of the cluster interface, with the stock update's own arguments (u, key, message). */
+
+
     public static String cp(Object u, Object a, Object b, String name) {
         String text = cp0(u, a, b, name, shortName(name, "cp"));
-        return Near.cpWaiting() ? text : Out.clText(name, text);   // 0.3.21: the HUD list frame gets the same text for the same name (Out.hudText); 0.7.1: shortName
+        return Near.cpWaiting() ? text : Out.clText(name, text);
     }
 
-    /** raw = the name as the phone sent it (the facility rule and the counters read it), name = the text to show (raw, or shortName's) */
+
     private static String cp0(Object u, Object a, Object b, String raw, String name) {
         try {
-            LaneStale.seen(u);   // 0.3.10: the DiPO update instance (its cluster object, for the stale lane clear)
+            LaneStale.seen(u);
             int[] f = facts.get(u, a, b);
             String text = lastDescText;
             lastDescText = null;
             facIcon = 0;
-            if (Near.cpWait(u, a, b, f)) return Out.cpNameKept(name);   // 0.8.5: the next maneuver without its own distance: the shown road name stays, TurnsOut.cpFar sends no frame
+            if (Near.cpWait(u, a, b, f)) return Out.cpNameKept(name);
             if (f == null || f.length < 6) {
                 lastDesc = null;
                 return name;
@@ -568,15 +568,15 @@ public final class Word {
             if (!on()) return name;
             if (f[5] != Near.ROUTE_SET) return name;
             int[] info = new int[2];
-            int fi = Facility.icon(f[0], f[2], f[4] != 0 ? f[3] : 0, text, raw, info, !"1".equals(prop(PROP_TOLL_OFF)), "1".equals(prop(PROP_RAREA_ON)));   // 0.7.1: 178 / 183
+            int fi = Facility.icon(f[0], f[2], f[4] != 0 ? f[3] : 0, text, raw, info, !"1".equals(prop(PROP_TOLL_OFF)), "1".equals(prop(PROP_RAREA_ON)));
             facIcon = fi;
-            Words.note(f, text, raw, "1".equals(String.valueOf(Trig.env.prop("persist.gen5w.hud.textdump")).trim()), Trig.now());   // 0.3.20: the wording words (a test aid; no file, no effect)
-            if (fi != lastFacCount) {   // 0.3.13: one counting line per change of the facility picture (a count of the number only, no place)
+            Words.note(f, text, raw, "1".equals(String.valueOf(Trig.env.prop("persist.gen5w.hud.textdump")).trim()), Trig.now());
+            if (fi != lastFacCount) {
                 lastFacCount = fi;
                 if (fi != 0) log("EVT facility pic=" + fi + " proj=cp seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
             }
             Vals.W wv = Vals.w();
-            if (wv == null) return name;      // no tables from the local JMK service: no word (the facility picture above is not tied to it)
+            if (wv == null) return name;
             boolean facEntry = fi != 0 && info[1] == 1;
             String w = facEntry ? (info[0] == 1 ? UNDER_ENTRY : OVER_ENTRY) : cpWord(wv, f[0], f[2], f[3], f[4] != 0);
             boolean dup;
@@ -600,21 +600,21 @@ public final class Word {
         }
     }
 
-    /** HKMC_GPM build: the road name of the cluster interface, with the manager's own event and side of this step. */
+
     public static String aa(int event, int side, String name) {
-        aaRaw = name;   // 0.7.1 (hud_aafac): the raw name of this step, read by aaFacilityIcon when the far picture of the same message is chosen (no effect with the switch off)
+        aaRaw = name;
         String[] pair = aa0(event, side, name, shortName(name, "aa"));
-        return Out.clTextAa(name, pair[0], pair[1]);   // 0.3.21: as cp; 0.7.1: shortName; 1.0.4 (171315 #1): pair[0]=display(dedup), pair[1]=pre-dedup identity
+        return Out.clTextAa(name, pair[0], pair[1]);
     }
 
-    /** raw = the name as the phone sent it (the facility rule reads it, as on CarPlay), name = the text to show. Returns {displayText, preDedupIdentity}. */
+
     private static String[] aa0(int event, int side, String raw, String name) {
         try {
             if (!on()) return new String[]{name, name};
             Vals.W wv = Vals.w();
             if (wv == null) return new String[]{name, name};
             int[] info = new int[2];
-            int fi = aafacOn() ? aaFacility(event, side, raw, info) : 0;   // 0.7.1: off (the default) -> 0, the words as before
+            int fi = aafacOn() ? aaFacility(event, side, raw, info) : 0;
             boolean facEntry = fi != 0 && info[1] == 1;
             String baseW = facEntry ? (info[0] == 1 ? UNDER_ENTRY : OVER_ENTRY) : aaWordTable(wv, event, side);
             String w = facEntry ? (info[0] == 1 ? UNDER_ENTRY : OVER_ENTRY) : aaWord(wv, event, side);
@@ -640,15 +640,15 @@ public final class Word {
         }
     }
 
-    // ------------------------------------------------------------------------------------------------ 0.7.1: the facility pictures for Android Auto (opt-in hud_aafac)
-    /** 0.7.1: server flag hud_aafac=1 -> the facility pictures (Facility: overpass / underpass 81..91, toll booth 178, rest area 183) for Android Auto too; opt-in (26 B) */
+
+
     static final String PROP_AAFAC_ON = "persist.gen5w.hud.aafac.on";
     private static boolean aafac;
     private static long aafacAt = -100000L;
-    private static volatile String aaRaw;   // the raw road name of the last Android Auto crossroad update (Word.aa)
+    private static volatile String aaRaw;
     private static int lastAaFacCount;
 
-    /** the switch, read at most every 3 s (as on()); no reading = off */
+
     static synchronized boolean aafacOn() {
         try {
             long t = Trig.now();
@@ -662,12 +662,12 @@ public final class Word {
         }
     }
 
-    /**
-     * Android Auto's event and side as the iAP2 maneuver type Facility reads (its keep / highway conditions and its left / right choice); -1: no facility for it.
-     * TURN 1 / 2, SLIGHT 49 / 50, SHARP 47 / 48 (no side: -1); STRAIGHT keep left / right 13 / 14 (the Car App Library's keep arrives as STRAIGHT with a side), no side 3;
-     * FORK left / right 13 / 14 (no side: -1); ON_RAMP 9; OFF_RAMP left / right 22 / 23, no side 8; U_TURN 4; NAME_CHANGE 5 (follow the road); DEPART, MERGE, the roundabouts,
-     * the ferries, DESTINATION, UNKNOWN: -1 (a roundabout is never a facility, as junction 1 on CarPlay). No Android in it (test/word).
-     */
+
+
+
+
+
+
     static int aaType(int event, int side) {
         boolean l = side == Turns.LEFT, r = side == Turns.RIGHT;
         switch (event) {
@@ -684,7 +684,7 @@ public final class Word {
         }
     }
 
-    /** Facility on Android Auto's step: the raw road name is the only text (no maneuver description), junction 0, no exit angle */
+
     static int aaFacility(int event, int side, String raw, int[] info) {
         int type = aaType(event, side);
         if (type < 0 || raw == null) {
@@ -694,10 +694,10 @@ public final class Word {
         return Facility.icon(type, 0, 0, null, raw, info, !"1".equals(prop(PROP_TOLL_OFF)), "1".equals(prop(PROP_RAREA_ON)));
     }
 
-    /**
-     * TurnsOut.aaFar (GpmNaviTBTManager.setTurnDisplayType / setRampDisplayType, after Word.aa of the same message): the facility picture for this event and side and the raw
-     * name Word.aa last saw; 0 with hud_aafac off (the default), the word switch off, or no facility. One "EVT facility pic= proj=aa" line per change (the number only).
-     */
+
+
+
+
     public static int aaFacilityIcon(int event, int side) {
         try {
             if (!aafacOn() || !on()) return 0;
@@ -712,8 +712,8 @@ public final class Word {
         }
     }
 
-    // ------------------------------------------------------------------------------------------------ the description counter
-    /** the class of a maneuver description: underpass, overpass, tunnel or none (checked here, nowhere kept) */
+
+
     static String descKind(String text) {
         if (text == null) return null;
         if (text.indexOf("지하차도") >= 0) return "underpass";
@@ -722,7 +722,7 @@ public final class Word {
         return "none";
     }
 
-    /** DiPO bridge build: the stock parser has just read ManeuverDescription of a message (v = its holder, text = the description). */
+
     public static synchronized void desc(Object v, String text) {
         try {
             lastDesc = descKind(text);
@@ -737,7 +737,7 @@ public final class Word {
         String k = lastDesc;
         lastDesc = null;
         if (k == null) {
-            // no description in this message: the road name alone can still carry the words
+
             if (descKind(name) == null || "none".equals(descKind(name))) return;
             k = "none";
         }
@@ -749,8 +749,8 @@ public final class Word {
             if (a < -180) a += 360;
             a = Math.round(a / 15f) * 15;
         }
-        String road = descKind(name);   // 0.3.10: the class of the road name as well (the other project's matcher reads description and road name), and the app token
-        String line = "EVT cp-desc kind=" + k + " road=" + (road == null ? "none" : road) + " app=" + appToken() + " type=" + f[0] + " angle=" + (known ? String.valueOf(a) : "none") + Words.tail(text, name, Trig.now());   // 0.3.20: w= r= masks of the listed words in THIS message's description / road name (only with a word file)
+        String road = descKind(name);
+        String line = "EVT cp-desc kind=" + k + " road=" + (road == null ? "none" : road) + " app=" + appToken() + " type=" + f[0] + " angle=" + (known ? String.valueOf(a) : "none") + Words.tail(text, name, Trig.now());
         if (line.equals(lastCount)) return;
         lastCount = line;
         log(line + " seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
@@ -759,7 +759,7 @@ public final class Word {
     private static java.lang.reflect.Method appM;
     private static boolean appTried;
 
-    /** the app token of the route (Evt keeps it; the HKMC_GPM build has no Evt: "unknown") */
+
     private static String appToken() {
         try {
             if (!appTried) {
@@ -777,7 +777,7 @@ public final class Word {
         }
     }
 
-    /** a new guidance: forget what was seen */
+
     static synchronized void reset() {
         lastLine = "";
         lastDesc = null;

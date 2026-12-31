@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Builds lp/package/tools/codesum.jar from src/jmkhud/CodeSum.java (0.1.3): javac (Java 7 class files) and the Android SDK's
-# d8 (--min-api 19), then a jar holding only classes.dex with a fixed timestamp, so the same source gives the same bytes.
-#   src/build-codesum.sh          (needs a JDK, and ANDROID_HOME or ~/Library/Android/sdk with platforms/android-19 and
-#                                  build-tools/35.0.0)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}

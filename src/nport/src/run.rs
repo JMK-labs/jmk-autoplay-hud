@@ -1,4 +1,3 @@
-//! The two commands as library functions (the binary only parses arguments), so that tests drive the same code.
 use crate::bail;
 use crate::bail_tool;
 use crate::deodex::{self, Stats};
@@ -19,7 +18,6 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
 
-/// Reads a regular file of at most 32 MiB. `input`: a file that is the tool's input (missing or too large = cannot).
 pub fn read_file(path: &Path) -> Res<Vec<u8>> {
     let md = match fs::metadata(path) {
         Ok(m) => m,
@@ -35,7 +33,7 @@ pub fn read_file(path: &Path) -> Res<Vec<u8>> {
         Ok(f) => f,
         Err(e) => bail!("{}: {}", path.display(), e),
     };
-    // one byte more than the cap is read, to notice a file that grew past it
+
     let mut v = Vec::with_capacity(usize::try_from(md.len()).unwrap_or(0).saturating_add(1));
     if let Err(e) = f.take(MAX_FILE.saturating_add(1)).read_to_end(&mut v) {
         bail_tool!("{}: {}", path.display(), e);
@@ -49,23 +47,22 @@ pub fn read_file(path: &Path) -> Res<Vec<u8>> {
 #[derive(Default, Debug)]
 pub struct Report {
     pub app: String,
-    /// first 8 hex digits of the SHA-1 signature of the dex that was written
+
     pub dex: String,
     pub parse_ms: u128,
     pub hier_ms: u128,
     pub deodex_ms: u128,
     pub write_ms: u128,
     pub port_ms: u128,
-    /// the rule file that was applied (its name)
+
     pub rules_file: String,
     pub stats: Stats,
     pub out_len: usize,
-    /// classes met whose vtable depends on an unsettled Dalvik rule (see hier.rs); 0 means the question never came up
+
     pub vt_unsettled: u32,
     pub vt_unsettled_names: Vec<String>,
 }
 
-/// The dex inside an odex file, or a plain dex. `check_sum`: the odex's adler32 over its dependency and opt data must fit.
 fn open_dex(buf: Rc<Vec<u8>>, name: &str, check_sum: bool) -> Res<(DexFile, Option<Odex>)> {
     if buf.starts_with(DEY_MAGIC) {
         let o = Odex::parse(&buf, name, check_sum)?;
@@ -79,7 +76,6 @@ fn open_dex(buf: Rc<Vec<u8>>, name: &str, check_sum: bool) -> Res<(DexFile, Opti
     bail!("{}: neither an odex (dey 036) nor a dex (035) file", name);
 }
 
-/// Deodexes in memory: the model of the plain dex, not yet written.
 pub fn deodex_model(app: Vec<u8>, app_name: &str, framework: &Path, rep: &mut Report) -> Res<Model> {
     let t0 = Instant::now();
     let buf = Rc::new(app);
@@ -88,8 +84,7 @@ pub fn deodex_model(app: Vec<u8>, app_name: &str, framework: &Path, rep: &mut Re
         Some(o) => o,
         None => bail!("{}: not an odex file", app_name),
     };
-    // dexopt writes the dex checksum again after it has changed the instructions, so a file whose sum does not fit was
-    // damaged afterwards (it fits in every stock app and framework file looked at)
+
     if !d.checksum_ok() {
         bail!("{}: dex checksum mismatch", app_name);
     }
@@ -97,7 +92,6 @@ pub fn deodex_model(app: Vec<u8>, app_name: &str, framework: &Path, rep: &mut Re
     let mut model = Model::parse(Rc::new(d))?;
     rep.parse_ms = t0.elapsed().as_millis();
 
-    // boot class path: the files the odex was optimized against, each proven to be that file
     let t1 = Instant::now();
     let mut cp = ClassPath::new();
     for dep in &odex.deps {
@@ -107,8 +101,7 @@ pub fn deodex_model(app: Vec<u8>, app_name: &str, framework: &Path, rep: &mut Re
         }
         let path: PathBuf = framework.join(base);
         let bytes = Rc::new(read_file(&path)?);
-        // A boot file must be whole (both adler32 sums fit its bytes) and must be the file the app was optimized against:
-        // the SHA-1 signature in its dex header equals the app's dependency entry, the VM's own test.
+
         let (bd, bo) = open_dex(bytes, base, true)?;
         if bo.is_none() {
             bail!("{}: not an odex file", path.display());
@@ -140,7 +133,6 @@ pub fn deodex_model(app: Vec<u8>, app_name: &str, framework: &Path, rep: &mut Re
     Ok(model)
 }
 
-/// Deodexes in memory: the bytes of the plain dex.
 pub fn deodex_bytes(app: Vec<u8>, app_name: &str, framework: &Path, rep: &mut Report) -> Res<Vec<u8>> {
     let model = deodex_model(app, app_name, framework, rep)?;
     let t3 = Instant::now();
@@ -151,7 +143,6 @@ pub fn deodex_bytes(app: Vec<u8>, app_name: &str, framework: &Path, rep: &mut Re
     Ok(out)
 }
 
-/// Writes through a temporary file in the same directory: write, fsync, read back and compare, rename, fsync the directory.
 pub fn write_atomic(out_path: &Path, bytes: &[u8]) -> Res<()> {
     let dir = match out_path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
@@ -189,7 +180,6 @@ pub fn app_name(path: &Path) -> String {
     s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' { c } else { '_' }).collect()
 }
 
-/// `nport deodex <app.odex> <framework_dir> <out.dex>`
 pub fn cmd_deodex(app: &Path, framework: &Path, out: &Path, rep: &mut Report) -> Res<()> {
     rep.app = app_name(app);
     let bytes = read_file(app)?;
@@ -201,12 +191,10 @@ pub fn cmd_deodex(app: &Path, framework: &Path, out: &Path, rep: &mut Report) ->
     Ok(())
 }
 
-/// only letters, digits and `_ - .` (what goes into a report or a JSON string as it is)
 fn plain(s: &str) -> String {
     s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' { c } else { '_' }).collect()
 }
 
-/// The rule files to try: the file itself, or the `*.jnp` files of a directory in the order of their names.
 fn rule_files(path: &Path) -> Res<Vec<PathBuf>> {
     let md = match fs::metadata(path) {
         Ok(m) => m,
@@ -236,7 +224,6 @@ fn rule_files(path: &Path) -> Res<Vec<PathBuf>> {
     Ok(v)
 }
 
-/// Locate the shared JNP2 `dex/` directory relative to a rule path (`<rules>/<pack>` -> `<rules>/dex`, or `<dir>/dex`).
 fn find_dex_dir(path: &Path) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if path.is_dir() {
@@ -253,20 +240,16 @@ fn find_dex_dir(path: &Path) -> Option<PathBuf> {
     candidates.into_iter().find(|d| d.is_dir())
 }
 
-/// `nport port <rules> <app.odex> <framework_dir> <out.dex> <report.json>`: deodex, find the rule file whose every pin
-/// fits this app (`<rules>` is one file, or a directory of `*.jnp` files made from several reference builds), apply
-/// it, write. When none fits, or anything else is off, that is "cannot" (exit 10) and nothing is written.
 pub fn cmd_port(rules_path: &Path, app: &Path, framework: &Path, out: &Path, report: &Path, rep: &mut Report) -> Res<PortStats> {
     rep.app = app_name(app);
     let files = rule_files(rules_path)?;
     let dex_dir = find_dex_dir(rules_path);
     let bytes = read_file(app)?;
     let name = app.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    // a method with an instruction that cannot be restored comes out of the deodexer as the VM porter's assembler
-    // writes it, or the deodexer has refused the app (deodex.rs `relayout`)
+
     let mut model = deodex_model(bytes, &name, framework, rep)?;
     let t = Instant::now();
-    // the first rule file that is for this app and whose pins all fit; the reason of the first one that does not
+
     let mut chosen: Option<(port::Prepared, String, String)> = None;
     let mut why: Option<Error> = None;
     let mut tried = 0usize;
@@ -310,8 +293,7 @@ pub fn cmd_port(rules_path: &Path, app: &Path, framework: &Path, out: &Path, rep
     drop(model);
     rep.dex = hex(dex.span(12, 4)?);
     rep.out_len = dex.len();
-    // one key a line: the caller's shell reads "head" and "ctx" line by line. They are the VM porter's own counts for
-    // the reference app of the rules: this result is that result.
+
     let mut j = String::new();
     let _ = writeln!(j, "{{");
     let _ = writeln!(j, " \"engine\": \"nport\",");
@@ -348,7 +330,6 @@ pub fn cmd_port(rules_path: &Path, app: &Path, framework: &Path, out: &Path, rep
     Ok(st)
 }
 
-/// the number after `"key": ` in a porter report (the way the car's shell reads it), 0 when the key is not there
 #[cfg(feature = "host")]
 fn report_num(text: &str, key: &str) -> Res<u32> {
     let pat = format!("\"{}\": ", key);
@@ -364,10 +345,6 @@ fn report_num(text: &str, key: &str) -> Res<u32> {
     }
 }
 
-/// `nport mkrules <pack> <ref app.odex> <framework_dir> <porter.dex> <porter report.json> <touched classes.txt>
-/// <out.jnp> [min|sig|body]` (build machine only): makes the rule file of a pack from a reference stock app and the VM
-/// porter's result and report for it, and proves it by applying it to the reference again. `touched classes.txt`: the
-/// stock classes the pack changes, one descriptor a line.
 #[cfg(feature = "host")]
 #[allow(clippy::too_many_arguments)]
 pub fn cmd_mkrules(pack: &str, app: &Path, framework: &Path, porter_dex: &Path, porter_report: &Path, touched: &Path, out: &Path, level: mkrules::Level) -> Res<String> {
@@ -386,7 +363,7 @@ pub fn cmd_mkrules(pack: &str, app: &Path, framework: &Path, porter_dex: &Path, 
     let rules = mkrules::make(&about, &a, &b, level, &mut st)?;
     let file = rules.serialize()?;
     drop(a);
-    // the proof: what was written, read back and applied to the reference stock, is the porter's result
+
     let back = port::prepare(&file)?;
     if back.rules != rules {
         bail_tool!("the rule file does not read back as it was written");
@@ -399,7 +376,6 @@ pub fn cmd_mkrules(pack: &str, app: &Path, framework: &Path, porter_dex: &Path, 
     Ok(mkrules::describe(&rules, &file, &st))
 }
 
-/// `nport info <file>`: what the file is, as text.
 pub fn cmd_info(path: &Path) -> Res<String> {
     let buf = Rc::new(read_file(path)?);
     let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -462,13 +438,11 @@ pub fn cmd_info(path: &Path) -> Res<String> {
     Ok(s)
 }
 
-/// `nport check sha256 <file>`: SHA-256 hex digest of a file (replaces PortCheck sha256 without dalvikvm).
 pub fn cmd_check_sha256(path: &Path) -> Res<String> {
     let bytes = read_file(path)?;
     Ok(format!("nport-check: sha256 {}", hex(&sha256(&bytes))))
 }
 
-/// `nport check deps <odex>`: 12-hex dependency list hash, byte-identical to PortCheck.depsHash (replaces PortCheck deps without dalvikvm).
 pub fn cmd_check_deps(odex_path: &Path) -> Res<String> {
     let bytes = read_file(odex_path)?;
     let name = odex_path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -483,8 +457,6 @@ pub fn cmd_check_deps(odex_path: &Path) -> Res<String> {
     Ok(format!("nport-check: deps {}", short))
 }
 
-/// `nport dedup <rules_root>` (build machine only): converts every `*.jnp` under `<rules_root>/<pack>/` into JNP2
-/// sharing deduplicated rule dexes in `<rules_root>/dex/<sha256[:16]>.dex`, verifying lossless round-trip per file.
 #[cfg(feature = "host")]
 pub fn cmd_dedup(rules_root: &Path) -> Res<String> {
     let dex_dir = rules_root.join("dex");
@@ -532,7 +504,7 @@ pub fn cmd_dedup(rules_root: &Path) -> Res<String> {
             files_done = add(files_done, 1)?;
         }
     }
-    // Prune any stale dex files no longer referenced
+
     if let Ok(drd) = fs::read_dir(&dex_dir) {
         for entry in drd.flatten() {
             let p = entry.path();
@@ -556,7 +528,6 @@ pub fn cmd_dedup(rules_root: &Path) -> Res<String> {
     ))
 }
 
-/// Phase 1 (host-only): `nport stock-check <target> [--fw <dir>] [--ref <path> ...] [--group-stats <json>] [--hook-classes <txt>]`
 #[cfg(feature = "host")]
 pub fn cmd_stock_check(
     target: &Path,
@@ -595,8 +566,6 @@ pub fn cmd_stock_check(
     Ok((is_stock, format_stock_json(&rep)))
 }
 
-/// Resolve a method in `sum` by `class_desc` and `spec` (`name:(args)ret`, `name(args)ret`, or bare `name`).
-/// Fails closed if zero or more than one overload matches (never silently picks the first overload).
 #[cfg(feature = "host")]
 pub fn resolve_method_spec<'a>(
     sum: &'a crate::canon::DexSummary,
@@ -640,7 +609,6 @@ pub fn resolve_method_spec<'a>(
     }
 }
 
-/// Phase 1 (host-only): `nport fn-compare <ref> <tgt> ...`
 #[cfg(feature = "host")]
 #[allow(clippy::too_many_arguments)]
 pub fn cmd_fn_compare(
@@ -685,7 +653,6 @@ pub fn cmd_fn_compare(
     Ok((rep.same_function, format_compare_json(&rep)))
 }
 
-/// Phase 2 (host-only): `nport check-spec <invariants.toml> <module-spec>`
 #[cfg(feature = "host")]
 pub fn cmd_check_spec(invariants_path: &Path, module_spec_path: &Path) -> Res<String> {
     let spec = crate::spec::PackSpec::load(invariants_path)?;
@@ -698,7 +665,6 @@ pub fn cmd_check_spec(invariants_path: &Path, module_spec_path: &Path) -> Res<St
     ))
 }
 
-/// Phase 2 (host-only): `nport find-verify <invariants.toml> <ref.dex> <ref.jnp> <target.dex> [...]`
 #[cfg(feature = "host")]
 #[allow(clippy::too_many_arguments)]
 pub fn cmd_find_verify(
@@ -760,7 +726,6 @@ pub fn cmd_find_verify(
     Ok((accepted, json))
 }
 
-/// peak resident set size of this process in kB (Linux), 0 when it cannot be read
 pub fn rss_kb() -> u64 {
     if let Ok(s) = fs::read_to_string("/proc/self/status") {
         for l in s.lines() {

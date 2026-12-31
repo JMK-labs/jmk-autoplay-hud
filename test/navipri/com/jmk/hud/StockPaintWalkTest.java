@@ -6,17 +6,17 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Random;
 
-/**
- * jmk-autoplay-hud 0.8.5 on the Mac JVM (test/jvm/run-jvm.sh runs it): who may paint the lanes, the real StockLanes, StockHold, SlanesNext and NaviPri through every order of what can happen: the
- * stock's pictures and clears, the phone's turn passed or replaced, the stock navigation first and not, the guidance over and back, CarPlay, the phone's own lanes, time, the switch.
- * The owner's rule, after every step:
- * <pre>
- * after a frame of the stock's own has gone out, no call of ours goes out until a stock picture has come that the phone's guidance owns again
- * a call of ours that is a picture goes out only while Android Auto's guidance is the one shown
- * without a picture of ours or a hold nothing is queued; never more than one look and one check; both are over half a second after their reason (owner, switch, the phone's own lanes), a hold after 5 s
- * a look or a check that comes all the same (it could not be taken off) paints nothing
- * </pre>
- */
+
+
+
+
+
+
+
+
+
+
+
 public final class StockPaintWalkTest {
     static final String[] EV = { "stock picture A", "stock picture B", "stock clear", "turn passed", "another route", "0.5 s", "6 s", "stock first", "phone first", "guidance over", "Android Auto", "CarPlay", "phone lanes", "no phone lanes", "lanes off/on", "looks cannot be taken off" };
     static String wrong;
@@ -33,7 +33,7 @@ public final class StockPaintWalkTest {
         long now = 100000L;
         int active = MainOwner.ROLE_AA, bt = 67, ev = 4, sd = 2, bd = 40, n;
         boolean first, slanes = true;
-        /** what is on the cluster: a frame of the stock's own */
+
         boolean theirs;
 
         World(boolean v2) {
@@ -48,10 +48,10 @@ public final class StockPaintWalkTest {
             NaviPri.onPost(NaviPri.EV_ROUTE_EXIST, 1);
         }
 
-        /** Android Auto's guidance is the one shown */
+
         boolean aa() { return active == MainOwner.ROLE_AA && !first; }
 
-        // the phone's side: GPM tells its hint and the turn as long as it guides (aaKeep: not while another is shown)
+
         void tell() {
             if (!aa()) return;
             mgr.mEvent = ev;
@@ -80,7 +80,7 @@ public final class StockPaintWalkTest {
         public boolean publishWho(String l) { return true; }
         public boolean unpublish() { return true; }
         public void routeEnded() { }
-        public void log(String l) { 
+        public void log(String l) {
             if (l.startsWith("SLanes: again")) again++;
             if (l.startsWith("SLanes: hold end=cap ms=") && Long.parseLong(l.substring(24, l.indexOf(' ', 24))) < 4500L) bad("a hold is over before its time: " + l);
         }
@@ -92,12 +92,12 @@ public final class StockPaintWalkTest {
             if (i >= 0 && deaf) left.add(r);
             else if (i >= 0) { q.remove(i); at.remove(i); }
         }
-        /** the queue does not take one off: what then comes must do nothing */
+
         boolean deaf;
-        /** those that should be off and are left */
+
         final List<Runnable> left = new ArrayList<Runnable>();
         int live() { int n = 0; for (Runnable r : q) if (!left.contains(r)) n++; return n; }
-        /** the last thing on the cluster is a clear */
+
         boolean cleared;
         public boolean canSend(Object c) { return true; }
         public int speedKmh() { return 72; }
@@ -108,7 +108,7 @@ public final class StockPaintWalkTest {
             if ((f[1] & 0xff) > 0 && !aa()) bad("a picture of ours while " + (first ? "the stock navigation has the display" : "no Android Auto guidance is shown"));
         }
 
-        /** one lane frame of the stock: its distance, then the hunk with the projection gate's answer as the car has it */
+
         void stock(byte[] f, int section) {
             tell();
             StockLanes.remain(0x17e6, new int[] { section, 0, 0, 0 });
@@ -174,7 +174,7 @@ public final class StockPaintWalkTest {
         }
     }
 
-    /** a lane frame of the stock: the arrows of its lanes, all white */
+
     static byte[] pic(int... ids) {
         byte[] f = new byte[81];
         f[0] = (byte) 0xf1;

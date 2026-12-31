@@ -1,15 +1,3 @@
-//! Class table of the boot class path plus the app: instance field offsets, vtables and the reference-type join.
-//!
-//! Layout rules are those of KitKat Dalvik's class linker (public AOSP, dalvik/vm/oo/Class.cpp, as dexopt runs it):
-//!   - instance fields: an object starts with 8 header bytes; a class's own fields follow its superclass's object size;
-//!     reference fields first, then one 32-bit field if needed to reach 8-byte alignment, then 64-bit fields, then the
-//!     rest; fields move by the linker's swap-with-the-last-candidate rule, so the order is not simply "sorted".
-//!   - vtable: the superclass's table, each own virtual method replacing the first slot with the same name and prototype
-//!     or appended; then one appended "Miranda" slot per interface method the table does not have yet.
-//!
-//! Two points where Dalvik releases differ, and where no file on hand could settle which rule the car's dexopt used, are
-//! not guessed: a class whose vtable would differ between the rules is marked `vt_div` and never used to resolve an index
-//! (the caller gives up on the app, exit 10). See "package-private overrides" and "Miranda order" below.
 use crate::bail;
 use crate::dexfile::{tl_items, DexFile, ACC_ABSTRACT, ACC_INTERFACE, ACC_PROTECTED, ACC_PUBLIC};
 use crate::err::Res;
@@ -20,9 +8,9 @@ pub type ClsId = u32;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
-    /// defined by a file of the class path
+
     Class,
-    /// a class type no file of the class path defines
+
     Unres,
     Array,
     Prim,
@@ -30,10 +18,10 @@ pub enum Kind {
 
 #[derive(Clone, Copy, Debug)]
 pub struct VEntry {
-    /// where the method is declared (index into ClassPath.dex) and its method_ids index there
+
     pub dex: u32,
     pub midx: u32,
-    /// the class a reference names: the declaring class, or for a Miranda slot the class that got the slot
+
     pub owner: ClsId,
     pub access: u32,
     nhash: u32,
@@ -41,11 +29,11 @@ pub struct VEntry {
 
 #[derive(Clone, Copy, Debug)]
 pub struct IField {
-    /// field_ids index in the owner's dex
+
     pub fidx: u32,
-    /// byte offset in an instance
+
     pub off: u32,
-    /// first char of the type descriptor
+
     pub tc: u8,
 }
 
@@ -60,22 +48,22 @@ pub struct Cls {
     pub desc: Rc<[u8]>,
     pub kind: Kind,
     loaded: bool,
-    /// 0 not yet, 1 in progress, 2 linked, 3 cannot be linked (an ancestor or interface is not on the class path)
+
     link: u8,
-    /// interface closure: 0 not yet, 1 in progress, 2 done
+
     ifs: u8,
     ifs_full: bool,
-    /// the vtable would differ under a Dalvik rule this tool could not settle: never used to resolve
+
     pub vt_div: bool,
     pub dex: u32,
     def: u32,
     pub access: u32,
     pub sup: Option<ClsId>,
     pub ifaces: Vec<ClsId>,
-    /// arrays: the base element type and the dimensions
+
     pub elem: ClsId,
     pub dims: u32,
-    /// own instance fields
+
     pub ifields: Vec<IField>,
     pub obj_size: u32,
     vms: Vec<VMeth>,
@@ -90,15 +78,14 @@ pub struct ClassPath {
     map: Map<Rc<[u8]>, ClsId>,
     object: Option<ClsId>,
     unknown: Option<ClsId>,
-    /// true: a method does not override a package-private one of another package (the other Dalvik rule; for experiments)
+
     pub pkgpriv_check: bool,
-    /// classes laid out so far whose own vtable depends on an unsettled rule (they are refused when used to resolve)
+
     pub ndiv: u32,
-    /// the first few of them, for the log
+
     pub div_names: Vec<String>,
 }
 
-/// the most classes that may wait on one another while a hierarchy is worked through
 const MAX_DEPTH: usize = 400;
 const MAX_CHAIN: usize = 512;
 pub const UNKNOWN_DESC: &[u8] = b"Ujava/lang/Object;";
@@ -142,14 +129,12 @@ fn is_wide(tc: u8) -> bool {
     tc == b'J' || tc == b'D'
 }
 
-/// Dalvik's computeFieldOffsets: f[] in class_data order on entry. Returns the object size.
-/// `jj` is one past the next candidate to swap in from the back; `f.swap(i, jj)` is only reached with i < jj < f.len().
 fn layout_fields(f: &mut [IField], start: u32) -> Res<u32> {
     let n = f.len();
     let mut off = start;
     let mut i = 0usize;
     let mut jj = n;
-    // references first
+
     while i < n {
         let mut c = f.at(i)?.tc;
         if !is_ref(c) {
@@ -169,7 +154,7 @@ fn layout_fields(f: &mut [IField], start: u32) -> Res<u32> {
         off = add(off, 4)?;
         i = add(i, 1)?;
     }
-    // one 32-bit field, or padding, to reach 8-byte alignment before the 64-bit fields
+
     if i != n && (off & 4) != 0 {
         if !is_wide(f.at(i)?.tc) {
             f.at_mut(i)?.off = off;
@@ -190,11 +175,11 @@ fn layout_fields(f: &mut [IField], start: u32) -> Res<u32> {
                 }
             }
             if !found {
-                off = add(off, 4)?; // padding
+                off = add(off, 4)?;
             }
         }
     }
-    // 64-bit fields, then the rest
+
     jj = n;
     while i < n {
         let mut c = f.at(i)?.tc;
@@ -280,7 +265,6 @@ impl ClassPath {
         Ok(id)
     }
 
-    /// Adds a file to the class path. Order matters: the first definition of a descriptor wins, as in the VM.
     pub fn add_dex(&mut self, d: DexFile) -> Res<u32> {
         let di = to_u32(self.dex.len())?;
         for i in 0..d.nclass {
@@ -291,7 +275,7 @@ impl ClassPath {
             }
             if let Some(&old) = self.map.get(desc) {
                 if self.c(old)?.kind == Kind::Class {
-                    continue; // an earlier class path entry defines it
+                    continue;
                 }
                 bail!("class table used before it was complete");
             }
@@ -309,7 +293,6 @@ impl ClassPath {
         self.map.get(desc).copied()
     }
 
-    /// The type with this descriptor (interned).
     pub fn get(&mut self, desc: &[u8]) -> Res<ClsId> {
         if let Some(id) = self.find(desc) {
             return Ok(id);
@@ -330,7 +313,7 @@ impl ClassPath {
                 if desc.len() < 3 || desc.last() != Some(&b';') {
                     bail!("bad class descriptor");
                 }
-                self.new_cls(desc, Kind::Unres) // not on the class path
+                self.new_cls(desc, Kind::Unres)
             }
             Some(c) if desc.len() == 1 && b"ZBSCIJFDV".contains(c) => self.new_cls(desc, Kind::Prim),
             _ => bail!("bad type descriptor"),
@@ -355,8 +338,6 @@ impl ClassPath {
         Ok(o)
     }
 
-    /// The join of classes whose relation cannot be known (one of them, or an ancestor, is not on the class path): a
-    /// reference that answers for Object's methods only. Its descriptor is not a valid one, so it can never be written out.
     pub fn unknown(&mut self) -> Res<ClsId> {
         if let Some(u) = self.unknown {
             return Ok(u);
@@ -370,7 +351,6 @@ impl ClassPath {
         self.unknown == Some(id)
     }
 
-    /// the superclass of a class of the class path (None for Object)
     pub fn sup_of(&mut self, id: ClsId) -> Res<Option<ClsId>> {
         self.load(id)?;
         Ok(self.c(id)?.sup)
@@ -393,7 +373,6 @@ impl ClassPath {
         self.get(&d)
     }
 
-    /// immediate element type of an array type
     pub fn elem(&mut self, arr: ClsId) -> Res<ClsId> {
         let (e, dims) = (self.c(arr)?.elem, self.c(arr)?.dims);
         if dims > 1 {
@@ -403,7 +382,6 @@ impl ClassPath {
         }
     }
 
-    /// Reads the superclass and the declared interfaces of a class.
     pub fn load(&mut self, id: ClsId) -> Res<()> {
         let (di, def) = {
             let c = self.c(id)?;
@@ -451,7 +429,6 @@ impl ClassPath {
         Ok(())
     }
 
-    /// Some(true/false), or None when the class is not on the class path
     pub fn is_interface(&mut self, id: ClsId) -> Res<Option<bool>> {
         match self.c(id)?.kind {
             Kind::Unres => Ok(None),
@@ -463,7 +440,6 @@ impl ClassPath {
         }
     }
 
-    // ---- method signatures across dex files ----
     fn m_name(&self, dex: u32, midx: u32) -> Res<&[u8]> {
         let d = self.dexf(dex)?;
         let (_, _, n) = d.method(midx)?;
@@ -474,7 +450,6 @@ impl ClassPath {
         self.m_name(e.dex, e.midx)
     }
 
-    /// (return type descriptor, parameter descriptors) of a vtable entry
     pub fn ve_proto(&self, e: &VEntry) -> Res<(&[u8], Vec<&[u8]>)> {
         let d = self.dexf(e.dex)?;
         let (_, p, _) = d.method(e.midx)?;
@@ -486,7 +461,6 @@ impl ClassPath {
         Ok((d.type_desc(rt)?, params))
     }
 
-    /// (name, type descriptor) of a field of a dex
     pub fn field_sig(&self, dex: u32, fidx: u32) -> Res<(&[u8], &[u8])> {
         let d = self.dexf(dex)?;
         let (_, t, n) = d.field(fidx)?;
@@ -509,12 +483,11 @@ impl ClassPath {
         Ok(true)
     }
 
-    /// same name and prototype
     fn sig_eq(&self, da: u32, ma: u32, db: u32, mb: u32) -> Res<bool> {
         let (_, pa, na) = self.dexf(da)?.method(ma)?;
         let (_, pb, nb) = self.dexf(db)?.method(mb)?;
         if da == db {
-            return Ok(na == nb && pa == pb); // the ids of one file are unique
+            return Ok(na == nb && pa == pb);
         }
         if self.dexf(da)?.str(na)? != self.dexf(db)?.str(nb)? {
             return Ok(false);
@@ -522,8 +495,6 @@ impl ClassPath {
         self.proto_eq(da, pa, db, pb)
     }
 
-    /// The Miranda methods of a class for the new interface entries `ift[from..]`: an interface method that is neither in
-    /// the vtable (searched from the top) nor already a Miranda gets a slot.
     fn mirandas(&self, owner: ClsId, ift: &[ClsId], from: usize, base: &[VEntry]) -> Res<Vec<VEntry>> {
         let mut mir: Vec<VEntry> = Vec::new();
         for &inid in ift.tail(from)? {
@@ -554,9 +525,6 @@ impl ClassPath {
         Ok(mir)
     }
 
-    /// Lays the class out: true when linked, false when it cannot be (an ancestor or interface is not on the class path).
-    /// A class is laid out after its superclass and its interfaces. That order is worked through with a list, not by
-    /// calling itself, so a long or damaged hierarchy cannot run the stack out.
     pub fn link(&mut self, id: ClsId) -> Res<bool> {
         let mut stack: Vec<ClsId> = vec![id];
         while let Some(&top) = stack.last() {
@@ -570,7 +538,7 @@ impl ClassPath {
                 continue;
             }
             self.load(top)?;
-            // the first of superclass, then interfaces in order, that is not laid out yet
+
             let mut pending: Option<ClsId> = None;
             let mut blocked = false;
             {
@@ -580,7 +548,7 @@ impl ClassPath {
                     match k.link {
                         2 => {}
                         3 => blocked = true,
-                        // on the list below: the class is its own ancestor
+
                         1 => bail!("class hierarchy too deep or cyclic"),
                         _ if k.kind != Kind::Class => blocked = true,
                         _ => pending = Some(d),
@@ -608,14 +576,12 @@ impl ClassPath {
         Ok(self.c(id)?.link == 2)
     }
 
-    /// Lays out one class whose superclass and interfaces are laid out.
     fn link_one(&mut self, id: ClsId) -> Res<()> {
         let (di, def, sup, ifaces, access) = {
             let c = self.c(id)?;
             (c.dex, c.def, c.sup, c.ifaces.clone(), c.access)
         };
 
-        // own members
         let mut ifields: Vec<IField> = Vec::new();
         let mut vms: Vec<VMeth> = Vec::new();
         {
@@ -654,8 +620,6 @@ impl ClassPath {
         };
         let obj_size = layout_fields(&mut ifields, start)?;
 
-        // flattened interface table, in the linker's order: the superclass's, then each declared interface followed by
-        // those of its own table that are not there yet
         let mut ift: Vec<ClsId> = match sup {
             Some(s) => self.c(s)?.iftable.clone(),
             None => Vec::new(),
@@ -673,7 +637,6 @@ impl ClassPath {
             bail!("too many interfaces");
         }
 
-        // vtable
         let inherited_div = match sup {
             Some(s) => self.c(s)?.vt_div,
             None => false,
@@ -685,7 +648,7 @@ impl ClassPath {
             None => Rc::new(Vec::new()),
         };
         let vt: Rc<Vec<VEntry>> = if access & ACC_INTERFACE != 0 {
-            sup_vt // an interface type answers only for Object's slots
+            sup_vt
         } else {
             let nsuper = sup_vt.len();
             let mut vt: Vec<VEntry> = (*sup_vt).clone();
@@ -696,10 +659,7 @@ impl ClassPath {
                     if e.nhash != vm.nhash || !self.sig_eq(di, vm.midx, e.dex, e.midx)? {
                         continue;
                     }
-                    // Package-private overrides. Dalvik 4.2.0 did not let a method override a package-private method of
-                    // another package (it got a slot of its own); later source has the same test behind a target-SDK
-                    // exemption. Which of the two the car's dexopt ran could not be read off the files on hand, so a
-                    // class where it matters is marked and never used to resolve an index.
+
                     if e.access & (ACC_PUBLIC | ACC_PROTECTED) == 0 && !same_package(&my_desc, &self.c(e.owner)?.desc) {
                         vt_div = true;
                         div_why = "package-private override";
@@ -721,9 +681,7 @@ impl ClassPath {
             }
             let mir = self.mirandas(id, &ift, nsuperif, &vt)?;
             if mir.len() > 1 {
-                // Miranda order. Older Dalvik sources built the new part of the interface table without the "already
-                // there" test and then dropped the EARLIER of two equal entries; that can order Miranda slots
-                // differently. If the two constructions disagree for this class, mark it.
+
                 let mut old: Vec<ClsId> = ift.span(0, nsuperif)?.to_vec();
                 for &i in &ifaces {
                     old.push(i);
@@ -734,7 +692,7 @@ impl ClassPath {
                     let cur = old.v(a)?;
                     let dup = old.iter().enumerate().any(|(b, &o)| b != a && o == cur);
                     if dup {
-                        old.remove(a); // a < old.len()
+                        old.remove(a);
                     } else {
                         a = add(a, 1)?;
                     }
@@ -768,7 +726,6 @@ impl ClassPath {
         Ok(())
     }
 
-    /// The instance field at a byte offset of a class: (declaring class, field).
     pub fn field_at(&mut self, c: ClsId, off: u32) -> Res<Option<(ClsId, IField)>> {
         if self.c(c)?.kind != Kind::Class || !self.link(c)? {
             return Ok(None);
@@ -788,8 +745,6 @@ impl ClassPath {
         Ok(None)
     }
 
-    /// The vtable slot of a type. Arrays, classes that are not on the class path and classes with such an ancestor
-    /// answer for Object's slots only (every object has those).
     pub fn vt(&mut self, c: ClsId, idx: u32) -> Res<Option<VEntry>> {
         let obj = self.object()?;
         let nobj = self.c(obj)?.vt.len();
@@ -813,7 +768,6 @@ impl ClassPath {
         Ok(self.c(obj)?.vt.get(us(idx)).copied())
     }
 
-    /// A method the class itself declares, by name and "(params)ret" signature: its access flags.
     pub fn find_declared(&self, c: ClsId, name: &[u8], sig: &[u8]) -> Res<Option<u32>> {
         let k = self.c(c)?;
         if k.kind != Kind::Class {
@@ -854,13 +808,6 @@ impl ClassPath {
         Ok(None)
     }
 
-    // ---- the join of two reference types ----
-    // The same lattice Dalvik's verifier uses (classes join at the nearest common superclass, an interface absorbs a class
-    // that implements it, arrays join element-wise), in the exact shape dexlib2's analysis gives it, because the receiver
-    // type decides which class a restored invoke-virtual names. A class that is not on the class path joins to Object.
-
-    /// The interfaces a class implements, directly or through its interfaces and superclasses. Like `link`, worked
-    /// through with a list: the interfaces it names and its superclass come first.
     fn closure(&mut self, id: ClsId) -> Res<()> {
         let mut stack: Vec<ClsId> = vec![id];
         while let Some(&top) = stack.last() {
@@ -875,11 +822,11 @@ impl ClassPath {
                 for &d in c.ifaces.iter().chain(c.sup.iter()) {
                     let k = self.c(d)?;
                     if k.kind != Kind::Class {
-                        continue; // not on the class path: nothing to work out for it
+                        continue;
                     }
                     match k.ifs {
                         2 => {}
-                        // on the list below: the class is its own ancestor
+
                         1 => bail!("class hierarchy too deep or cyclic"),
                         _ => {
                             pending = Some(d);
@@ -902,7 +849,6 @@ impl ClassPath {
         Ok(())
     }
 
-    /// The closure of one class whose known interfaces and superclass have theirs.
     fn closure_one(&mut self, id: ClsId) -> Res<()> {
         let (ifaces, sup, access) = {
             let c = self.c(id)?;
@@ -916,7 +862,7 @@ impl ClassPath {
             }
             l.push(i);
             if self.c(i)?.kind != Kind::Class {
-                full = false; // unknown interface: the walk stops here
+                full = false;
                 break;
             }
             for &k in &self.c(i)?.allifs {
@@ -952,7 +898,6 @@ impl ClassPath {
         Ok(())
     }
 
-    /// Some(yes/no), or None when it cannot be told (a class in the way is not on the class path)
     fn implements(&mut self, c: ClsId, iface: ClsId) -> Res<Option<bool>> {
         if self.c(c)?.kind != Kind::Class {
             return Ok(None);
@@ -971,7 +916,7 @@ impl ClassPath {
         if self.c(o)?.kind == Kind::Array {
             let (oe, od) = (self.c(o)?.elem, self.c(o)?.dims);
             if self.c(ae)?.kind == Kind::Prim || self.c(oe)?.kind == Kind::Prim {
-                return Ok(obj); // equal arrays were handled by the caller
+                return Ok(obj);
             }
             if ad == od {
                 let m = self.common(ae, oe)?;
@@ -994,7 +939,6 @@ impl ClassPath {
         Ok(obj)
     }
 
-    /// superclass chain from the class up; None marks the unknown root above a class that is not on the class path
     fn chain(&mut self, c: ClsId) -> Res<Vec<Option<ClsId>>> {
         let mut out = Vec::new();
         let mut cur = Some(c);
@@ -1013,7 +957,6 @@ impl ClassPath {
         Ok(out)
     }
 
-    /// Join of two reference types, `a.join(b)`. Not symmetric in corner cases, so callers keep the operand order.
     pub fn common(&mut self, a: ClsId, b: ClsId) -> Res<ClsId> {
         if a == b {
             return Ok(a);
@@ -1065,7 +1008,7 @@ impl ClassPath {
         let cb = self.chain(b)?;
         let m = ca.len().min(cb.len());
         for i in 0..m {
-            // aligned at the root, from the deepest common depth towards the root
+
             let (x, y) = (ca.v(add(sub(ca.len(), m)?, i)?)?, cb.v(add(sub(cb.len(), m)?, i)?)?);
             if x == y {
                 return Ok(x.unwrap_or(unk));

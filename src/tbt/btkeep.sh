@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# 0.2.6: an HKMC_DiPO bridge result dex -> the same build with the hooks of btkeep.py (the class is com/jmk/hud/BtKeep.java):
-#   src/tbt/btkeep.sh <DiPO bridge result dex> <out dex>
-# Steps: javac (Java 7 classes, android-19 on the boot class path) + the Android SDK's d8 (--min-api 19) build BtKeep; baksmali 2.5.2
-# (-a 19) takes both dexes apart; btkeep.py edits the tree (status 1 when a place is not found exactly once or the edit is already there);
-# smali 2.5.2 (-a 19, one thread: the same input gives the same bytes) puts it back together.
-# Needs a JDK, ANDROID_HOME (or ~/Library/Android/sdk) with platforms/android-19 and build-tools/35.0.0, python3, and the smali / baksmali
-# 2.5.2 jars (SMALI_JARS, default: the repository's tools/bin).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 2 ] || { sed -n '2,3p' "$0"; exit 2; }

@@ -4,10 +4,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 
-/**
- * jmk-autoplay-hud 0.7.1: NaviTbtTrace (the read-only trace of the stock navigation's own cluster turn frame, PROCESS-FLOWS 6y.1):
- * the line format, one line per change of type / side-street / direction, the window cap, the kill switch (absent = on; "1" / "true" = off, read every 3 s), no throw.
- */
+
+
+
+
 public final class NaviTbtTraceTest {
     static int ok, bad;
 
@@ -36,14 +36,14 @@ public final class NaviTbtTraceTest {
     public static void main(String[] args) {
         Fake f = new Fake();
         NaviTbtTrace.reset(f);
-        // the format: the nine arguments of the stock call, side-street in hex
+
         NaviTbtTrace.tbt(13, 3, 22.5f, 300f, 0, 1, 2, 0, 0);
         eq("first frame: one line", 1, f.lines.size());
         eq("the line", "Turn: navi type=13 side=0x3 dir=22.5 dist=300.0 a=0,1,2,0,0 n=1", f.lines.get(0));
-        // a distance-only change: no line
+
         NaviTbtTrace.tbt(13, 3, 22.5f, 250f, 0, 1, 2, 0, 0);
         eq("distance only: no line", 1, f.lines.size());
-        // side-street, type, direction changes: one line each
+
         NaviTbtTrace.tbt(13, 16386, 22.5f, 240f, 0, 1, 2, 0, 0);
         eq("side-street changed: a line, all 16 bits in hex", "Turn: navi type=13 side=0x4002 dir=22.5 dist=240.0 a=0,1,2,0,0 n=3", f.lines.get(f.lines.size() - 1));
         NaviTbtTrace.tbt(13, 16386, 337.5f, 230f, 0, 1, 2, 0, 0);
@@ -55,7 +55,7 @@ public final class NaviTbtTraceTest {
         eq("0xffff", true, f.lines.get(f.lines.size() - 1).contains(" side=0xffff "));
         NaviTbtTrace.tbt(32, -1, 337.5f, 220f, -1, 1, 2, 0, 0);
         eq("a value over 16 bits: low 16 in hex, the whole value beside it", true, f.lines.get(f.lines.size() - 1).contains(" side=0xffff(-1) "));
-        // the cap: at most 120 lines per 5 minutes, then again
+
         NaviTbtTrace.reset(f);
         f.lines.clear();
         for (int i = 0; i < 300; i++) NaviTbtTrace.tbt(13, i, 0f, 100f, 0, 0, 0, 0, 0);
@@ -63,7 +63,7 @@ public final class NaviTbtTraceTest {
         f.now += 300000L;
         NaviTbtTrace.tbt(13, 999, 0f, 100f, 0, 0, 0, 0, 0);
         eq("cap: a new window logs again", 121, f.lines.size());
-        // the kill switch: "1" -> nothing (read at most every 3 s), absent again -> on
+
         NaviTbtTrace.reset(f);
         f.lines.clear();
         f.props.put(NaviTbtTrace.PROP_OFF, "1");
@@ -85,7 +85,7 @@ public final class NaviTbtTraceTest {
         f.now += 3000L;
         NaviTbtTrace.tbt(14, 3, 0f, 100f, 0, 0, 0, 0, 0);
         eq("\"0\" is not off", 2, f.lines.size());
-        // a throwing log never reaches the caller
+
         f.throwLog = true;
         boolean threw = false;
         try {

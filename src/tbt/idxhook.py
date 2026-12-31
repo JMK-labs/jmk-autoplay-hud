@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""jmk-autoplay-hud 0.3.20 (AGPL-3.0, as this package): the one smali hook of the maneuver index rule (CarPlay).
-
-    src/tbt/idxhook.py <smali tree of an HKMC_DiPO build that already holds com/jmk/hud/Idx and RawLanes with cur()>
-
-In com/daudio/app/dipo/e/u.smali, method c(Object) (the route guidance update, 0x5201), in front of the call of RawLanes.cur (cpcur.py, 0.3.8), which is the first code of the method:
-    Idx.skip(msg)   true = the update is ignored: the method returns at once
-The place is found exactly once and must not be edited yet; otherwise nothing is written and the exit status is 1. The call uses v0, which the next line (cpcur's hook) sets.
-"""
+"""AGPL-3.0 (see LICENSE and NOTICE.md)."""
 import os
 import re
 import sys

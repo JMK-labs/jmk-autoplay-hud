@@ -5,36 +5,36 @@ import android.util.Log;
 
 import java.lang.reflect.Method;
 
-/**
- * jmk-autoplay-hud 0.3.4 (AGPL-3.0, as this package; JMK's own code). The distance D from which a turn is drawn near (the "big picture" and the distance bar):
- * a fixed value the owner can set, or one that follows the speed. Near asks {@link #general()} for the window of an ordinary turn (the expressway rows keep their own).
- *
- * Settings (system properties, written by the settings service from the menu's config; nothing set = the defaults):
- *   persist.gen5w.hud.ar.dist       the fixed window
- *   persist.gen5w.hud.ar.speed      1 = follow the speed, else fixed
- *   persist.gen5w.hud.ar.low.kmh    at or below this speed: low.m
- *   persist.gen5w.hud.ar.low.m      the window at the low speed
- *   persist.gen5w.hud.ar.high.kmh   at or above this speed: high.m
- *   persist.gen5w.hud.ar.high.m     the window at the high speed
- * The ranges, the steps and the defaults of these settings come from the local JMK service ({@link Vals}, slot s); without that slot the stock window of Near is used and the settings
- * are not looked at. Between the two speeds the window grows in a straight line, rounded to the window step. A value that is not valid is the default; low.kmh not under high.kmh = fixed.
- *
- * The speed is read from the head unit's system service (com.hkmc.micom.ISystemService.getVehicleSpeed, km/h) by one thread of its own, once a second, only
- * while a window was asked for in the last 15 s; it ends by itself. No reading yet, or one that fails = the fixed window.
- *
- * Log (JMKHUD): "Near: window <m> (fixed|speed <v> km/h)" when the window moves by 50 m or more (at most one line per 2 s), "Near: speed reader ok|failed <class>" once, and
- * "EVT ar-speed res=ok|fail" with it (counted per day: "ar window: speed reader").
- * Nothing here ever throws.
- */
+/* AGPL-3.0 (see LICENSE and NOTICE.md). */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 public final class SpeedWindow {
     private static final String TAG = "JMKHUD";
     static final long PROP_TTL_MS = 3000L, SAMPLE_MS = 1000L, IDLE_MS = 15000L, LOG_GAP_MS = 2000L;
 
-    /** where the settings and the speed come from (the JVM tests put their own) */
+
     interface Source {
         String prop(String key);
 
-        /** km/h, or a negative number when there is no reading */
+
         int speed();
     }
 
@@ -52,21 +52,21 @@ public final class SpeedWindow {
 
     private SpeedWindow() { }
 
-    /** a plain clock for the tests (set >= 0) */
+
     static long clock = -1L;
 
     static long now() {
         return clock >= 0 ? clock : SystemClock.elapsedRealtime();
     }
 
-    // ------------------------------------------------------------------------------------------------ the rules
-    /** within the slot's range of metres and on its step, else the default */
+
+
     static int parseMeters(Vals.S sl, String s, int def) {
         int v = num(s);
         return v >= sl.min && v <= sl.max && v % sl.step == 0 ? v : def;
     }
 
-    /** within the slot's range of km/h and on its step, else the default */
+
     static int parseKmh(Vals.S sl, String s, int def) {
         int v = num(s);
         return v >= 0 && v <= sl.maxKmh && v % sl.kmhStep == 0 ? v : def;
@@ -80,23 +80,23 @@ public final class SpeedWindow {
         }
     }
 
-    /** the window for a speed: low.m up to low.kmh, high.m from high.kmh, a straight line between, rounded to the window step, within the slot's range */
+
     static int interpolate(Vals.S sl, int kmh, int lowKmh, int lowM, int highKmh, int highM) {
         if (kmh <= lowKmh) return lowM;
         if (kmh >= highKmh) return highM;
         long num = (long) lowM * (highKmh - lowKmh) + (long) (highM - lowM) * (kmh - lowKmh);
         long den = (long) (highKmh - lowKmh);
-        int m = (int) ((num + den / 2) / den);          // rounded to the metre ...
-        m = (m + sl.step / 2) / sl.step * sl.step;     // ... and to the window step
+        int m = (int) ((num + den / 2) / den);
+        m = (m + sl.step / 2) / sl.step * sl.step;
         return Math.max(sl.min, Math.min(sl.max, m));
     }
 
-    // ------------------------------------------------------------------------------------------------ the one entry
-    /** the window (m) of an ordinary turn: the fixed one, or the one for the speed now */
+
+
     public static int general() {
         try {
             Vals.S sl = Vals.s();
-            if (sl == null) return Near.D_GENERAL;     // no slot: the stock window, the settings are not looked at
+            if (sl == null) return Near.D_GENERAL;
             long t = now();
             boolean sp;
             int f, lk, lm, hk, hm;
@@ -142,12 +142,12 @@ public final class SpeedWindow {
         try {
             Log.i(TAG, "Near: window " + m + (kmh >= 0 ? " (speed " + kmh + " km/h)" : " (fixed)"));
         } catch (Throwable x) {
-            // never worth a failure
+
         }
         return m;
     }
 
-    // ------------------------------------------------------------------------------------------------ the speed
+
     private static void startSampler(long t) {
         synchronized (LOCK) {
             if (sampling) return;
@@ -189,21 +189,21 @@ public final class SpeedWindow {
     private static void reader(boolean ok, String why) {
         synchronized (LOCK) {
             if (readerLogged) return;
-            if (!ok && why == null) return;     // one failed read is not yet an answer
+            if (!ok && why == null) return;
             readerLogged = true;
         }
         try {
             Log.i(TAG, "Near: speed reader " + (ok ? "ok" : "failed " + why));
             Log.i(TAG, "EVT ar-speed res=" + (ok ? "ok" : "fail") + " seq=" + EvtLine.next() + " pid=" + android.os.Process.myPid());
         } catch (Throwable x) {
-            // never worth a failure
+
         }
     }
 
-    /**
-     * 0.3.8: the vehicle speed for the capture triggers (Trig): km/h, or a negative number without a reading. Asking keeps the sampler alive (it runs while something asked in the
-     * last 15 s), so a guidance that is live and asks every 5 s has the speed once a second.
-     */
+
+
+
+
     public static int kmh() {
         try {
             long t = now();
@@ -215,7 +215,7 @@ public final class SpeedWindow {
         }
     }
 
-    /** 0.3.8: a system property through the same source (Trig's thresholds), "" when it is not set */
+
     static String prop(String key) {
         try {
             String v = source().prop(key);
@@ -234,7 +234,7 @@ public final class SpeedWindow {
         return s;
     }
 
-    /** the head unit: SystemProperties by name, the system service by reflection (nothing is linked: the class may be missing, then there is no reading) */
+
     private static final class Real implements Source {
         private Method get, speedM;
         private Object service;
@@ -265,7 +265,7 @@ public final class SpeedWindow {
             } catch (Throwable x) {
                 service = null;
                 Throwable c = x instanceof java.lang.reflect.InvocationTargetException && x.getCause() != null ? x.getCause() : x;
-                // a class or method this head unit does not have is final; a call that failed (the service not up yet, a dead binder) is tried again at the next sample
+
                 if (c instanceof ClassNotFoundException || c instanceof NoSuchMethodException || c instanceof NoSuchFieldException) serviceFailed = true;
                 reader(false, c.getClass().getName());
                 return -1;
@@ -273,14 +273,14 @@ public final class SpeedWindow {
         }
     }
 
-    /** test seam: is the sampler thread alive */
+
     static boolean sampling() {
         synchronized (LOCK) {
             return sampling;
         }
     }
 
-    /** test seam: forget everything and use this source */
+
     static void reset(Source s) {
         synchronized (LOCK) {
             source = s;
