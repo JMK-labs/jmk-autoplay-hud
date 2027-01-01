@@ -1541,6 +1541,11 @@ public final class Out {
     }
 
 
+    public static boolean cpLaneDistOn() {
+        return "1".equals(prop("persist.gen5w.hud.cpldist.on"));
+    }
+
+
     static synchronized void reset() {
         aaReset();
         aaStepEnd();

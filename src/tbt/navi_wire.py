@@ -9,7 +9,7 @@ import h41_wire as w  # noqa: E402
 
 HUD = w.HUD
 NAVI_CLASSES = ('NaviPri', 'NaviBar', 'NaviJunctionGate', 'NaviTbtTrace', 'StockClusterRestore', 'StockLanes', 'StockHold', 'StockLaneDist', 'LaneEngineV2', 'CpShadow',
-                'Alive', 'Bar', 'BarOut', 'MainOwner')
+                'Alive', 'Bar', 'BarOut', 'MainOwner', 'IgpeDiag')
 JAVA = [HUD / 'src/tbt/bar/com/jmk/hud' / (n + '.java') for n in NAVI_CLASSES]
 
 ROUTE_HEAD = '.method public static leafiaProjectionRoute()Z\n'

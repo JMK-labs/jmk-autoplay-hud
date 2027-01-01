@@ -63,6 +63,9 @@ TOP_FILES = ('LICENSE', 'NOTICE.md', 'src/jmkhud/CodeSum.java',
              'src/tbt/bar/com/jmk/hud/StarPopup.java',
              'src/cpscale/cpscale.S',
              'src/tbt/bar/com/jmk/hud/Alive.java',
+             'src/tbt/bar/com/jmk/hud/IgpeDiag.java',
+             'src/tbt/bar/com/jmk/hud/AaOemMute.java',
+             'src/tbt/bar/com/jmk/hud/AaOemMuteHost.java',
              'src/tbt/bar/com/jmk/hud/NaviPri.java', 'src/tbt/bar/com/jmk/hud/StockLanes.java', 'src/tbt/bar/com/jmk/hud/StockHold.java', 'src/tbt/bar/com/jmk/hud/StockLaneDist.java', 'src/tbt/bar/com/jmk/hud/SlanesNext.java', 'src/tbt/bar/com/jmk/hud/LaneEngineV2.java', 'src/tbt/bar/com/jmk/hud/CpShadow.java', 'src/tbt/bar/com/jmk/hud/NaviTbtTrace.java', 'src/tbt/turns/com/jmk/hud/CpFields.java', 'src/tbt/navi_wire.py',
              'src/porter/build-pcheck.sh', 'src/porter/pfix.py', 'src/porter/pfix.sh', 'src/porter/pfix-family.py',
              'src/porter/check/com/jmk/hud/porter/PortCheck.java',
@@ -82,7 +85,7 @@ TOP_FILES = ('LICENSE', 'NOTICE.md', 'src/jmkhud/CodeSum.java',
              'src/callout/jmkhud/link/Frame.java', 'src/callout/jmkhud/link/Helper.java',
              'src/callout/jmkhud/link/HookClient.java', 'src/callout/jmkhud/link/Log.java',
              'src/callout/jmkhud/link/Transport.java', 'src/callout/jmkhud/link/Wire.java',
-             # nport-src-start
+             # nport-src-start (lp/nport/sync-nport.py writes this block: the source of tools/nport/nport, a copy of <top>/tools/nport)
              'src/nport/Cargo.toml', 'src/nport/Cargo.lock', 'src/nport/.cargo/config.toml',
              'src/nport/Dockerfile', 'src/nport/build.sh', 'src/nport/LICENSES-crates.txt',
              'src/nport/src/deodex.rs', 'src/nport/src/dexfile.rs', 'src/nport/src/err.rs',
@@ -111,7 +114,7 @@ FIXED = (2026, 1, 1, 0, 0, 0)
 STOP = {'HKMC_GPM': 'com.google.android.projection.sink', 'HKMC_DiPO': 'com.daudio.app.dipo', 'Iap2ServerApp': 'com.tcc.iap2server',
         'HKMC_Navi_ExSL': 'com.mnsoft.navi', 'PhoneProjection': 'com.daudio.app.phoneprojection'}
 RECIPES = ('carplay-audio-formats', 'carplay-core-frames-ef49c09b', 'carplay-core-wifi', 'carplay-lanes-iap2')
-LP_VERSION = '1.0.5'
+LP_VERSION = '1.0.6'
 LEGACY_BELOW = '0.3.1'
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+(\.\d+)?$')
 

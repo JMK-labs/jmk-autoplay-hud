@@ -316,6 +316,52 @@ def wire_phone_gate_dipo(smali_dir, tbt):
         pg_label_guide(smali_dir, 'DiPO LeafiaGuide.label PhoneGate')
 
 
+def wire_cp_lane_dist_dipo(smali_dir):
+    gf = Path(smali_dir) / 'com/leafia/kr/LeafiaGuide.smali'
+    gs = gf.read_text(encoding='utf-8')
+    if 'Lcom/jmk/hud/Out;->cpLaneDistOn()Z' in gs:
+        return
+    gs = pg_head(
+        gs,
+        '.method static laneMeters(Lcom/leafia/kr/LeafiaGuide$Pub;)I',
+        '    sget-object v0, Lcom/leafia/kr/LeafiaGuide;->CP:Lcom/leafia/kr/LeafiaGuide$Pub;\n\n'
+        '    if-ne p0, v0, :cond_jmk_cpldist_keep\n\n'
+        '    invoke-static {}, Lcom/jmk/hud/Out;->cpLaneDistOn()Z\n\n'
+        '    move-result v0\n\n'
+        '    if-nez v0, :cond_jmk_cpldist_keep\n\n'
+        '    const/4 p0, -0x1\n\n'
+        '    return p0\n\n'
+        '    :cond_jmk_cpldist_keep\n',
+        'DiPO LeafiaGuide.laneMeters CP hide',
+    )
+    si, se = pg_body(gs, '.method static sent(Lcom/leafia/kr/LeafiaGuide$Pub;Ljava/lang/Object;I)V')
+    sbody = gs[si:se]
+    sbody = pg_sub(
+        sbody,
+        r'(    iget-object p2, p0, Lcom/leafia/kr/LeafiaGuide\$Pub;->label:Lcom/leafia/kr/LeafiaGuide\$Label;\n\n'
+        r'    invoke-static \{p0\}, Lcom/leafia/kr/LeafiaGuide;->laneMeters\(Lcom/leafia/kr/LeafiaGuide\$Pub;\)I\n\n'
+        r'    move-result v5\n\n'
+        r'    iget-object v6, p0, Lcom/leafia/kr/LeafiaGuide\$Pub;->role:Ljava/lang/String;\n\n'
+        r'    invoke-static \{p2, p1, v5, v6\}, Lcom/leafia/kr/LeafiaGuide;->label\(Lcom/leafia/kr/LeafiaGuide\$Label;Ljava/lang/Object;ILjava/lang/String;\)V\n)',
+        lambda m: (
+            '    iget-object p2, p0, Lcom/leafia/kr/LeafiaGuide$Pub;->label:Lcom/leafia/kr/LeafiaGuide$Label;\n\n'
+            '    invoke-static {p0}, Lcom/leafia/kr/LeafiaGuide;->laneMeters(Lcom/leafia/kr/LeafiaGuide$Pub;)I\n\n'
+            '    move-result v5\n\n'
+            '    if-nez v1, :cond_jmk_cpldist_take\n\n'
+            '    if-gez v5, :cond_jmk_cpldist_take\n\n'
+            '    sget-object v6, Lcom/leafia/kr/LeafiaGuide;->CP:Lcom/leafia/kr/LeafiaGuide$Pub;\n\n'
+            '    if-ne p0, v6, :cond_jmk_cpldist_take\n\n'
+            '    iput-boolean v3, p2, Lcom/leafia/kr/LeafiaGuide$Label;->pendingClear:Z\n\n'
+            '    :cond_jmk_cpldist_take\n'
+            '    iget-object v6, p0, Lcom/leafia/kr/LeafiaGuide$Pub;->role:Ljava/lang/String;\n\n'
+            '    invoke-static {p2, p1, v5, v6}, Lcom/leafia/kr/LeafiaGuide;->label(Lcom/leafia/kr/LeafiaGuide$Label;Ljava/lang/Object;ILjava/lang/String;)V\n'
+        ),
+        'DiPO LeafiaGuide.sent CP one-time clear',
+    )
+    gs = gs[:si] + sbody + gs[se:]
+    gf.write_text(gs, encoding='utf-8')
+
+
 AA_READY = 'Lcom/jmk/hud/AaReady;->unanswered(Ljava/lang/Object;Ljava/lang/String;)Z'
 _AA_WE = 'Lcom/google/android/projection/protocol/WirelessExplorer;'
 
@@ -623,7 +669,7 @@ def wire_first_play_dipo(smali_dir):
 
 def wire_gpm(smali_dir, new_smali_dir):
     copied = copy_smali_classes(new_smali_dir, smali_dir, (
-        'MainOwner', 'AaStopCleanup', 'HudF2Nul', 'Out', 'Turns', 'Near', 'CpDist', 'Release', 'AaProto',
+        'MainOwner', 'AaStopCleanup', 'IgpeDiag', 'AaOemMute', 'AaOemMuteHost', 'HudF2Nul', 'Out', 'Turns', 'Near', 'CpDist', 'Release', 'AaProto',
         'TurnsOut', 'Word', 'Facility',
         'HudList',
         'PhoneGate', 'TbtClear',
@@ -1595,6 +1641,7 @@ def wire_dipo(smali_dir, new_smali_dir):
             bf.write_text(bs, encoding='utf-8')
 
     wire_phone_gate_dipo(smali_dir, tbt=False)
+    wire_cp_lane_dist_dipo(smali_dir)
     wire_cp_split_w(smali_dir)
     wire_cp_scale(smali_dir)
     wire_first_play_dipo(smali_dir)
@@ -1926,6 +1973,9 @@ def main():
             HUD / 'src/tbt/bar/com/jmk/hud/Trig.java',
             HUD / 'src/tbt/bar/com/jmk/hud/MainOwner.java',
             HUD / 'src/tbt/bar/com/jmk/hud/AaStopCleanup.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/IgpeDiag.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/AaOemMute.java',
+            HUD / 'src/tbt/bar/com/jmk/hud/AaOemMuteHost.java',
             HUD / 'src/tbt/bar/com/jmk/hud/Out.java',
             HUD / 'src/tbt/bar/com/jmk/hud/Near.java',
             HUD / 'src/tbt/bar/com/jmk/hud/TurnWait.java',

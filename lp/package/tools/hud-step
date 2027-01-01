@@ -937,7 +937,7 @@ cp_scale_update_cand() {
 }
 cp_scale_lib() {
     [ "$NAME" = libCarPlayCore.so ] || return 0
-    local r2=$TOOLS/cpscale/carplay-core-scale.r2 apb=${HUDASK%/*} sp= use_sh=0 rc= vrc= pre_md5= post_md5= r2_md5=
+    local r2=$TOOLS/cpscale/carplay-core-scale.r2 apb=${HUDASK%/*} sp= use_sh=0 rc= vrc= pre_md5= post_md5= r2_md5= out_tmp=
     [ -f "$r2" ] && [ -s "$OUT" ] || return 0
     r2_md5=$(md5of "$r2")
     if [ "$r2_md5" != "$CPSCALE_R2_MD5" ]; then
@@ -968,11 +968,17 @@ cp_scale_lib() {
             grep -q "status=APPLIED" "$W/cpscale.ver" && vrc=0 || vrc=1
         fi
         if [ $vrc -eq 0 ]; then
-            mv "$W/cpscale.so" "$OUT" 2>/dev/null && {
+            out_tmp="$OUT.cpscale.$$"
+            rm -f "$out_tmp"
+            if cat "$W/cpscale.so" > "$out_tmp" 2>/dev/null && [ -s "$out_tmp" ] && cmp "$W/cpscale.so" "$out_tmp" >/dev/null 2>&1 && mv "$out_tmp" "$OUT" 2>/dev/null; then
+                rm -f "$W/cpscale.so"
                 post_md5=$(md5of "$OUT")
                 cp_scale_update_cand "$pre_md5" "$post_md5"
                 say "cp-scale: applied carplay-core-scale ($post_md5)"
-            }
+            else
+                rm -f "$out_tmp" "$W/cpscale.so"
+                logq "cp-scale: skipped (replace failed: $OUT)"
+            fi
         else
             rm -f "$W/cpscale.so"
             logq "cp-scale: skipped (verify rc=$vrc: $(lastof "$W/cpscale.ver"))"

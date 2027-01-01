@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # AGPL-3.0 (see LICENSE and NOTICE.md).
-FLOOR=2.0.4
+FLOOR=2.0.6
 R=${JMK_HUD_TEST_ROOT:-}
 [ -n "$R" ] || export PATH=/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin
 [ -z "$JMK_LR_SHIMS" ] || . "$JMK_LR_SHIMS"

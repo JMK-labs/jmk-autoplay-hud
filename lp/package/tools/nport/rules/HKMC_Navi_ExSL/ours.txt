@@ -12,6 +12,7 @@ Lcom/jmk/hud/CpShadow$CpState;
 Lcom/jmk/hud/CpShadow$Deduper;
 Lcom/jmk/hud/CpShadow$Env;
 Lcom/jmk/hud/CpShadow;
+Lcom/jmk/hud/IgpeDiag;
 Lcom/jmk/hud/LaneEngineV2$Config;
 Lcom/jmk/hud/LaneEngineV2$Out;
 Lcom/jmk/hud/LaneEngineV2$Session;

@@ -169,7 +169,7 @@ prop_clear() {
     return 0
 }
 H41_FLAG_PROPS="persist.gen5w.hud.dipo.fb.off persist.gen5w.hud.dipo.c4.off persist.gen5w.hud.dipo.ur.off persist.gen5w.hud.dipo.au.off persist.gen5w.hud.f2nul.on persist.gen5w.hud.owner.off persist.gen5w.hud.restore.off persist.gen5w.hud.aastop.off persist.gen5w.hud.rfcomm.on persist.gen5w.hud.wver.off persist.gen5w.hud.callkey.off persist.gen5w.hud.aac.off persist.gen5w.hud.aaready.off"
-T071_FLAG_PROPS="persist.gen5w.hud.ev.off persist.gen5w.hud.aapair.off persist.gen5w.hud.aaarr.off persist.gen5w.hud.cplanes.off persist.gen5w.hud.cpwait.off persist.gen5w.hud.ringdir.off persist.gen5w.hud.slpaint.off persist.gen5w.hud.slagain.off persist.gen5w.hud.slagain.cfg persist.gen5w.hud.rslip.off persist.gen5w.hud.slrslip.m persist.gen5w.hud.effchk.off persist.gen5w.hud.grade.off persist.gen5w.hud.cpring.off persist.gen5w.hud.toll.off persist.gen5w.hud.rarea.on persist.gen5w.hud.short.on persist.gen5w.hud.cpd0.on persist.gen5w.hud.reclr.on persist.gen5w.hud.kpdist.on persist.gen5w.hud.aafac.on persist.gen5w.hud.ring8.on persist.gen5w.hud.f2ka.on persist.gen5w.hud.slot3.on persist.gen5w.hud.dist2.on persist.gen5w.hud.relhud.on persist.gen5w.hud.rgtrace.off persist.gen5w.hud.lfrpl.off persist.gen5w.hud.side.on persist.gen5w.hud.sstrace.off persist.gen5w.hud.aape14.on persist.gen5w.hud.v040facts.on persist.gen5w.hud.slnear persist.gen5w.hud.slnearx persist.gen5w.hud.slfar persist.gen5w.hud.slfarx persist.gen5w.hud.sldist.off persist.gen5w.hud.sldsame persist.gen5w.hud.sldpass persist.gen5w.hud.sldkm persist.gen5w.hud.slsh.on persist.gen5w.hud.slsh.log persist.gen5w.hud.slv2.on persist.gen5w.hud.slv2.grey persist.gen5w.hud.slv2.cfg persist.gen5w.hud.slv2.ext persist.gen5w.hud.rulec.cfg persist.gen5w.hud.near.cfg persist.gen5w.hud.turn.cfg persist.gen5w.hud.kkblue.off persist.gen5w.hud.slhold persist.gen5w.hud.slh.cfg persist.gen5w.hud.slht.cfg persist.gen5w.hud.slhturn.off persist.gen5w.hud.ldist.off persist.gen5w.hud.ldist.cfg persist.gen5w.hud.cpsw.off persist.gen5w.hud.cpscl.off persist.gen5w.hud.fplay.off persist.gen5w.hud.starp.off persist.gen5w.hud.aanav.on persist.gen5w.hud.resub.ms persist.gen5w.hud.gbtr.off"
+T071_FLAG_PROPS="persist.gen5w.hud.ev.off persist.gen5w.hud.aapair.off persist.gen5w.hud.aaarr.off persist.gen5w.hud.cplanes.off persist.gen5w.hud.cpwait.off persist.gen5w.hud.ringdir.off persist.gen5w.hud.slpaint.off persist.gen5w.hud.slagain.off persist.gen5w.hud.slagain.cfg persist.gen5w.hud.rslip.off persist.gen5w.hud.slrslip.m persist.gen5w.hud.effchk.off persist.gen5w.hud.grade.off persist.gen5w.hud.cpring.off persist.gen5w.hud.toll.off persist.gen5w.hud.rarea.on persist.gen5w.hud.short.on persist.gen5w.hud.cpd0.on persist.gen5w.hud.reclr.on persist.gen5w.hud.kpdist.on persist.gen5w.hud.aafac.on persist.gen5w.hud.ring8.on persist.gen5w.hud.f2ka.on persist.gen5w.hud.slot3.on persist.gen5w.hud.dist2.on persist.gen5w.hud.relhud.on persist.gen5w.hud.rgtrace.off persist.gen5w.hud.lfrpl.off persist.gen5w.hud.side.on persist.gen5w.hud.sstrace.off persist.gen5w.hud.aape14.on persist.gen5w.hud.v040facts.on persist.gen5w.hud.slnear persist.gen5w.hud.slnearx persist.gen5w.hud.slfar persist.gen5w.hud.slfarx persist.gen5w.hud.sldist.off persist.gen5w.hud.sldsame persist.gen5w.hud.sldpass persist.gen5w.hud.sldkm persist.gen5w.hud.slsh.on persist.gen5w.hud.slsh.log persist.gen5w.hud.slv2.on persist.gen5w.hud.slv2.grey persist.gen5w.hud.slv2.cfg persist.gen5w.hud.slv2.ext persist.gen5w.hud.rulec.cfg persist.gen5w.hud.near.cfg persist.gen5w.hud.turn.cfg persist.gen5w.hud.kkblue.off persist.gen5w.hud.slhold persist.gen5w.hud.slh.cfg persist.gen5w.hud.slht.cfg persist.gen5w.hud.slhturn.off persist.gen5w.hud.ldist.off persist.gen5w.hud.ldist.cfg persist.gen5w.hud.cpldist.on persist.gen5w.hud.cpsw.off persist.gen5w.hud.cpscl.off persist.gen5w.hud.fplay.off persist.gen5w.hud.starp.off persist.gen5w.hud.aanav.on persist.gen5w.hud.resub.ms persist.gen5w.hud.gbtr.off persist.gen5w.hud.igpediag.on persist.gen5w.hud.tbtsub.on persist.gen5w.hud.oemmute.off"
 USER_PROPS="persist.gen5w.hud.user.off persist.gen5w.hud.pri.stock persist.gen5w.hud.stock.off persist.gen5w.hud.slanes.on persist.gen5w.hud.slanes.rec persist.gen5w.hud.cp.scale persist.gen5w.hud.cpscl.gen persist.gen5w.ap.fplay.off"
 cp_scale_sync() {
     [ -d "$HUD_RUN" ] || return 0
@@ -298,12 +298,16 @@ step_flags() {
             *.slhturn.off) want=$( flag_is_off hud_slhold_turn && echo 1 ) ;;
             *.ldist.off)   want=$( [ "$(flag_get hud_lane_dist)" = 0 ] && echo 1 ) ;;
             *.ldist.cfg)   want=$(semi_cfg hud_ldist_cfg) ;;
+            *.cpldist.on)  want=$( [ "$(flag_get hud_cp_ldist)" = 1 ] && echo 1 ) ;;
             *.cpsw.off)    want=$( flag_is_off hud_cp_split_w && echo 1 ) ;;
             *.cpscl.off)   want=$( flag_is_off hud_cp_scale && echo 1 ) ;;
             *.fplay.off)   want=$( flag_is_off hud_first_play && echo 1 ) ;;
             *.starp.off)   want=$( flag_is_off hud_star_popup && echo 1 ) ;;
             *.aanav.on)    want=$( [ "$(flag_get hud_aanavlive)" = 1 ] && echo 1 ) ;;
             *.gbtr.off)    want=$( flag_is_off hud_gpm_bt_rereg && echo 1 ) ;;
+            *.igpediag.on) want=$( [ "$(flag_get hud_igpe_diag)" = 1 ] && echo 1 ) ;;
+            *.tbtsub.on)   want=$( [ "$(flag_get hud_tbt_sub)" = 1 ] && echo 1 ) ;;
+            *.oemmute.off) want=$( flag_is_off hud_aa_oemmute && echo 1 ) ;;
             *.resub.ms)    want=$(param_range hud_resub_delay_ms 2000 15000) ;;
             *.kkblue.off)  want=$( flag_is_off hud_kkblue && echo 1 ) ;;
             *.ev.off)      want=$( flag_is_off hud_ev && echo 1 ) ;;
@@ -348,12 +352,42 @@ conf_get() {
 }
 KNOB_KEYS=
 knob_keys() { echo $KNOB_KEYS; }
+oem_mute_guard() {
+    local mf="$HUD_RUN/oem-muted" m_boot= m_gpm= m_navi= cur_boot= why=
+    [ -f "$mf" ] || return 0
+    read -r m_boot m_gpm m_navi < "$mf" 2>/dev/null || { rm -f "$mf" 2>/dev/null; return 0; }
+    [ -r "$R/proc/sys/kernel/random/boot_id" ] && read -r cur_boot < "$R/proc/sys/kernel/random/boot_id" 2>/dev/null
+    if [ -n "$cur_boot" ] && [ -n "$m_boot" ] && [ "$m_boot" != "$cur_boot" ]; then
+        rm -f "$mf" 2>/dev/null
+        return 0
+    fi
+    if flag_is_off hud_aa_oemmute; then
+        why="kill-switch"
+    else
+        case "$m_gpm" in
+            ''|*[!0-9]*) why="bad-pid" ;;
+            *)
+                if ! kill -0 "$m_gpm" 2>/dev/null; then
+                    why="gpm-gone"
+                elif [ -r "$R/proc/$m_gpm/cmdline" ] && ! grep -q projection "$R/proc/$m_gpm/cmdline" 2>/dev/null; then
+                    why="gpm-reused"
+                fi ;;
+        esac
+    fi
+    if [ -n "$why" ]; then
+        am broadcast --user -2 -a com.mnsoft.navi.action.SOUND_ON >/dev/null 2>&1 || true
+        rm -f "$mf" 2>/dev/null
+        log "oem_mute: SOUND_ON reverted by guard ($why)"
+    fi
+    return 0
+}
 CONF_SIG=
 apply_config() {
+    oem_mute_guard
     local sig= l k want p f changed=
     if [ -f "$CONF" ]; then while IFS= read -r l || [ -n "$l" ]; do sig="$sig|$l"; done < "$CONF"; else sig=none; fi
     for f in "$FLAGS_OVERRIDE" "$FLAGS"; do [ -e "$f" ] || continue; sig="$sig|$f"; if [ ! -f "$f" ] || [ ! -r "$f" ]; then sig="$sig:unreadable"; continue; fi; [ -s "$f" ] || sig="$sig:empty"; l=
-        while IFS= read -r l; do case "$l" in "# jmk flags seq="*|hud_aastep*|hud_aablank*|hud_rulec*|hud_dipo_fb*|hud_dipo_c4*|hud_dipo_ur*|hud_dipo_au*|hud_f2nul*|hud_owner*|hud_restore*|hud_aastop*|hud_rfcomm*|hud_wver*|hud_callkey*|hud_aac*|hud_aaready*|hud_aanavlive*|hud_cp_split_w*|hud_cp_scale*|hud_first_play*|hud_star_popup*|hud_turn_word*|hud_gpm_bt_rereg*|hud_grade*|hud_cpring*|hud_toll*|hud_rarea*|hud_short*|hud_toggle*|hud_cpd0*|hud_reclr*|hud_kpdist*|navi_pri*|hud_aafac*|hud_ring8*|hud_f2ka*|hud_slot3*|hud_dist2*|hud_relhud*|hud_rgtrace*|hud_lfrpl*|hud_side*|hud_sstrace*|hud_aape14*|hud_v040facts*|hud_slrec*|hud_slnear*|hud_sld*|hud_slshadow*|hud_slv2*|hud_kkblue*|hud_aapair*|hud_aaarr*|hud_cplanes*|hud_cpwait*|hud_ringdir*|hud_slpaint*|hud_slagain*|hud_rslip*|hud_effcheck*|hud_ev*|hud_slhold*|hud_lane_dist*|hud_slanes*|hud_stockoff*) sig="$sig|$f:$l" ;; *[!a-z0-9_=]*|=*|*=*=*) sig="$sig|$l" ;; *=[01]) ;; *) sig="$sig|$l" ;; esac; done < "$f"; [ -z "$l" ] || sig="$sig|cut:$l"; done
+        while IFS= read -r l; do case "$l" in "# jmk flags seq="*|hud_aastep*|hud_aablank*|hud_rulec*|hud_dipo_fb*|hud_dipo_c4*|hud_dipo_ur*|hud_dipo_au*|hud_f2nul*|hud_owner*|hud_restore*|hud_aastop*|hud_rfcomm*|hud_wver*|hud_callkey*|hud_aac*|hud_aaready*|hud_aanavlive*|hud_cp_split_w*|hud_cp_scale*|hud_cp_ldist*|hud_igpe_diag*|hud_tbt_sub*|hud_aa_oemmute*|hud_first_play*|hud_star_popup*|hud_turn_word*|hud_gpm_bt_rereg*|hud_grade*|hud_cpring*|hud_toll*|hud_rarea*|hud_short*|hud_toggle*|hud_cpd0*|hud_reclr*|hud_kpdist*|navi_pri*|hud_aafac*|hud_ring8*|hud_f2ka*|hud_slot3*|hud_dist2*|hud_relhud*|hud_rgtrace*|hud_lfrpl*|hud_side*|hud_sstrace*|hud_aape14*|hud_v040facts*|hud_slrec*|hud_slnear*|hud_sld*|hud_slshadow*|hud_slv2*|hud_kkblue*|hud_aapair*|hud_aaarr*|hud_cplanes*|hud_cpwait*|hud_ringdir*|hud_slpaint*|hud_slagain*|hud_rslip*|hud_effcheck*|hud_ev*|hud_slhold*|hud_lane_dist*|hud_slanes*|hud_stockoff*) sig="$sig|$f:$l" ;; *[!a-z0-9_=]*|=*|*=*=*) sig="$sig|$l" ;; *=[01]) ;; *) sig="$sig|$l" ;; esac; done < "$f"; [ -z "$l" ] || sig="$sig|cut:$l"; done
     for f in "$PARAMS_OVERRIDE" "$PARAMS"; do [ -e "$f" ] || continue; sig="$sig|$f"; if [ ! -f "$f" ] || [ ! -r "$f" ]; then sig="$sig:unreadable"; continue; fi; [ -s "$f" ] || sig="$sig:empty"; l=
         while IFS= read -r l; do case "$l" in "# jmk params seq="*|hud_sl*|hud_blank_ms=*|hud_ar_*|hud_rulec_cfg=*|hud_near_cfg=*|hud_turn_cfg=*|hud_ldist_cfg=*|hud_resub_delay_ms=*) sig="$sig|$f:$l" ;; =*|*=|*=*=*|*[!a-zA-Z0-9_=\;.-]*) sig="$sig|$l" ;; *=*) ;; *) sig="$sig|$l" ;; esac; done < "$f"; [ -z "$l" ] || sig="$sig|cut:$f:$l"; done
     [ "$2" = force ] || [ "$sig" != "$CONF_SIG" ] || return 0

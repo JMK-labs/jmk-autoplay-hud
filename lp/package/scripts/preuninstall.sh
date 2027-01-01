@@ -6,6 +6,11 @@
 log "preuninstall $ID $VER (LivePatch)"
 release_stopped
 REAL=
+if [ -f "$HUD_RUN/oem-muted" ]; then
+    am broadcast --user -2 -a com.mnsoft.navi.action.SOUND_ON >/dev/null 2>&1 || true
+    rm -f "$HUD_RUN/oem-muted" 2>/dev/null
+    log "oem_mute: SOUND_ON reverted on preuninstall"
+fi
 if real_uninstall; then REAL=1; rm -f "$UPDATE_MARK"; log "real uninstall"
     for a in com.google.android.projection.sink com.mnsoft.navi com.daudio.app.dipo; do
         for f in "$R/data/data/$a/files/leafia-lane.log" "$R/data/data/$a/files/leafia-lane.log.1"; do [ -f "$f" ] && rm -f "$f" && log "removed $f"; done

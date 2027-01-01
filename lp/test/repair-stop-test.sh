@@ -79,7 +79,7 @@ eval "$(declare -f car | sed '1s/car/car0/')"
 car() {
     car0; cp "$here/../package/tools/hud-step" "$P/tools/hud-step.real"; [ -z "$JMK_STOP_LS" ] || cp "$JMK_STOP_LS" "$P/scripts/lp-status.sh"
     mkdir -p "$T/system/bin" "$T/data/nemesis/apps/jmk-autoplay/bin"; cp "$WORK/dexopt" "$T/system/bin/dexopt"; cp "$WORK/ask" "$T/data/nemesis/apps/jmk-autoplay/bin/hud-ask"; cp "$WORK/nemesis" "$T/system/xbin/nemesis"
-    printf 'id=jmk-autoplay\npackage-version=2.0.4\n' > "$T/data/nemesis/apps/jmk-autoplay/NEMESIS.data"; mkdir -p "$T/data/nemesis/livepatch/cache"
+    printf 'id=jmk-autoplay\npackage-version=2.0.6\n' > "$T/data/nemesis/apps/jmk-autoplay/NEMESIS.data"; mkdir -p "$T/data/nemesis/livepatch/cache"
     JMK_HUD_TEST_ROOT=$T "$T/system/xbin/nemesis" x build; flash V040; boot; echo 1 > "$T/gen"; rm -f "$T/nem.log"
 }
 agree() {

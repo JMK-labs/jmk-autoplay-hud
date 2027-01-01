@@ -130,6 +130,7 @@ public final class StockClusterRestore {
 
 
         synchronized boolean recordData(boolean proj, int type, int[] ints, String[] strings, byte[] bytes, long nowMs) {
+            IgpeDiag.logData(type, ints, bytes);
             boolean edge = observeProj(proj);
             switch (type) {
                 case TYPE_TBT_INFO:
@@ -198,6 +199,7 @@ public final class StockClusterRestore {
 
 
         synchronized boolean recordMsg(boolean proj, int msgType, int[] values) {
+            IgpeDiag.logMsg(msgType, values);
             boolean edge = observeProj(proj);
             if (msgType == MSG_REMAIN_DIS && values != null && values.length >= 4) {
                 remainDis = values.clone();

@@ -164,14 +164,41 @@ public final class AaStopCleanup {
             synchronized (LOCK) {
                 CLEANED.remove(mgr);
             }
+            AaOemMuteHost.onGuidanceActive(mgr);
+            if (IgpeDiag.diagOn()) {
+                int dt = 0;
+                float dist = 0f;
+                try {
+                    Field fdt = findField(mgr.getClass(), "mDisplayType");
+                    if (fdt != null) { fdt.setAccessible(true); dt = fdt.getInt(mgr); }
+                    Field fdi = findField(mgr.getClass(), "mChangedDistance");
+                    if (fdi != null) { fdi.setAccessible(true); dist = fdi.getFloat(mgr); }
+                } catch (Throwable ignored) { }
+                IgpeDiag.logTbt("updateTBTInfo", dt, 0, dist, 0f, 0);
+            }
+            if (IgpeDiag.subOn()) {
+                try {
+                    Object cluster = readFieldObj(mgr, "mClusterService");
+                    int remOk = readFieldInt(mgr, "mRemainOk", 0);
+                    int remWhole = readFieldInt(mgr, "mRemainWhole", 0);
+                    int remFrac = readFieldInt(mgr, "mRemainFrac", 0);
+                    int remUnit = readFieldInt(mgr, "mRemainUnit", -1);
+                    int subReady = readFieldInt(mgr, "mSubReady", 0);
+                    int subHour = readFieldInt(mgr, "mSubHour", -1);
+                    int subMin = readFieldInt(mgr, "mSubMin", -1);
+                    int tripSec = readFieldInt(mgr, "mTripSeconds", -1);
+                    float remDist = remOk != 0 ? (remWhole + remFrac / 10.0f) : 0f;
+                    boolean hasDist = remOk != 0 && remDist > 0f;
+                    int remMin = tripSec > 0 ? (tripSec / 60) : -1;
+                    boolean hasEta = (subReady != 0 && (subHour >= 0 || subMin >= 0)) || remMin >= 0;
+                    IgpeDiag.sendTbtSubIfPhone(cluster, remDist, remUnit, subReady != 0 ? subHour : -1,
+                            subReady != 0 ? subMin : -1, remMin, hasDist, hasEta);
+                } catch (Throwable ignored) { }
+            }
         } catch (Throwable t) {
 
         }
     }
-
-
-
-
 
     public static void onNormalInactive(Object mgr) {
         try {
@@ -179,6 +206,7 @@ public final class AaStopCleanup {
             synchronized (LOCK) {
                 CLEANED.put(mgr, Boolean.TRUE);
             }
+            AaOemMuteHost.onInactive(mgr, "inactive");
         } catch (Throwable t) {
 
         }
@@ -230,6 +258,7 @@ public final class AaStopCleanup {
 
     public static boolean shouldInvokeInactive(Object mgr, boolean navLive) {
         try {
+            AaOemMuteHost.onInactive(mgr, "stop");
             hooks.clearLocalCaches(mgr);
             if (isOff()) {
                 return false;
@@ -345,6 +374,28 @@ public final class AaStopCleanup {
             }
         }
         return null;
+    }
+
+    private static Object readFieldObj(Object obj, String name) {
+        try {
+            Field f = findField(obj.getClass(), name);
+            if (f == null) return null;
+            f.setAccessible(true);
+            return f.get(obj);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static int readFieldInt(Object obj, String name, int def) {
+        try {
+            Field f = findField(obj.getClass(), name);
+            if (f == null) return def;
+            f.setAccessible(true);
+            return f.getInt(obj);
+        } catch (Throwable t) {
+            return def;
+        }
     }
 
     private static void log(String msg) {

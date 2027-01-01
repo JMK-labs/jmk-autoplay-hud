@@ -222,6 +222,11 @@ public final class FirstPlay {
         aaAutoEnter = false;
         aaReason = -1;
         aaRestoreReason = 0;
+        try {
+            Class.forName("com.jmk.hud.AaOemMuteHost")
+                    .getMethod("onInactive", Object.class, String.class)
+                    .invoke(null, null, "aa-disconnect");
+        } catch (Throwable ignored) { }
         String cur = prop(PROP_AP_ENTER);
         if (cur.startsWith("aa:")) aaConsumedEnter = cur;
     }
